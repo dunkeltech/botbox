@@ -43,6 +43,8 @@ const (
 var (
 	// ErrEnvironmentNotFound indicates the target sandbox does not exist in the driver.
 	ErrEnvironmentNotFound = errors.New("sandbox environment not found")
+	// ErrLoopbackCapacity indicates the destination has no slot for another HTTP relay.
+	ErrLoopbackCapacity = errors.New("destination sandbox HTTP relay limit reached")
 	// ErrEnvironmentNotRunning indicates the operation requires a running sandbox.
 	ErrEnvironmentNotRunning = errors.New("sandbox environment is not running")
 	// ErrInvalidConfig indicates missing or invalid sandbox configuration fields.

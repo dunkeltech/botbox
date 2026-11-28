@@ -85,6 +85,25 @@ SELECT id, workspace_id, name, avatar_seed
 FROM bots
 WHERE workspace_id = $1 AND id = $2;
 
+-- name: LockSandboxApprovalRequests :exec
+SELECT pg_advisory_xact_lock(hashtext('sandbox-http:' || sqlc.arg(workspace_id)::uuid::text), hashtext(sqlc.arg(source_bot_id)::uuid::text));
+
+-- name: GetPendingSandboxApprovalByRoute :one
+SELECT id
+FROM approvals
+WHERE workspace_id = $1 AND bot_id = $2 AND conversation_id = $3
+  AND kind = 'sandbox_http' AND status = 'pending'
+  AND payload ->> 'destinationBotId' = sqlc.arg(destination_bot_id)::text
+  AND payload ->> 'destinationPort' = sqlc.arg(destination_port)::text
+ORDER BY created_at, id
+LIMIT 1;
+
+-- name: CountSandboxApprovalsForTurn :one
+SELECT count(*)
+FROM approvals
+WHERE workspace_id = $1 AND bot_id = $2 AND conversation_id = $3
+  AND kind = 'sandbox_http' AND payload ->> 'turnId' = sqlc.arg(turn_id)::text;
+
 -- name: ListSandboxDestinationBots :many
 SELECT id, name
 FROM bots

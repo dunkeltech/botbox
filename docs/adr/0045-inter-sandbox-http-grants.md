@@ -42,7 +42,10 @@ scoped strictly by `workspace_id`.
    names and IDs in its workspace through `list_sandbox_destination_bots`. Access
    requests still require a UUID because display names can be shared. A new approval
    card commits only while the originating turn is running without a stop request,
-   so a delayed call cannot attach its reason to another conversation. Platform
+   so a delayed call cannot attach its reason to another conversation. A pending
+   request for the same source, destination, port, and conversation reuses its
+   card, even when the reason changes. Each turn can create at most three new
+   cards to limit approval notifications. Platform
    infrastructure ports (`5900`, `6080`, `9090`, `9091`, `9222`) and out-of-range ports
    are rejected. Grants survive sandbox restarts and cascade-delete when either bot
    is removed.
@@ -57,14 +60,23 @@ scoped strictly by `workspace_id`.
    relay listener (`BOTBOX_SANDBOX_RELAY_ADDR`), which re-verifies the token and grant,
    resolves the destination bot's current running container `env_id`, and dials
    `127.0.0.1:<port>` inside that sandbox through `LoopbackDialer.DialApprovedLoopback`
-   with bounded timeouts and body limits.
+   with bounded timeouts and body limits. Request bodies over 32 MiB receive
+   `413` when the declared length or the bytes read exceed the limit. The relay
+   sets the HTTP `Host` to the loopback address and granted port so local preview
+   servers can use their default host validation. It supplies the approved
+   internal authority in `X-Forwarded-Host` and the scheme in
+   `X-Forwarded-Proto` after stripping caller-supplied forwarding headers.
+   Each destination sandbox allows 16 concurrent Docker HTTP relay helpers
+   across all sources and ports to protect its process budget. When the limit
+   is reached, new requests receive `429`.
 4. **Live revocation:** Revoking a grant or deleting either bot cancels active relay
    and worker streams immediately via `StreamRegistry` and a NATS revocation event,
    closing in-flight HTTP connections. When Docker closes the HTTP relay's input
    pipe, the relay process exits and releases its loopback socket even if the
    destination is still connected. The helper also has a lifetime derived from
    the remaining HTTP request deadline, so it exits even when a blocked upload
-   delays the input hangup.
+   delays the input hangup. A helper holds its slot until Docker confirms its
+   exit or the watchdog lifetime and a cleanup grace period have elapsed.
 
 ## Consequences
 

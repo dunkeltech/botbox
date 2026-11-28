@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dunkeltech/botbox/backend/internal/compute"
@@ -138,6 +139,10 @@ func (s *RelayServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "sandbox access policy unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	if r.ContentLength > s.cfg.MaxRequestBodyBytes {
+		http.Error(w, "sandbox request exceeds size limit", http.StatusRequestEntityTooLarge)
+		return
+	}
 
 	env, err := q.GetEnvironmentByWorkspaceAndBot(policyCtx, db.GetEnvironmentByWorkspaceAndBotParams{
 		WorkspaceID: pgtype.UUID{Bytes: wsID, Valid: true},
@@ -185,10 +190,8 @@ func (s *RelayServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		outURL.Path = "/"
 	}
 
-	var body io.ReadCloser
-	if r.Body != nil && r.Body != http.NoBody && r.ContentLength != 0 {
-		body = http.MaxBytesReader(w, r.Body, s.cfg.MaxRequestBodyBytes)
-	}
+	var requestTooLarge atomic.Bool
+	body := limitRequestBody(w, r, s.cfg.MaxRequestBodyBytes, &requestTooLarge)
 	// #nosec G704 -- destination host is bound to FormatInternalHostPort and dialed via LoopbackDialer after DB grant check.
 	outReq, err := http.NewRequestWithContext(reqCtx, r.Method, outURL.String(), body)
 	if err != nil {
@@ -198,8 +201,12 @@ func (s *RelayServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.ContentLength >= 0 {
 		outReq.ContentLength = r.ContentLength
 	}
-	outReq.Host = FormatInternalHostPort(destID, port)
+	// The application is receiving loopback traffic. Preserve the approved
+	// public-facing authority in trusted forwarding headers for URL generation.
+	outReq.Host = net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 	copyRelayHeaders(outReq.Header, r.Header)
+	outReq.Header.Set("X-Forwarded-Host", outURL.Host)
+	outReq.Header.Set("X-Forwarded-Proto", outURL.Scheme)
 
 	var dialOnce sync.Once
 	var dialErr error
@@ -236,6 +243,13 @@ func (s *RelayServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer transport.CloseIdleConnections()
 
 	resp, err := transport.RoundTrip(outReq)
+	if requestTooLarge.Load() {
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		http.Error(w, "sandbox request exceeds size limit", http.StatusRequestEntityTooLarge)
+		return
+	}
 	if err != nil {
 		status := mapRelayErrorStatus(err, handle.WasRevoked())
 		s.cfg.Logger.Info("sandbox relay request failed",
@@ -254,6 +268,8 @@ func (s *RelayServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "destination sandbox is stopped", status)
 		case http.StatusGatewayTimeout:
 			http.Error(w, "destination sandbox request timed out", status)
+		case http.StatusTooManyRequests:
+			http.Error(w, "destination sandbox HTTP relay limit reached", status)
 		default:
 			http.Error(w, "destination application unavailable", http.StatusBadGateway)
 		}
@@ -335,6 +351,9 @@ func mapRelayErrorStatus(err error, revoked bool) int {
 	}
 	if errors.Is(err, compute.ErrEnvironmentNotFound) || errors.Is(err, compute.ErrEnvironmentNotRunning) {
 		return http.StatusServiceUnavailable
+	}
+	if errors.Is(err, compute.ErrLoopbackCapacity) {
+		return http.StatusTooManyRequests
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return http.StatusGatewayTimeout
@@ -438,7 +457,29 @@ func hopByHopSet(h http.Header) map[string]bool {
 }
 
 func isStrippedRelayHeader(canon string) bool {
-	return strings.HasPrefix(canon, "X-Botbox-")
+	return strings.HasPrefix(canon, "X-Botbox-") || strings.HasPrefix(canon, "X-Forwarded-") || canon == "Forwarded"
+}
+
+type boundedRequestBody struct {
+	io.ReadCloser
+	tooLarge *atomic.Bool
+}
+
+func (b boundedRequestBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	var maxErr *http.MaxBytesError
+	if errors.As(err, &maxErr) {
+		// A concurrent upstream response or transport failure can hide this error.
+		b.tooLarge.Store(true)
+	}
+	return n, err
+}
+
+func limitRequestBody(w http.ResponseWriter, r *http.Request, limit int64, tooLarge *atomic.Bool) io.ReadCloser {
+	if r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0 {
+		return nil
+	}
+	return boundedRequestBody{ReadCloser: http.MaxBytesReader(w, r.Body, limit), tooLarge: tooLarge}
 }
 
 func nextWriteDeadline(ctx context.Context, timeout time.Duration) time.Time {

@@ -11,6 +11,32 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countSandboxApprovalsForTurn = `-- name: CountSandboxApprovalsForTurn :one
+SELECT count(*)
+FROM approvals
+WHERE workspace_id = $1 AND bot_id = $2 AND conversation_id = $3
+  AND kind = 'sandbox_http' AND payload ->> 'turnId' = $4::text
+`
+
+type CountSandboxApprovalsForTurnParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	BotID          pgtype.UUID `json:"bot_id"`
+	ConversationID pgtype.UUID `json:"conversation_id"`
+	TurnID         string      `json:"turn_id"`
+}
+
+func (q *Queries) CountSandboxApprovalsForTurn(ctx context.Context, arg CountSandboxApprovalsForTurnParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countSandboxApprovalsForTurn,
+		arg.WorkspaceID,
+		arg.BotID,
+		arg.ConversationID,
+		arg.TurnID,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createSandboxHTTPGrant = `-- name: CreateSandboxHTTPGrant :one
 INSERT INTO sandbox_http_grants (
     workspace_id,
@@ -136,6 +162,38 @@ func (q *Queries) DeleteSandboxHTTPGrant(ctx context.Context, arg DeleteSandboxH
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const getPendingSandboxApprovalByRoute = `-- name: GetPendingSandboxApprovalByRoute :one
+SELECT id
+FROM approvals
+WHERE workspace_id = $1 AND bot_id = $2 AND conversation_id = $3
+  AND kind = 'sandbox_http' AND status = 'pending'
+  AND payload ->> 'destinationBotId' = $4::text
+  AND payload ->> 'destinationPort' = $5::text
+ORDER BY created_at, id
+LIMIT 1
+`
+
+type GetPendingSandboxApprovalByRouteParams struct {
+	WorkspaceID      pgtype.UUID `json:"workspace_id"`
+	BotID            pgtype.UUID `json:"bot_id"`
+	ConversationID   pgtype.UUID `json:"conversation_id"`
+	DestinationBotID string      `json:"destination_bot_id"`
+	DestinationPort  string      `json:"destination_port"`
+}
+
+func (q *Queries) GetPendingSandboxApprovalByRoute(ctx context.Context, arg GetPendingSandboxApprovalByRouteParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, getPendingSandboxApprovalByRoute,
+		arg.WorkspaceID,
+		arg.BotID,
+		arg.ConversationID,
+		arg.DestinationBotID,
+		arg.DestinationPort,
+	)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const getSandboxHTTPGrantByRoute = `-- name: GetSandboxHTTPGrantByRoute :one
@@ -430,4 +488,18 @@ func (q *Queries) ListWorkspaceAdminUserIDs(ctx context.Context, workspaceID pgt
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockSandboxApprovalRequests = `-- name: LockSandboxApprovalRequests :exec
+SELECT pg_advisory_xact_lock(hashtext('sandbox-http:' || $1::uuid::text), hashtext($2::uuid::text))
+`
+
+type LockSandboxApprovalRequestsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	SourceBotID pgtype.UUID `json:"source_bot_id"`
+}
+
+func (q *Queries) LockSandboxApprovalRequests(ctx context.Context, arg LockSandboxApprovalRequestsParams) error {
+	_, err := q.db.Exec(ctx, lockSandboxApprovalRequests, arg.WorkspaceID, arg.SourceBotID)
+	return err
 }

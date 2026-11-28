@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -23,13 +24,17 @@ import (
 )
 
 const (
-	kindNewHost       = "new_host"
-	kindRaiseBudget   = "raise_budget"
-	kindPushProtected = "push_protected"
-	kindCustom        = "custom"
-	kindMCPTool       = "mcp_tool"
-	kindSandboxHTTP   = "sandbox_http"
+	kindNewHost              = "new_host"
+	kindRaiseBudget          = "raise_budget"
+	kindPushProtected        = "push_protected"
+	kindCustom               = "custom"
+	kindMCPTool              = "mcp_tool"
+	kindSandboxHTTP          = "sandbox_http"
+	sandboxApprovalTurnLimit = 3
 )
+
+// ErrSandboxApprovalTurnLimit means the turn has already opened its allowance of new cards.
+var ErrSandboxApprovalTurnLimit = errors.New("sandbox HTTP approval limit reached for this turn")
 
 // Card is one ask-before request. TriggerMessageID is the user or bot text
 // the resumed turn reads. It is not the approval card itself.
@@ -64,6 +69,7 @@ type cardPayload struct {
 	InternalURL        string `json:"internalUrl,omitempty"`
 	Reason             string `json:"reason,omitempty"`
 	TriggerMessageID   string `json:"triggerMessageId,omitempty"`
+	TurnID             string `json:"turnId,omitempty"`
 }
 
 // Open inserts one pending approval and a kind=approval message for a group or
@@ -536,6 +542,14 @@ func OpenSandboxHTTP(ctx context.Context, pool *pgxpool.Pool, req SandboxHTTPReq
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := db.New(tx)
 
+	// Serialize requests from this bot before reading the pending route and
+	// counting cards. This lock is independent of group and turn finalization.
+	if err := q.LockSandboxApprovalRequests(ctx, db.LockSandboxApprovalRequestsParams{
+		WorkspaceID: pgID(req.WorkspaceID),
+		SourceBotID: pgID(req.SourceBotID),
+	}); err != nil {
+		return uuid.Nil, false, err
+	}
 	turn, err := q.GetBotTurn(ctx, db.GetBotTurnParams{
 		WorkspaceID: pgID(req.WorkspaceID),
 		ID:          pgID(req.TurnID),
@@ -554,9 +568,31 @@ func OpenSandboxHTTP(ctx context.Context, pool *pgxpool.Pool, req SandboxHTTPReq
 		return uuid.Nil, false, err
 	}
 
+	destPort := strconv.Itoa(req.DestinationPort)
+	existingID, err := q.GetPendingSandboxApprovalByRoute(ctx, db.GetPendingSandboxApprovalByRouteParams{
+		WorkspaceID: turn.WorkspaceID, BotID: turn.BotID, ConversationID: turn.ConversationID,
+		DestinationBotID: req.DestinationBotID.String(), DestinationPort: destPort,
+	})
+	if err == nil {
+		return uuid.UUID(existingID.Bytes), false, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, false, err
+	}
+	count, err := q.CountSandboxApprovalsForTurn(ctx, db.CountSandboxApprovalsForTurnParams{
+		WorkspaceID: turn.WorkspaceID, BotID: turn.BotID, ConversationID: turn.ConversationID,
+		TurnID: req.TurnID.String(),
+	})
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	if count >= sandboxApprovalTurnLimit {
+		return uuid.Nil, false, ErrSandboxApprovalTurnLimit
+	}
+
 	internalURL := sandboxaccess.FormatInternalURL(req.DestinationBotID, req.DestinationPort)
 	payload, err := json.Marshal(cardPayload{
-		Label:              req.DestinationBotName + " · HTTP :" + strconvItoa(req.DestinationPort),
+		Label:              req.DestinationBotName + " · HTTP :" + destPort,
 		SourceBotID:        req.SourceBotID.String(),
 		DestinationBotID:   req.DestinationBotID.String(),
 		DestinationBotName: req.DestinationBotName,
@@ -565,6 +601,7 @@ func OpenSandboxHTTP(ctx context.Context, pool *pgxpool.Pool, req SandboxHTTPReq
 		InternalURL:        internalURL,
 		Reason:             reason,
 		TriggerMessageID:   triggerID(turn.MessageID),
+		TurnID:             req.TurnID.String(),
 	})
 	if err != nil {
 		return uuid.Nil, false, err
@@ -576,18 +613,6 @@ func OpenSandboxHTTP(ctx context.Context, pool *pgxpool.Pool, req SandboxHTTPReq
 		Kind:           kindSandboxHTTP,
 		Payload:        payload,
 	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		existingID, lookupErr := q.GetPendingApprovalByPayload(ctx, db.GetPendingApprovalByPayloadParams{
-			WorkspaceID:    turn.WorkspaceID,
-			ConversationID: turn.ConversationID,
-			Kind:           kindSandboxHTTP,
-			Payload:        payload,
-		})
-		if lookupErr != nil {
-			return uuid.Nil, false, lookupErr
-		}
-		return uuid.UUID(existingID.Bytes), false, nil
-	}
 	if err != nil {
 		return uuid.Nil, false, err
 	}
@@ -645,28 +670,6 @@ func OpenSandboxHTTP(ctx context.Context, pool *pgxpool.Pool, req SandboxHTTPReq
 	}
 	signal.Send(ctx, req.WorkspaceID, uuid.UUID(turn.ConversationID.Bytes), notifyIDs)
 	return uuid.UUID(approvalID.Bytes), true, nil
-}
-
-func strconvItoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var buf [20]byte
-	i := len(buf)
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
 }
 
 func triggerID(id pgtype.UUID) string {

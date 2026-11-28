@@ -317,4 +317,8 @@ To let Bot A reach an HTTP preview or local API running inside Bot B's computer:
 
 The grant takes effect immediately without restarting either sandbox and survives sandbox restarts. Platform infrastructure ports (`5900`, `6080`, `9090`, `9091`, `9222`) are blocked, no platform credentials are injected on internal routes, and revoking a grant terminates active connections immediately.
 
+A bot can create up to three new approval cards per turn. If the same route already has a pending card in that conversation, the bot reuses it.
+
+The relay presents a loopback `Host` to the destination server, so a Vite preview can use its default allowed hosts. The original internal authority is available in `X-Forwarded-Host`. Requests over 32 MiB receive `413 Payload Too Large`. If all 16 HTTP relay slots in the destination sandbox are in use, new requests receive `429 Too Many Requests`.
+
 In Docker Compose (`compose.yaml`), the API binds the internal relay to `0.0.0.0:8086` (`BOTBOX_SANDBOX_RELAY_ADDR`) and points egress workers at `http://api:8086` (`BOTBOX_SANDBOX_RELAY_PROXY_URL`) over the private `control` network without publishing port `8086` on the host.

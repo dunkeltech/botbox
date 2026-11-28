@@ -26,9 +26,10 @@ import (
 )
 
 type fakeLoopbackDialer struct {
-	mu      sync.Mutex
-	targets map[string]string
-	dials   atomic.Int32
+	mu         sync.Mutex
+	targets    map[string]string
+	dials      atomic.Int32
+	atCapacity atomic.Bool
 }
 
 func (f *fakeLoopbackDialer) set(envID string, addr string) {
@@ -42,6 +43,9 @@ func (f *fakeLoopbackDialer) set(envID string, addr string) {
 
 func (f *fakeLoopbackDialer) DialApprovedLoopback(_ context.Context, envID compute.EnvID, _ int, _ time.Duration) (net.Conn, error) {
 	f.dials.Add(1)
+	if f.atCapacity.Load() {
+		return nil, compute.ErrLoopbackCapacity
+	}
 	f.mu.Lock()
 	addr := f.targets[string(envID)]
 	f.mu.Unlock()
@@ -196,6 +200,145 @@ func TestRelayAndProxyRecheckGrantAfterStreamRegistration(t *testing.T) {
 	if relayHits.Load() != 0 {
 		t.Fatalf("expected 0 relay hits after post-register revocation, got %d", relayHits.Load())
 	}
+}
+
+func TestSandboxHTTPRequestForwarding(t *testing.T) {
+	const proxyLimit = 1024
+	const relayLimit = 2048
+	type requestHeaders struct {
+		host, forwarded, forwardedHost, forwardedProto, forwardedFor string
+	}
+	headers := make(chan requestHeaders, 1)
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/preview" {
+			headers <- requestHeaders{
+				host:           r.Host,
+				forwarded:      r.Header.Get("Forwarded"),
+				forwardedHost:  r.Header.Get("X-Forwarded-Host"),
+				forwardedProto: r.Header.Get("X-Forwarded-Proto"),
+				forwardedFor:   r.Header.Get("X-Forwarded-For"),
+			}
+		}
+		if _, err := io.Copy(io.Discard, r.Body); err == nil {
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer app.Close()
+
+	pool := pgtest.Open(t)
+	ws, src, dst, _, dialer := seedRelayTestGrant(t, pool, strings.TrimPrefix(app.URL, "http://"))
+	secret := DeriveRelaySecret("request-limit-secret")
+	token := BotRelayToken(secret, ws, src)
+	relay, err := NewRelayServer(RelayConfig{Pool: pool, Dialer: dialer, Secret: secret, MaxRequestBodyBytes: relayLimit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	relayHTTP := httptest.NewServer(relay)
+	defer relayHTTP.Close()
+	proxy, err := NewProxyHandler(ProxyConfig{
+		Pool: pool, WorkspaceID: ws, BotID: src,
+		RelayURL: relayHTTP.URL, RelayToken: token, MaxRequestBodyBytes: proxyLimit,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxyHTTP := httptest.NewServer(proxy)
+	defer proxyHTTP.Close()
+	proxyURL, err := url.Parse(proxyHTTP.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxyClient := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)}}
+	defer proxyClient.CloseIdleConnections()
+	proxyTarget := FormatInternalURL(dst, 8080)
+	relayClient := relayHTTP.Client()
+
+	checkStatus := func(t *testing.T, client *http.Client, req *http.Request, want int) {
+		t.Helper()
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode != want {
+			data, err := io.ReadAll(resp.Body)
+			t.Fatalf("status = %d, want %d, body = %q, read error = %v", resp.StatusCode, want, data, err)
+		}
+	}
+	t.Run("preview host", func(t *testing.T) {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, proxyTarget+"/preview", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Forwarded", "host=forged.example")
+		req.Header.Set("X-Forwarded-Host", "forged.example")
+		req.Header.Set("X-Forwarded-Proto", "https")
+		req.Header.Set("X-Forwarded-For", "192.0.2.1")
+		checkStatus(t, proxyClient, req, http.StatusNoContent)
+		want := requestHeaders{
+			host: "127.0.0.1:8080", forwardedHost: FormatInternalHostPort(dst, 8080), forwardedProto: "http",
+		}
+		select {
+		case got := <-headers:
+			if got != want {
+				t.Fatalf("application headers = %+v, want %+v", got, want)
+			}
+		default:
+			t.Fatal("application did not receive the preview request")
+		}
+	})
+	for _, endpoint := range []struct {
+		name   string
+		client *http.Client
+		target string
+		limit  int
+	}{
+		{"proxy", proxyClient, proxyTarget, proxyLimit},
+		{"relay", relayClient, relayHTTP.URL, relayLimit},
+	} {
+		t.Run(endpoint.name, func(t *testing.T) {
+			for _, tc := range []struct {
+				name    string
+				size    int
+				chunked bool
+				want    int
+			}{
+				{"exact limit", endpoint.limit, false, http.StatusNoContent},
+				{"known oversized", endpoint.limit + 1, false, http.StatusRequestEntityTooLarge},
+				{"chunked oversized", endpoint.limit + 1, true, http.StatusRequestEntityTooLarge},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, endpoint.target+"/upload", strings.NewReader(strings.Repeat("x", tc.size)))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if tc.chunked {
+						req.ContentLength = -1
+					}
+					if endpoint.client == relayClient {
+						req.Header.Set(headerRelayWorkspace, ws.String())
+						req.Header.Set(headerRelaySourceBot, src.String())
+						req.Header.Set(headerRelayDestBot, dst.String())
+						req.Header.Set(headerRelayDestPort, "8080")
+						req.Header.Set(headerRelayToken, token)
+					}
+					dials := dialer.dials.Load()
+					checkStatus(t, endpoint.client, req, tc.want)
+					if tc.want == http.StatusRequestEntityTooLarge && !tc.chunked && dialer.dials.Load() != dials {
+						t.Fatal("known oversized request dialed the application")
+					}
+				})
+			}
+		})
+	}
+	t.Run("destination at capacity", func(t *testing.T) {
+		dialer.atCapacity.Store(true)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, proxyTarget+"/capacity", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkStatus(t, proxyClient, req, http.StatusTooManyRequests)
+	})
 }
 
 func TestRelayAndProxySurfaceOversizedResponses(t *testing.T) {

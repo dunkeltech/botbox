@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -407,6 +408,10 @@ func TestDialApprovedLoopbackPortValidationAndTunnel(t *testing.T) {
 
 	var body []byte
 	drv := newExecDriver(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			http.NotFound(w, r)
+			return
+		}
 		if r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/exec") && !strings.HasSuffix(r.URL.Path, "/start") {
 			raw, err := io.ReadAll(r.Body)
 			if err != nil {
@@ -448,6 +453,69 @@ func TestDialApprovedLoopbackPortValidationAndTunnel(t *testing.T) {
 			t.Fatal("fixed agent and desktop tunnels must retain their half-close behavior")
 		}
 	}
+}
+
+func TestApprovedLoopbackQuotaHoldsSlotUntilDockerExecExits(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	inspected := make(chan struct{}, 1)
+	var exited atomic.Bool
+	drv := newExecDriver(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || !strings.HasSuffix(r.URL.Path, "/exec/http-exec/json") {
+			http.NotFound(w, r)
+			return
+		}
+		if exited.Load() {
+			_, _ = io.WriteString(w, `{"Running":false,"ExitCode":0}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"Running":true,"ExitCode":0}`)
+		select {
+		case inspected <- struct{}{}:
+		default:
+		}
+	})
+	leases := make([]func(), maxApprovedLoopbackRelays)
+	for i := range leases {
+		release, ok := drv.reserveApprovedLoopback("target")
+		if !ok {
+			t.Fatalf("destination reached its limit at slot %d", i)
+		}
+		leases[i] = release
+	}
+	for _, release := range leases[1:] {
+		defer release()
+	}
+	other, ok := drv.reserveApprovedLoopback("other-target")
+	if !ok {
+		t.Fatal("a separate destination must have its own capacity")
+	}
+	defer other()
+
+	released := make(chan struct{})
+	go drv.releaseExitedLoopback(ctx, "http-exec", time.Second, func() {
+		leases[0]()
+		close(released)
+	})
+	select {
+	case <-inspected:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if _, err := drv.DialApprovedLoopback(ctx, "target", 8080, time.Minute); !errors.Is(err, compute.ErrLoopbackCapacity) {
+		t.Fatalf("active Docker exec must retain its slot, got %v", err)
+	}
+	exited.Store(true)
+	select {
+	case <-released:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	release, ok := drv.reserveApprovedLoopback("target")
+	if !ok {
+		t.Fatal("destination still full after an exec exited")
+	}
+	release()
 }
 
 func TestApprovedLoopbackRelayExitsOnInputEOFOrDeadline(t *testing.T) {

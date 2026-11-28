@@ -673,8 +673,8 @@ func TestInChatSandboxHTTPApprovalGroupAndDM(t *testing.T) {
 	if !strings.Contains(res1, "pending_approval") {
 		t.Fatalf("expected pending_approval, got %s", res1)
 	}
-	// Duplicate call in same pending state deduplicates without stacking cards
-	res2 := callTeamMCP(groupTurnID, botB.Id.String(), 8080, "Run Playwright check on checkout preview")
+	// Changing the reason does not create a second card for the pending route.
+	res2 := callTeamMCP(groupTurnID, botB.Id.String(), 8080, "Repeat the checkout preview check")
 	if !strings.Contains(res2, `\"created\":false`) {
 		t.Fatalf("expected deduplicated approval, got %s", res2)
 	}
@@ -692,6 +692,33 @@ func TestInChatSandboxHTTPApprovalGroupAndDM(t *testing.T) {
 	card := appList.Approvals[0]
 	if card.DestinationBotName == nil || *card.DestinationBotName != "Ferrit" || card.DestinationPort == nil || *card.DestinationPort != 8080 {
 		t.Fatalf("unexpected sandbox_http card fields: %+v", card)
+	}
+	var notices int
+	if err := h.pool.QueryRow(t.Context(), "SELECT count(*) FROM notifications WHERE workspace_id=$1 AND conversation_id=$2 AND kind='approval'", ws, group.Id).Scan(&notices); err != nil || notices != 1 {
+		t.Fatalf("pending route must notify once: count=%d err=%v", notices, err)
+	}
+	for _, port := range []int{8081, 8082} {
+		if result := callTeamMCP(groupTurnID, botB.Id.String(), port, "Check another service"); !strings.Contains(result, "pending_approval") {
+			t.Fatalf("request port %d: %s", port, result)
+		}
+	}
+	pending := listApprovals(t, h, base, owner.AccessToken, "pending")
+	if len(pending.Approvals) != 3 {
+		t.Fatalf("expected three pending approvals: %+v", pending.Approvals)
+	}
+	for _, other := range pending.Approvals {
+		if other.Id != card.Id {
+			decision := h.request(http.MethodPost, fmt.Sprintf("%s/approvals/%s/decision", base, other.Id), map[string]any{"decision": "denied"}, owner.AccessToken, nil, true)
+			if decision.status != http.StatusNoContent {
+				t.Fatalf("deny extra sandbox approval: %d %s", decision.status, decision.body)
+			}
+		}
+	}
+	if result := callTeamMCP(groupTurnID, botB.Id.String(), 8083, "Check a fourth service"); !strings.Contains(result, "sandbox HTTP approval limit reached") {
+		t.Fatalf("decided cards must count toward the same turn limit: %s", result)
+	}
+	if result := callTeamMCP(groupTurnID, botB.Id.String(), 8080, "Reuse the pending request at the limit"); !strings.Contains(result, card.Id.String()) {
+		t.Fatalf("reuse pending route at the limit: %s", result)
 	}
 
 	// Member and Viewer cannot decide sandbox_http card -> 403

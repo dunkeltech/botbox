@@ -79,7 +79,10 @@ func TeamToolResult(result string, err error) string {
 	if err == nil {
 		return result
 	}
-	for _, safe := range []error{ErrTeamToolUnavailable, ErrTeamToolArguments, ErrTeamUpdateLimit, ErrSandboxAccessTarget, ErrSandboxAccessPort} {
+	for _, safe := range []error{
+		ErrTeamToolUnavailable, ErrTeamToolArguments, ErrTeamUpdateLimit,
+		ErrSandboxAccessTarget, ErrSandboxAccessPort, approvals.ErrSandboxApprovalTurnLimit,
+	} {
 		if errors.Is(err, safe) {
 			return safe.Error()
 		}

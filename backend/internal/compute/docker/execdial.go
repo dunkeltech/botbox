@@ -27,6 +27,9 @@ import (
 
 const dockerMaxFrame = 1 << 20
 
+// Leave most of the sandbox's PID budget for the desktop and bot workload.
+const maxApprovedLoopbackRelays = 16
+
 // agentRelayScript splices exec stdio onto the agent at 127.0.0.1:9090.
 // websockifyRelayScript does the same for the desktop at 127.0.0.1:6080.
 // The image has Python and no socat. Both scripts are fixed: the only
@@ -165,7 +168,82 @@ func (d *Driver) DialApprovedLoopback(ctx context.Context, id compute.EnvID, por
 	if err != nil {
 		return nil, err
 	}
-	return d.execLoopbackRelay(ctx, string(id), script)
+	id = compute.EnvID(strings.TrimSpace(string(id)))
+	release, ok := d.reserveApprovedLoopback(id)
+	if !ok {
+		return nil, compute.ErrLoopbackCapacity
+	}
+	conn, execID, err := d.execLoopbackRelay(ctx, string(id), script)
+	if execID == "" {
+		release()
+		return nil, err
+	}
+	watchExit := func() { go d.releaseExitedLoopback(context.WithoutCancel(ctx), execID, maxLifetime, release) }
+	if err != nil {
+		watchExit()
+		return nil, err
+	}
+	return &approvedLoopbackConn{Conn: conn, watchExit: watchExit}, nil
+}
+
+type approvedLoopbackConn struct {
+	net.Conn
+	once      sync.Once
+	watchExit func()
+}
+
+func (c *approvedLoopbackConn) Close() error {
+	var err error
+	c.once.Do(func() {
+		err = c.Conn.Close()
+		c.watchExit()
+	})
+	return err
+}
+
+func (d *Driver) reserveApprovedLoopback(id compute.EnvID) (release func(), ok bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.httpRelays[id] >= maxApprovedLoopbackRelays {
+		return nil, false
+	}
+	if d.httpRelays == nil {
+		d.httpRelays = make(map[compute.EnvID]int)
+	}
+	d.httpRelays[id]++
+	return func() {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		d.httpRelays[id]--
+		if d.httpRelays[id] == 0 {
+			delete(d.httpRelays, id)
+		}
+	}, true
+}
+
+func (d *Driver) releaseExitedLoopback(ctx context.Context, execID string, maxLifetime time.Duration, release func()) {
+	defer release()
+	// Closing an attach socket need not end the exec immediately. Keep the slot
+	// until Docker reports exit or the helper's own watchdog has had time to run.
+	ctx, cancel := context.WithTimeout(ctx, maxLifetime+10*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var state struct {
+			Running  bool
+			ExitCode *int
+		}
+		status, err := d.doJSON(ctx, http.MethodGet, "/exec/"+url.PathEscape(execID)+"/json", nil, &state)
+		if status == http.StatusNotFound || (err == nil && !state.Running && state.ExitCode != nil) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 func (d *Driver) dialAgentExec(ctx context.Context, id string) (net.Conn, error) {
@@ -176,13 +254,14 @@ func (d *Driver) dialRelayExec(ctx context.Context, id, script string) (net.Conn
 	if script != agentRelayScript && script != websockifyRelayScript {
 		return nil, errors.New("invalid sandbox relay")
 	}
-	return d.execLoopbackRelay(ctx, id, script)
+	conn, _, err := d.execLoopbackRelay(ctx, id, script)
+	return conn, err
 }
 
-func (d *Driver) execLoopbackRelay(ctx context.Context, id, script string) (net.Conn, error) {
+func (d *Driver) execLoopbackRelay(ctx context.Context, id, script string) (net.Conn, string, error) {
 	id = strings.TrimSpace(id)
 	if id == "" || strings.ContainsAny(id, "/\\") {
-		return nil, errors.New("invalid sandbox id")
+		return nil, "", errors.New("invalid sandbox id")
 	}
 	payload := map[string]any{
 		"AttachStdin":  true,
@@ -195,17 +274,17 @@ func (d *Driver) execLoopbackRelay(ctx context.Context, id, script string) (net.
 		ID string `json:"Id"`
 	}
 	if _, err := d.doJSON(ctx, http.MethodPost, "/containers/"+url.PathEscape(id)+"/exec", payload, &created); err != nil {
-		return nil, fmt.Errorf("open sandbox tunnel: %w", err)
+		return nil, "", fmt.Errorf("open sandbox tunnel: %w", err)
 	}
 	if strings.TrimSpace(created.ID) == "" {
-		return nil, errors.New("open sandbox tunnel: docker returned no exec id")
+		return nil, "", errors.New("open sandbox tunnel: docker returned no exec id")
 	}
 	start := []byte(`{"Detach":false,"Tty":false}`)
 	conn, err := d.hijack(ctx, "/exec/"+url.PathEscape(created.ID)+"/start", start)
 	if err != nil {
-		return nil, fmt.Errorf("start sandbox tunnel: %w", err)
+		return nil, created.ID, fmt.Errorf("start sandbox tunnel: %w", err)
 	}
-	return conn, nil
+	return conn, created.ID, nil
 }
 
 func (d *Driver) hijack(ctx context.Context, path string, payload []byte) (net.Conn, error) {

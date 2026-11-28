@@ -5,12 +5,12 @@ package sandboxaccess
 import (
 	"context"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
@@ -32,6 +32,7 @@ type ProxyConfig struct {
 	Logger               *slog.Logger
 	RequestTimeout       time.Duration
 	WriteTimeout         time.Duration
+	MaxRequestBodyBytes  int64
 	MaxResponseBodyBytes int64
 }
 
@@ -81,6 +82,9 @@ func NewProxyHandler(cfg ProxyConfig) (*ProxyHandler, error) {
 	}
 	if cfg.WriteTimeout <= 0 {
 		cfg.WriteTimeout = defaultWriteTimeout
+	}
+	if cfg.MaxRequestBodyBytes <= 0 {
+		cfg.MaxRequestBodyBytes = MaxRequestBodyBytes
 	}
 	if cfg.MaxResponseBodyBytes <= 0 {
 		cfg.MaxResponseBodyBytes = MaxResponseBodyBytes
@@ -169,6 +173,10 @@ func (h *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "sandbox relay unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	if r.ContentLength > h.cfg.MaxRequestBodyBytes {
+		http.Error(w, "sandbox request exceeds size limit", http.StatusRequestEntityTooLarge)
+		return
+	}
 
 	reqCtx, reqCancel := context.WithTimeout(r.Context(), h.cfg.RequestTimeout)
 	defer reqCancel()
@@ -190,10 +198,8 @@ func (h *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	forwardURL := buildForwardURL(h.relay, r.URL)
 
-	var body io.ReadCloser
-	if r.Body != nil && r.Body != http.NoBody && r.ContentLength != 0 {
-		body = http.MaxBytesReader(w, r.Body, MaxRequestBodyBytes)
-	}
+	var requestTooLarge atomic.Bool
+	body := limitRequestBody(w, r, h.cfg.MaxRequestBodyBytes, &requestTooLarge)
 	// #nosec G704 -- forwardURL keeps scheme/host from pinned h.relay and only forwards request path/query.
 	outReq, err := http.NewRequestWithContext(reqCtx, r.Method, forwardURL.String(), body)
 	if err != nil {
@@ -211,6 +217,13 @@ func (h *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	outReq.Header.Set(headerRelayToken, h.cfg.RelayToken)
 
 	resp, err := h.client.Do(outReq) // #nosec G704 -- destination is the pinned control-plane relay URL, never caller-controlled
+	if requestTooLarge.Load() {
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		http.Error(w, "sandbox request exceeds size limit", http.StatusRequestEntityTooLarge)
+		return
+	}
 	if err != nil {
 		if handle.WasRevoked() {
 			http.Error(w, "sandbox HTTP access revoked", http.StatusForbidden)
