@@ -169,6 +169,7 @@ func TestSandboxGrantsManagementRBACValidationAndLifecycle(t *testing.T) {
 		{"sourceBotId": botA.Id, "destinationBotId": botB.Id, "destinationPort": 6080},
 		{"sourceBotId": botA.Id, "destinationBotId": botB.Id, "destinationPort": 9090},
 		{"sourceBotId": botA.Id, "destinationBotId": botB.Id, "destinationPort": 9091},
+		{"sourceBotId": botA.Id, "destinationBotId": botB.Id, "destinationPort": 9222},
 		{"sourceBotId": botA.Id, "destinationBotId": botB.Id, "destinationPort": 8080, "protocol": "tcp"},
 	}
 	for i, body := range badPayloads {
@@ -787,7 +788,20 @@ func TestInChatSandboxHTTPApprovalGroupAndDM(t *testing.T) {
 		t.Fatalf("StartBotTurn DM: %v", err)
 	}
 
-	dmToolRes := callTeamMCP(uuid.UUID(dmTurn.ID.Bytes), "Ferrit", 3000, "Inspect dev server")
+	// Ambiguous case-insensitive destination name must fail without creating an approval;
+	// exact destination bot ID resolves unambiguously.
+	_ = createSandboxTestBot(t, h, ws, owner.AccessToken, "ferrit", "ferrit-dup-003")
+	ambigRes := callTeamMCP(uuid.UUID(dmTurn.ID.Bytes), "Ferrit", 3000, "Inspect dev server")
+	if !strings.Contains(ambigRes, "multiple bots match that name") {
+		t.Fatalf("expected ambiguous destination error, got %s", ambigRes)
+	}
+	ambigInbox := h.request(http.MethodGet, base+"/approvals?status=pending", nil, owner.AccessToken, nil, false)
+	ambigInbox.decode(t, &appList)
+	if len(appList.Approvals) != 0 {
+		t.Fatalf("ambiguous destination must not create approval, got %+v", appList.Approvals)
+	}
+
+	dmToolRes := callTeamMCP(uuid.UUID(dmTurn.ID.Bytes), botB.Id.String(), 3000, "Inspect dev server")
 	if !strings.Contains(dmToolRes, "pending_approval") {
 		t.Fatalf("DM tool result = %s", dmToolRes)
 	}

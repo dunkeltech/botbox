@@ -36,10 +36,10 @@ var (
 )
 
 // IsReservedPlatformPort reports whether port is reserved for internal sandbox
-// infrastructure (Xtigervnc, websockify/noVNC, agent gRPC, desktop MCP).
+// infrastructure (Xtigervnc, websockify/noVNC, agent gRPC, desktop MCP, Chromium DevTools).
 func IsReservedPlatformPort(port int) bool {
 	switch port {
-	case 5900, 6080, 9090, 9091:
+	case 5900, 6080, 9090, 9091, 9222:
 		return true
 	default:
 		return false

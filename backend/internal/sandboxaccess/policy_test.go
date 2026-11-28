@@ -22,7 +22,7 @@ func TestValidatePortAndProtocol(t *testing.T) {
 			t.Fatalf("ValidatePort(%d) unexpected err = %v", valid, err)
 		}
 	}
-	for _, invalid := range []int{-1, 0, 5900, 6080, 9090, 9091, 65536, 100000} {
+	for _, invalid := range []int{-1, 0, 5900, 6080, 9090, 9091, 9222, 65536, 100000} {
 		if err := ValidatePort(invalid); !errors.Is(err, ErrInvalidPort) {
 			t.Fatalf("ValidatePort(%d) = %v, want ErrInvalidPort", invalid, err)
 		}
@@ -61,6 +61,7 @@ func TestParseInternalTarget(t *testing.T) {
 		"not-a-uuid.sandbox.botbox.internal:8080",
 		uuid.Nil.String() + ".sandbox.botbox.internal:8080",
 		botID.String() + ".sandbox.botbox.internal:9090",
+		botID.String() + ".sandbox.botbox.internal:9222",
 		botID.String() + ".sandbox.botbox.internal:6080",
 		botID.String() + ".sandbox.botbox.internal:0",
 		botID.String() + ".sandbox.botbox.internal:70000",

@@ -200,6 +200,16 @@ func TestRelayAndProxyRecheckGrantAfterStreamRegistration(t *testing.T) {
 func TestRelayAndProxySurfaceOversizedResponses(t *testing.T) {
 	const limit = 128
 
+	var gateMu sync.Mutex
+	gates := make(map[string]chan struct{})
+	registerGate := func(id string) chan struct{} {
+		ch := make(chan struct{})
+		gateMu.Lock()
+		gates[id] = ch
+		gateMu.Unlock()
+		return ch
+	}
+
 	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/exact":
@@ -218,10 +228,20 @@ func TestRelayAndProxySurfaceOversizedResponses(t *testing.T) {
 			}
 			_, _ = w.Write([]byte(strings.Repeat("c", limit+72)))
 		case "/multi-chunk-large":
+			gateMu.Lock()
+			gate := gates[r.URL.Query().Get("id")]
+			gateMu.Unlock()
 			w.Header().Set("Content-Type", "text/plain")
 			flusher := w.(http.Flusher)
 			_, _ = w.Write([]byte(strings.Repeat("d", 64)))
 			flusher.Flush()
+			if gate != nil {
+				select {
+				case <-gate:
+				case <-r.Context().Done():
+					return
+				}
+			}
 			_, _ = w.Write([]byte(strings.Repeat("e", 100)))
 			flusher.Flush()
 		default:
@@ -304,22 +324,43 @@ func TestRelayAndProxySurfaceOversizedResponses(t *testing.T) {
 		t.Fatalf("single-chunk-large exceeded limit: got %d > %d", len(singleBody), limit)
 	}
 
-	// 4. Multi-chunk stream that exceeds limit mid-transfer MUST return a read error and <= limit bytes.
-	respMulti, err := client.Get(targetBase + "/multi-chunk-large")
+	// 4. Multi-chunk stream that exceeds limit mid-transfer MUST commit 200 + chunk 1 first,
+	// then return a read error and <= limit bytes once chunk 2 is released.
+	proxyGate := registerGate("proxy")
+	var proxyGateOnce sync.Once
+	closeProxyGate := func() { proxyGateOnce.Do(func() { close(proxyGate) }) }
+	defer closeProxyGate()
+
+	respMulti, err := client.Get(targetBase + "/multi-chunk-large?id=proxy")
 	if err != nil {
 		t.Fatalf("multi-chunk-large GET: %v", err)
 	}
-	multiBody, multiErr := io.ReadAll(respMulti.Body)
+	if respMulti.StatusCode != http.StatusOK {
+		_ = respMulti.Body.Close()
+		t.Fatalf("multi-chunk-large status = %d, want 200 after chunk 1", respMulti.StatusCode)
+	}
+	first64 := make([]byte, 64)
+	if _, rErr := io.ReadFull(respMulti.Body, first64); rErr != nil {
+		_ = respMulti.Body.Close()
+		t.Fatalf("multi-chunk-large chunk 1 read: %v", rErr)
+	}
+	closeProxyGate()
+	restMulti, multiErr := io.ReadAll(respMulti.Body)
 	_ = respMulti.Body.Close()
 	if multiErr == nil {
-		t.Fatalf("multi-chunk-large returned clean EOF (len=%d) instead of transfer failure", len(multiBody))
+		t.Fatalf("multi-chunk-large returned clean EOF (len=%d) instead of transfer failure", len(first64)+len(restMulti))
 	}
-	if len(multiBody) > limit {
-		t.Fatalf("multi-chunk-large exceeded limit: got %d > %d", len(multiBody), limit)
+	if len(first64)+len(restMulti) > limit {
+		t.Fatalf("multi-chunk-large exceeded limit: got %d > %d", len(first64)+len(restMulti), limit)
 	}
 
-	// Also verify direct RelayServer behavior on /multi-chunk-large so both hops abort visibly.
-	directReq, _ := http.NewRequest(http.MethodGet, relayHTTP.URL+"/multi-chunk-large", nil)
+	// Also verify direct RelayServer behavior deterministically on /multi-chunk-large.
+	directGate := registerGate("direct")
+	var directGateOnce sync.Once
+	closeDirectGate := func() { directGateOnce.Do(func() { close(directGate) }) }
+	defer closeDirectGate()
+
+	directReq, _ := http.NewRequest(http.MethodGet, relayHTTP.URL+"/multi-chunk-large?id=direct", nil)
 	directReq.Header.Set(headerRelayWorkspace, wsID.String())
 	directReq.Header.Set(headerRelaySourceBot, sourceID.String())
 	directReq.Header.Set(headerRelayDestBot, destID.String())
@@ -329,12 +370,110 @@ func TestRelayAndProxySurfaceOversizedResponses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("direct relay GET: %v", err)
 	}
-	directBody, directErr := io.ReadAll(directResp.Body)
+	if directResp.StatusCode != http.StatusOK {
+		_ = directResp.Body.Close()
+		t.Fatalf("direct relay status = %d, want 200 after chunk 1", directResp.StatusCode)
+	}
+	directFirst64 := make([]byte, 64)
+	if _, rErr := io.ReadFull(directResp.Body, directFirst64); rErr != nil {
+		_ = directResp.Body.Close()
+		t.Fatalf("direct relay chunk 1 read: %v", rErr)
+	}
+	closeDirectGate()
+	directRest, directErr := io.ReadAll(directResp.Body)
 	_ = directResp.Body.Close()
 	if directErr == nil {
-		t.Fatalf("direct relay returned clean EOF (len=%d) instead of transfer failure", len(directBody))
+		t.Fatalf("direct relay returned clean EOF (len=%d) instead of transfer failure", len(directFirst64)+len(directRest))
 	}
-	if len(directBody) > limit {
-		t.Fatalf("direct relay exceeded limit: got %d > %d", len(directBody), limit)
+	if len(directFirst64)+len(directRest) > limit {
+		t.Fatalf("direct relay exceeded limit: got %d > %d", len(directFirst64)+len(directRest), limit)
+	}
+}
+
+func TestProxyHandlerWriteDeadlineUnblocksStalledClient(t *testing.T) {
+	stopApp := make(chan struct{})
+	var stopOnce sync.Once
+	closeApp := func() { stopOnce.Do(func() { close(stopApp) }) }
+	defer closeApp()
+
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		flusher, _ := w.(http.Flusher)
+		chunk := make([]byte, 64*1024)
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-stopApp:
+				return
+			default:
+			}
+			if _, wErr := w.Write(chunk); wErr != nil {
+				return
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+	}))
+	defer app.Close()
+
+	pool := pgtest.Open(t)
+	destAddr := strings.TrimPrefix(app.URL, "http://")
+	wsID, sourceID, destID, _, dialer := seedRelayTestGrant(t, pool, destAddr)
+	secret := DeriveRelaySecret("write-timeout-secret")
+
+	relayHandler, err := NewRelayServer(RelayConfig{
+		Pool:           pool,
+		Dialer:         dialer,
+		Secret:         secret,
+		RequestTimeout: 10 * time.Second,
+		WriteTimeout:   5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("NewRelayServer: %v", err)
+	}
+	relayHTTP := httptest.NewServer(relayHandler)
+	defer relayHTTP.Close()
+
+	proxyHandler, err := NewProxyHandler(ProxyConfig{
+		Pool:                 pool,
+		WorkspaceID:          wsID,
+		BotID:                sourceID,
+		RelayURL:             relayHTTP.URL,
+		RelayToken:           BotRelayToken(secret, wsID, sourceID),
+		RequestTimeout:       10 * time.Second,
+		WriteTimeout:         150 * time.Millisecond,
+		MaxResponseBodyBytes: 64 << 20,
+	})
+	if err != nil {
+		t.Fatalf("NewProxyHandler: %v", err)
+	}
+
+	var doneOnce sync.Once
+	handlerDone := make(chan struct{})
+	proxyHTTP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer doneOnce.Do(func() { close(handlerDone) })
+		proxyHandler.ServeHTTP(w, r)
+	}))
+	defer proxyHTTP.Close()
+
+	conn, err := net.DialTimeout("tcp", strings.TrimPrefix(proxyHTTP.URL, "http://"), 2*time.Second)
+	if err != nil {
+		t.Fatalf("dial proxy: %v", err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	// Send proxy GET request and stop reading so OS socket buffers fill up.
+	target := FormatInternalURL(destID, 8080) + "/stall"
+	host := FormatInternalHostPort(destID, 8080)
+	if _, err := io.WriteString(conn, "GET "+target+" HTTP/1.1\r\nHost: "+host+"\r\n\r\n"); err != nil {
+		t.Fatalf("write raw request: %v", err)
+	}
+
+	select {
+	case <-handlerDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("ProxyHandler did not unblock stalled downstream client within write timeout")
 	}
 }

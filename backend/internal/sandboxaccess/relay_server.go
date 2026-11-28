@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dunkeltech/botbox/backend/internal/compute"
@@ -33,6 +34,7 @@ const (
 	defaultDialTimeout    = 5 * time.Second
 	defaultRespHeaderWait = 30 * time.Second
 	defaultRequestTimeout = 2 * time.Minute
+	defaultWriteTimeout   = 30 * time.Second
 	policyQueryTimeout    = 2 * time.Second
 )
 
@@ -46,6 +48,7 @@ type RelayConfig struct {
 	DialTimeout           time.Duration
 	ResponseHeaderTimeout time.Duration
 	RequestTimeout        time.Duration
+	WriteTimeout          time.Duration
 	MaxRequestBodyBytes   int64
 	MaxResponseBodyBytes  int64
 }
@@ -76,6 +79,9 @@ func NewRelayServer(cfg RelayConfig) (*RelayServer, error) {
 	}
 	if cfg.RequestTimeout <= 0 {
 		cfg.RequestTimeout = defaultRequestTimeout
+	}
+	if cfg.WriteTimeout <= 0 {
+		cfg.WriteTimeout = defaultWriteTimeout
 	}
 	if cfg.MaxRequestBodyBytes <= 0 {
 		cfg.MaxRequestBodyBytes = MaxRequestBodyBytes
@@ -260,7 +266,7 @@ func (s *RelayServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if maxResp <= 0 {
 		maxResp = MaxResponseBodyBytes
 	}
-	written, rejectedBeforeHeader, abortedMidStream, copyErr := writeBoundedResponse(w, r.Method, resp, maxResp, closer)
+	written, rejectedBeforeHeader, abortedMidStream, copyErr := writeBoundedResponse(reqCtx, w, r.Method, resp, maxResp, s.cfg.WriteTimeout, closer)
 	if rejectedBeforeHeader {
 		status := http.StatusBadGateway
 		if !errors.Is(copyErr, errResponseTooLarge) {
@@ -435,29 +441,86 @@ func isStrippedRelayHeader(canon string) bool {
 	return strings.HasPrefix(canon, "X-Botbox-")
 }
 
+type writeDeadlineCloser func() error
+
+func (f writeDeadlineCloser) Close() error { return f() }
+
+func nextWriteDeadline(ctx context.Context, timeout time.Duration) time.Time {
+	deadline := time.Now().Add(timeout)
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+		return ctxDeadline
+	}
+	return deadline
+}
+
+func setWriteDeadlineControlled(rc *http.ResponseController, deadline time.Time) {
+	// Best effort: some test recorders (e.g. httptest.ResponseRecorder) return http.ErrNotSupported.
+	_ = rc.SetWriteDeadline(deadline)
+}
+
+func flushControlled(rc *http.ResponseController) error {
+	if err := rc.Flush(); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return err
+	}
+	return nil
+}
+
 func writeBoundedResponse(
+	ctx context.Context,
 	w http.ResponseWriter,
 	method string,
 	resp *http.Response,
 	maxBytes int64,
-	closer io.Closer,
+	writeTimeout time.Duration,
+	closer *multiCloser,
 ) (written int64, rejectedBeforeHeader bool, abortedMidStream bool, err error) {
+	if writeTimeout <= 0 {
+		writeTimeout = defaultWriteTimeout
+	}
+	rc := http.NewResponseController(w)
+	var active atomic.Bool
+	active.Store(true)
+	if closer != nil {
+		// Unblock a stalled downstream Write/Flush immediately when revoked asynchronously.
+		closer.Add(writeDeadlineCloser(func() error {
+			if active.Load() {
+				setWriteDeadlineControlled(rc, time.Now())
+			}
+			return nil
+		}))
+	}
+	defer func() {
+		active.Store(false)
+		if !abortedMidStream {
+			setWriteDeadlineControlled(rc, time.Time{})
+		}
+	}()
+
 	if strings.EqualFold(method, http.MethodHead) {
 		copyResponseHeaders(w.Header(), resp.Header, true)
+		setWriteDeadlineControlled(rc, nextWriteDeadline(ctx, writeTimeout))
 		w.WriteHeader(resp.StatusCode)
 		return 0, false, false, nil
 	}
 	if resp.ContentLength > maxBytes {
-		_ = closer.Close()
+		active.Store(false)
+		if closer != nil {
+			_ = closer.Close()
+		}
+		setWriteDeadlineControlled(rc, nextWriteDeadline(ctx, writeTimeout))
 		http.Error(w, "destination response exceeds size limit", http.StatusBadGateway)
 		return 0, true, false, errResponseTooLarge
 	}
 	if resp.ContentLength >= 0 {
 		copyResponseHeaders(w.Header(), resp.Header, true)
+		setWriteDeadlineControlled(rc, nextWriteDeadline(ctx, writeTimeout))
 		w.WriteHeader(resp.StatusCode)
-		streamed, streamErr := streamBoundedBody(w, resp.Body, maxBytes, 0)
+		streamed, streamErr := streamBoundedBody(ctx, w, rc, resp.Body, maxBytes, writeTimeout, 0)
 		if streamErr != nil {
-			_ = closer.Close()
+			active.Store(false)
+			if closer != nil {
+				_ = closer.Close()
+			}
 			return streamed, false, true, streamErr
 		}
 		return streamed, false, false, nil
@@ -473,47 +536,76 @@ func writeBoundedResponse(
 	firstBuf := make([]byte, probeSize)
 	n, readErr := resp.Body.Read(firstBuf)
 	if int64(n) > maxBytes {
-		_ = closer.Close()
+		active.Store(false)
+		if closer != nil {
+			_ = closer.Close()
+		}
+		setWriteDeadlineControlled(rc, nextWriteDeadline(ctx, writeTimeout))
 		http.Error(w, "destination response exceeds size limit", http.StatusBadGateway)
 		return 0, true, false, errResponseTooLarge
 	}
 	if n == 0 && readErr != nil && !errors.Is(readErr, io.EOF) {
-		_ = closer.Close()
+		active.Store(false)
+		if closer != nil {
+			_ = closer.Close()
+		}
 		return 0, true, false, readErr
 	}
 
 	copyResponseHeaders(w.Header(), resp.Header, false)
+	setWriteDeadlineControlled(rc, nextWriteDeadline(ctx, writeTimeout))
 	w.WriteHeader(resp.StatusCode)
-	flusher, canFlush := w.(http.Flusher)
 	if n > 0 {
+		setWriteDeadlineControlled(rc, nextWriteDeadline(ctx, writeTimeout))
 		nw, writeErr := w.Write(firstBuf[:n])
 		written += int64(nw)
 		if writeErr != nil {
-			_ = closer.Close()
+			active.Store(false)
+			if closer != nil {
+				_ = closer.Close()
+			}
 			return written, false, true, writeErr
 		}
-		if canFlush {
-			flusher.Flush()
+		setWriteDeadlineControlled(rc, nextWriteDeadline(ctx, writeTimeout))
+		if flushErr := flushControlled(rc); flushErr != nil {
+			active.Store(false)
+			if closer != nil {
+				_ = closer.Close()
+			}
+			return written, false, true, flushErr
 		}
 	}
 	if errors.Is(readErr, io.EOF) {
 		return written, false, false, nil
 	}
 	if readErr != nil {
-		_ = closer.Close()
+		active.Store(false)
+		if closer != nil {
+			_ = closer.Close()
+		}
 		return written, false, true, readErr
 	}
-	more, streamErr := streamBoundedBody(w, resp.Body, maxBytes, written)
+	more, streamErr := streamBoundedBody(ctx, w, rc, resp.Body, maxBytes, writeTimeout, written)
 	written += more
 	if streamErr != nil {
-		_ = closer.Close()
+		active.Store(false)
+		if closer != nil {
+			_ = closer.Close()
+		}
 		return written, false, true, streamErr
 	}
 	return written, false, false, nil
 }
 
-func streamBoundedBody(w http.ResponseWriter, src io.Reader, maxBytes, alreadyWritten int64) (int64, error) {
-	flusher, canFlush := w.(http.Flusher)
+func streamBoundedBody(
+	ctx context.Context,
+	w http.ResponseWriter,
+	rc *http.ResponseController,
+	src io.Reader,
+	maxBytes int64,
+	writeTimeout time.Duration,
+	alreadyWritten int64,
+) (int64, error) {
 	buf := make([]byte, 32*1024)
 	var added int64
 	for {
@@ -541,13 +633,15 @@ func streamBoundedBody(w http.ResponseWriter, src io.Reader, maxBytes, alreadyWr
 				toWrite = int(remaining)
 			}
 			if toWrite > 0 {
+				setWriteDeadlineControlled(rc, nextWriteDeadline(ctx, writeTimeout))
 				nw, writeErr := w.Write(buf[:toWrite])
 				added += int64(nw)
 				if writeErr != nil {
 					return added, writeErr
 				}
-				if canFlush {
-					flusher.Flush()
+				setWriteDeadlineControlled(rc, nextWriteDeadline(ctx, writeTimeout))
+				if flushErr := flushControlled(rc); flushErr != nil {
+					return added, flushErr
 				}
 			}
 			if limitReached {

@@ -39,7 +39,7 @@ scoped strictly by `workspace_id`.
    Sandbox access**. Bots may also call `request_sandbox_http_access` during an active
    DM or group turn, posting an inline `sandbox_http` approval card in chat that only
    workspace owners and admins can allow or deny. Platform infrastructure ports
-   (`5900`, `6080`, `9090`, `9091`) and out-of-range ports are rejected. Grants survive
+   (`5900`, `6080`, `9090`, `9091`, `9222`) and out-of-range ports are rejected. Grants survive
    sandbox restarts and cascade-delete when either bot is removed.
 2. **Egress proxy authorization:** Requests to `http://<destination_bot_id>.sandbox.botbox.internal:<port>`
    are intercepted in the caller's trusted egress worker before public egress. The

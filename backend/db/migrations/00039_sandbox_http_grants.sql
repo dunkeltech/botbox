@@ -11,7 +11,7 @@ CREATE TABLE sandbox_http_grants (
     destination_bot_id UUID NOT NULL,
     destination_port INT NOT NULL CHECK (
         destination_port BETWEEN 1 AND 65535
-        AND destination_port NOT IN (5900, 6080, 9090, 9091)
+        AND destination_port NOT IN (5900, 6080, 9090, 9091, 9222)
     ),
     protocol VARCHAR(16) NOT NULL DEFAULT 'http' CHECK (protocol IN ('http')),
     created_by UUID REFERENCES users(id) ON DELETE SET NULL,

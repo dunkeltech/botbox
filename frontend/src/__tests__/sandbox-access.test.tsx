@@ -157,12 +157,18 @@ describe('SandboxAccessPanel and in-chat sandbox_http ApprovalCard', () => {
       );
     });
 
-    // Reserved port rejected client-side before POST
+    // Reserved ports rejected client-side before POST
     const portInput = screen.getByLabelText('Destination port');
     fireEvent.change(portInput, { target: { value: '9090' } });
     fireEvent.click(screen.getByRole('button', { name: /Create grant/ }));
     expect(
       screen.getByText(/Port 9090 is reserved for platform services/),
+    ).toBeInTheDocument();
+
+    fireEvent.change(portInput, { target: { value: '9222' } });
+    fireEvent.click(screen.getByRole('button', { name: /Create grant/ }));
+    expect(
+      screen.getByText(/Port 9222 is reserved for platform services/),
     ).toBeInTheDocument();
 
     // Valid port creates grant

@@ -80,14 +80,17 @@ WHERE workspace_id = $1
   AND role IN ('owner', 'admin')
 ORDER BY joined_at ASC;
 
--- name: FindWorkspaceBotByNameOrID :one
+-- name: GetWorkspaceBotByID :one
+SELECT id, workspace_id, name, avatar_seed
+FROM bots
+WHERE workspace_id = $1 AND id = $2;
+
+-- name: FindWorkspaceBotsByName :many
 SELECT id, workspace_id, name, avatar_seed
 FROM bots
 WHERE workspace_id = $1
-  AND (
-    id::text = sqlc.arg(query)::text
-    OR lower(name) = lower(sqlc.arg(query)::text)
-  )
-LIMIT 1;
+  AND lower(name) = lower(sqlc.arg(name)::text)
+ORDER BY created_at ASC
+LIMIT 2;
 
 -- SPDX-License-Identifier: AGPL-3.0-only

@@ -45,7 +45,7 @@ func TestTeamToolArguments(t *testing.T) {
 			}
 		})
 	}
-	for _, reserved := range []string{"5900", "6080", "9090", "9091", "0", "65536"} {
+	for _, reserved := range []string{"5900", "6080", "9090", "9091", "9222", "0", "65536"} {
 		args := `{"destination_bot":"Ferrit","port":` + reserved + `,"reason":"Check"}`
 		if _, err := parseTeamToolArgs(SandboxAccessTool, json.RawMessage(args), turn); !errors.Is(err, ErrSandboxAccessPort) {
 			t.Fatalf("port %s error = %v, want ErrSandboxAccessPort", reserved, err)

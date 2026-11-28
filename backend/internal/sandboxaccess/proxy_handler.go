@@ -31,6 +31,7 @@ type ProxyConfig struct {
 	Client               *http.Client
 	Logger               *slog.Logger
 	RequestTimeout       time.Duration
+	WriteTimeout         time.Duration
 	MaxResponseBodyBytes int64
 }
 
@@ -77,6 +78,9 @@ func NewProxyHandler(cfg ProxyConfig) (*ProxyHandler, error) {
 	}
 	if cfg.RequestTimeout <= 0 {
 		cfg.RequestTimeout = defaultRequestTimeout
+	}
+	if cfg.WriteTimeout <= 0 {
+		cfg.WriteTimeout = defaultWriteTimeout
 	}
 	if cfg.MaxResponseBodyBytes <= 0 {
 		cfg.MaxResponseBodyBytes = MaxResponseBodyBytes
@@ -226,7 +230,7 @@ func (h *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if maxResp <= 0 {
 		maxResp = MaxResponseBodyBytes
 	}
-	_, rejectedBeforeHeader, abortedMidStream, copyErr := writeBoundedResponse(w, r.Method, resp, maxResp, closer)
+	_, rejectedBeforeHeader, abortedMidStream, copyErr := writeBoundedResponse(reqCtx, w, r.Method, resp, maxResp, h.cfg.WriteTimeout, closer)
 	if rejectedBeforeHeader {
 		if !errors.Is(copyErr, errResponseTooLarge) {
 			if handle.WasRevoked() {

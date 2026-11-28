@@ -138,39 +138,50 @@ func (q *Queries) DeleteSandboxHTTPGrant(ctx context.Context, arg DeleteSandboxH
 	return i, err
 }
 
-const findWorkspaceBotByNameOrID = `-- name: FindWorkspaceBotByNameOrID :one
+const findWorkspaceBotsByName = `-- name: FindWorkspaceBotsByName :many
 SELECT id, workspace_id, name, avatar_seed
 FROM bots
 WHERE workspace_id = $1
-  AND (
-    id::text = $2::text
-    OR lower(name) = lower($2::text)
-  )
-LIMIT 1
+  AND lower(name) = lower($2::text)
+ORDER BY created_at ASC
+LIMIT 2
 `
 
-type FindWorkspaceBotByNameOrIDParams struct {
+type FindWorkspaceBotsByNameParams struct {
 	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	Query       string      `json:"query"`
+	Name        string      `json:"name"`
 }
 
-type FindWorkspaceBotByNameOrIDRow struct {
+type FindWorkspaceBotsByNameRow struct {
 	ID          pgtype.UUID `json:"id"`
 	WorkspaceID pgtype.UUID `json:"workspace_id"`
 	Name        string      `json:"name"`
 	AvatarSeed  string      `json:"avatar_seed"`
 }
 
-func (q *Queries) FindWorkspaceBotByNameOrID(ctx context.Context, arg FindWorkspaceBotByNameOrIDParams) (FindWorkspaceBotByNameOrIDRow, error) {
-	row := q.db.QueryRow(ctx, findWorkspaceBotByNameOrID, arg.WorkspaceID, arg.Query)
-	var i FindWorkspaceBotByNameOrIDRow
-	err := row.Scan(
-		&i.ID,
-		&i.WorkspaceID,
-		&i.Name,
-		&i.AvatarSeed,
-	)
-	return i, err
+func (q *Queries) FindWorkspaceBotsByName(ctx context.Context, arg FindWorkspaceBotsByNameParams) ([]FindWorkspaceBotsByNameRow, error) {
+	rows, err := q.db.Query(ctx, findWorkspaceBotsByName, arg.WorkspaceID, arg.Name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindWorkspaceBotsByNameRow
+	for rows.Next() {
+		var i FindWorkspaceBotsByNameRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.Name,
+			&i.AvatarSeed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getSandboxHTTPGrantByRoute = `-- name: GetSandboxHTTPGrantByRoute :one
@@ -238,6 +249,36 @@ func (q *Queries) GetSandboxHTTPGrantByWorkspaceAndID(ctx context.Context, arg G
 		&i.CreatedBy,
 		&i.ApprovalID,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getWorkspaceBotByID = `-- name: GetWorkspaceBotByID :one
+SELECT id, workspace_id, name, avatar_seed
+FROM bots
+WHERE workspace_id = $1 AND id = $2
+`
+
+type GetWorkspaceBotByIDParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+type GetWorkspaceBotByIDRow struct {
+	ID          pgtype.UUID `json:"id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Name        string      `json:"name"`
+	AvatarSeed  string      `json:"avatar_seed"`
+}
+
+func (q *Queries) GetWorkspaceBotByID(ctx context.Context, arg GetWorkspaceBotByIDParams) (GetWorkspaceBotByIDRow, error) {
+	row := q.db.QueryRow(ctx, getWorkspaceBotByID, arg.WorkspaceID, arg.ID)
+	var i GetWorkspaceBotByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Name,
+		&i.AvatarSeed,
 	)
 	return i, err
 }

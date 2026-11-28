@@ -48,6 +48,8 @@ var (
 	ErrTeamUpdateLimit = errors.New("team update limit reached for this turn")
 	// ErrSandboxAccessTarget means the destination bot could not be resolved in this workspace.
 	ErrSandboxAccessTarget = errors.New("destination bot not found in this workspace")
+	// ErrSandboxAccessTargetAmbiguous means multiple workspace bots share the requested name.
+	ErrSandboxAccessTargetAmbiguous = errors.New("multiple bots match that name; specify the destination bot ID instead")
 	// ErrSandboxAccessPort means the port is outside 1..65535 or is reserved by the platform.
 	ErrSandboxAccessPort = errors.New("invalid or reserved destination port")
 )
@@ -76,7 +78,7 @@ func TeamToolResult(result string, err error) string {
 	if err == nil {
 		return result
 	}
-	for _, safe := range []error{ErrTeamToolUnavailable, ErrTeamToolArguments, ErrTeamUpdateLimit, ErrSandboxAccessTarget, ErrSandboxAccessPort} {
+	for _, safe := range []error{ErrTeamToolUnavailable, ErrTeamToolArguments, ErrTeamUpdateLimit, ErrSandboxAccessTarget, ErrSandboxAccessTargetAmbiguous, ErrSandboxAccessPort} {
 		if errors.Is(err, safe) {
 			return safe.Error()
 		}
@@ -110,7 +112,7 @@ func TeamToolDefinitions(cli bool) []TeamToolDefinition {
 			Name: SandboxAccessTool, Description: "Request workspace owner or admin approval to reach an HTTP service on another bot's computer (loopback port) in this workspace. Posts an inline Allow/Deny card in the current chat.",
 			InputSchema: schema([]string{"destination_bot", "port", "reason"}, map[string]any{
 				"destination_bot": map[string]any{"type": "string", "minLength": 1, "maxLength": 255, "description": "Name or bot ID of the destination bot in this workspace."},
-				"port":            map[string]any{"type": "integer", "minimum": 1, "maximum": 65535, "description": "Target loopback HTTP port (platform ports 5900, 6080, 9090, 9091 are forbidden)."},
+				"port":            map[string]any{"type": "integer", "minimum": 1, "maximum": 65535, "description": "Target loopback HTTP port (platform ports 5900, 6080, 9090, 9091, 9222 are forbidden)."},
 				"reason":          map[string]any{"type": "string", "minLength": 1, "maxLength": sandboxReasonMax, "description": "Short explanation of why HTTP access is needed. Never include secrets."},
 			}),
 		},
@@ -306,28 +308,22 @@ func (s TeamTools) callSandboxAccess(ctx context.Context, scope TeamToolScope, a
 		return "", ErrTeamToolUnavailable
 	}
 
-	destBot, err := q.FindWorkspaceBotByNameOrID(ctx, db.FindWorkspaceBotByNameOrIDParams{
-		WorkspaceID: turn.WorkspaceID,
-		Query:       strings.TrimSpace(*args.DestinationBot),
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrSandboxAccessTarget
-	}
+	destBot, err := resolveDestinationBot(ctx, q, turn.WorkspaceID, *args.DestinationBot)
 	if err != nil {
 		return "", err
 	}
-	if destBot.ID == turn.BotID {
+	if destBot.id == turn.BotID {
 		return "", ErrSandboxAccessTarget
 	}
 
-	destBotID := uuid.UUID(destBot.ID.Bytes)
+	destBotID := uuid.UUID(destBot.id.Bytes)
 	port := *args.Port
 	internalURL := sandboxaccess.FormatInternalURL(destBotID, port)
 
 	if _, grantErr := q.GetSandboxHTTPGrantByRoute(ctx, db.GetSandboxHTTPGrantByRouteParams{
 		WorkspaceID:      turn.WorkspaceID,
 		SourceBotID:      turn.BotID,
-		DestinationBotID: destBot.ID,
+		DestinationBotID: destBot.id,
 		DestinationPort:  int32(port), // #nosec G115 -- ValidatePort bounds port to 1..65535
 		Protocol:         sandboxaccess.ProtocolHTTP,
 	}); grantErr == nil {
@@ -348,7 +344,7 @@ func (s TeamTools) callSandboxAccess(ctx context.Context, scope TeamToolScope, a
 		WorkspaceID:        scope.WorkspaceID,
 		SourceBotID:        scope.BotID,
 		DestinationBotID:   destBotID,
-		DestinationBotName: destBot.Name,
+		DestinationBotName: destBot.name,
 		DestinationPort:    port,
 		Reason:             strings.TrimSpace(*args.Reason),
 	}, s.Signal)
@@ -369,6 +365,41 @@ func (s TeamTools) callSandboxAccess(ctx context.Context, scope TeamToolScope, a
 		return "", err
 	}
 	return string(body), nil
+}
+
+type resolvedDestinationBot struct {
+	id   pgtype.UUID
+	name string
+}
+
+func resolveDestinationBot(ctx context.Context, q *db.Queries, workspaceID pgtype.UUID, raw string) (resolvedDestinationBot, error) {
+	query := strings.TrimSpace(raw)
+	if parsedID, parseErr := uuid.Parse(query); parseErr == nil {
+		row, err := q.GetWorkspaceBotByID(ctx, db.GetWorkspaceBotByIDParams{
+			WorkspaceID: workspaceID,
+			ID:          pgID(parsedID),
+		})
+		if err == nil {
+			return resolvedDestinationBot{id: row.ID, name: row.Name}, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return resolvedDestinationBot{}, err
+		}
+	}
+	matches, err := q.FindWorkspaceBotsByName(ctx, db.FindWorkspaceBotsByNameParams{
+		WorkspaceID: workspaceID,
+		Name:        query,
+	})
+	if err != nil {
+		return resolvedDestinationBot{}, err
+	}
+	if len(matches) == 0 {
+		return resolvedDestinationBot{}, ErrSandboxAccessTarget
+	}
+	if len(matches) > 1 {
+		return resolvedDestinationBot{}, ErrSandboxAccessTargetAmbiguous
+	}
+	return resolvedDestinationBot{id: matches[0].ID, name: matches[0].Name}, nil
 }
 
 func validTeamText(text *string, limit int) bool {

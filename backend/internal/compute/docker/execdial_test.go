@@ -417,7 +417,7 @@ func TestDialApprovedLoopbackPortValidationAndTunnel(t *testing.T) {
 		_, _ = w.Write([]byte(`{"message":"stop"}`))
 	})
 
-	for _, forbidden := range []int{0, -1, 5900, 6080, 9090, 9091, 65536} {
+	for _, forbidden := range []int{0, -1, 5900, 6080, 9090, 9091, 9222, 65536} {
 		if _, err := drv.DialApprovedLoopback(context.Background(), compute.EnvID("cid"), forbidden); err == nil {
 			t.Fatalf("DialApprovedLoopback accepted forbidden/invalid port %d", forbidden)
 		}

@@ -29,7 +29,7 @@ import type { components } from '@/types/openapi.gen';
 type SandboxHTTPGrant = components['schemas']['SandboxHTTPGrant'];
 type SandboxHTTPGrantList = components['schemas']['SandboxHTTPGrantList'];
 
-const RESERVED_PLATFORM_PORTS = new Set([5900, 6080, 9090, 9091]);
+const RESERVED_PLATFORM_PORTS = new Set([5900, 6080, 9090, 9091, 9222]);
 
 export interface SandboxAccessPanelProps {
   workspaceId: string;
