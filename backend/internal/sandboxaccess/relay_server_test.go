@@ -40,7 +40,7 @@ func (f *fakeLoopbackDialer) set(envID string, addr string) {
 	f.targets[envID] = addr
 }
 
-func (f *fakeLoopbackDialer) DialApprovedLoopback(_ context.Context, envID compute.EnvID, _ int) (net.Conn, error) {
+func (f *fakeLoopbackDialer) DialApprovedLoopback(_ context.Context, envID compute.EnvID, _ int, _ time.Duration) (net.Conn, error) {
 	f.dials.Add(1)
 	f.mu.Lock()
 	addr := f.targets[string(envID)]

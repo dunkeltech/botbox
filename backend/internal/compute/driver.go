@@ -123,6 +123,7 @@ type VNCDialer interface {
 
 // LoopbackDialer opens a byte stream to an approved loopback HTTP port inside a
 // running sandbox via the control-plane tunnel (no published host ports).
+// maxLifetime bounds any helper process separately from the dialing context.
 type LoopbackDialer interface {
-	DialApprovedLoopback(ctx context.Context, id EnvID, port int) (net.Conn, error)
+	DialApprovedLoopback(ctx context.Context, id EnvID, port int, maxLifetime time.Duration) (net.Conn, error)
 }

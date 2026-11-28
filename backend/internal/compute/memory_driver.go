@@ -362,7 +362,7 @@ func (d *MemoryDriver) WriteFile(ctx context.Context, id EnvID, filePath string,
 }
 
 // DialApprovedLoopback opens a loopback connection to port for running in-memory sandboxes.
-func (d *MemoryDriver) DialApprovedLoopback(ctx context.Context, id EnvID, port int) (net.Conn, error) {
+func (d *MemoryDriver) DialApprovedLoopback(ctx context.Context, id EnvID, port int, _ time.Duration) (net.Conn, error) {
 	if _, err := d.runningEnv(id); err != nil {
 		return nil, err
 	}

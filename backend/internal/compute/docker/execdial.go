@@ -43,31 +43,36 @@ func loopbackRelayScript(port int) string {
 		// A request must not be able to choose the in-sandbox connect target.
 		panic("relay port is not a fixed sandbox port")
 	}
-	return buildLoopbackRelayScript(port, false)
+	return buildLoopbackRelayScript(port, 0)
 }
 
-func approvedLoopbackRelayScript(port int) (string, error) {
+func approvedLoopbackRelayScript(port int, maxLifetime time.Duration) (string, error) {
 	if err := sandboxaccess.ValidatePort(port); err != nil {
 		return "", err
 	}
-	return buildLoopbackRelayScript(port, true), nil
+	if maxLifetime <= 0 {
+		return "", context.DeadlineExceeded
+	}
+	return buildLoopbackRelayScript(port, maxLifetime), nil
 }
 
-func buildLoopbackRelayScript(port int, exitOnInputClose bool) string {
+func buildLoopbackRelayScript(port int, maxLifetime time.Duration) string {
 	inputWatcher := ""
-	if exitOnInputClose {
-		// The HTTP transport closes the entire exec stream on cancellation.
-		// Watch its input pipe independently of blocked socket or stdout I/O.
+	if maxLifetime > 0 {
+		// A blocked upload can keep Docker's stdin copier from seeing EOF.
+		// Bound the helper's lifetime even when no hangup reaches the pipe.
+		// Round up because poll takes a signed millisecond timeout.
+		timeoutMS := min(1+int64((maxLifetime-1)/time.Millisecond), 1<<31-1)
 		inputWatcher = `
 import select
 
-def exit_on_input_close():
+def watch_input():
     poller = select.poll()
     poller.register(0, select.POLLHUP | select.POLLERR)
-    poller.poll()
-    os._exit(0)
+    events = poller.poll(` + strconv.FormatInt(timeoutMS, 10) + `)
+    os._exit(0 if events else 124)
 
-threading.Thread(target=exit_on_input_close, daemon=True).start()
+threading.Thread(target=watch_input, daemon=True).start()
 `
 	}
 	return `
@@ -153,9 +158,10 @@ func (d *Driver) DialVNC(ctx context.Context, id compute.EnvID) (net.Conn, error
 }
 
 // DialApprovedLoopback returns a stream to an explicit, non-platform loopback
-// port inside the running sandbox over the Docker socket tunnel.
-func (d *Driver) DialApprovedLoopback(ctx context.Context, id compute.EnvID, port int) (net.Conn, error) {
-	script, err := approvedLoopbackRelayScript(port)
+// port inside the running sandbox over the Docker socket tunnel. The helper
+// exits by maxLifetime even if Docker never closes its stdin pipe.
+func (d *Driver) DialApprovedLoopback(ctx context.Context, id compute.EnvID, port int, maxLifetime time.Duration) (net.Conn, error) {
+	script, err := approvedLoopbackRelayScript(port, maxLifetime)
 	if err != nil {
 		return nil, err
 	}

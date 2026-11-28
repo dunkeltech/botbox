@@ -69,7 +69,7 @@ func (a *apiLoopbackAdapter) set(envID string, port int, addr string) {
 	a.addrs[fmt.Sprintf("%s:%d", envID, port)] = addr
 }
 
-func (a *apiLoopbackAdapter) DialApprovedLoopback(ctx context.Context, id compute.EnvID, port int) (net.Conn, error) {
+func (a *apiLoopbackAdapter) DialApprovedLoopback(ctx context.Context, id compute.EnvID, port int, _ time.Duration) (net.Conn, error) {
 	a.mu.Lock()
 	addr := a.addrs[fmt.Sprintf("%s:%d", string(id), port)]
 	a.mu.Unlock()

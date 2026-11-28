@@ -159,6 +159,7 @@ func (s *RelayServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	reqCtx, reqCancel := context.WithTimeout(r.Context(), s.cfg.RequestTimeout)
 	defer reqCancel()
+	requestDeadline, _ := reqCtx.Deadline()
 
 	if s.beforeRegister != nil {
 		s.beforeRegister()
@@ -210,7 +211,7 @@ func (s *RelayServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			dialOnce.Do(func() {
 				dCtx, dCancel := context.WithTimeout(dialCtx, s.cfg.DialTimeout)
 				defer dCancel()
-				c, dErr := s.cfg.Dialer.DialApprovedLoopback(dCtx, compute.EnvID(env.EnvID), port)
+				c, dErr := s.cfg.Dialer.DialApprovedLoopback(dCtx, compute.EnvID(env.EnvID), port, time.Until(requestDeadline))
 				if dErr != nil {
 					dialErr = dErr
 					return
