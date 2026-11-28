@@ -37,7 +37,8 @@ GIT_SHA := $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
 # chromium-launch.sh and entrypoint.sh profile cleanup add ~5 KiB.
 # Codex includes its native runtime and tool helpers in the sandbox image.
 # Pi adds its JavaScript runtime dependencies to the existing Node-based image.
-SANDBOX_IMAGE_MAX_BYTES ?= 2600000000
+# Gitea CLI (gt 2.0.0) adds a ~32 MB native ELF binary to the sandbox image.
+SANDBOX_IMAGE_MAX_BYTES ?= 2650000000
 
 sandbox-image:
 	docker build --build-arg CLAUDE_CLI_VERSION=$${CLAUDE_CLI_VERSION:-2.1.323} --build-arg CODEX_CLI_VERSION -f images/sandbox/Dockerfile -t botbox/sandbox:dev -t botbox/sandbox:$(GIT_SHA) .
