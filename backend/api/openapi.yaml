@@ -3059,6 +3059,62 @@ paths:
         '403': {description: Forbidden, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
         '404': {description: Workspace not found, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
 
+  /api/workspaces/{workspaceID}/sandbox-grants:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+    get:
+      operationId: listSandboxHTTPGrants
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Explicit inter-sandbox HTTP grants in this workspace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxHTTPGrantList'
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Forbidden, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Workspace not found, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+    post:
+      operationId: createSandboxHTTPGrant
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSandboxHTTPGrantRequest'
+      responses:
+        '201':
+          description: Sandbox HTTP grant created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxHTTPGrant'
+        '400': {description: Validation error, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Forbidden, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Workspace or bot not found, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '409': {description: Duplicate grant, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
+  /api/workspaces/{workspaceID}/sandbox-grants/{grantID}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+      - name: grantID
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      operationId: revokeSandboxHTTPGrant
+      security: [{bearerAuth: []}]
+      responses:
+        '204': {description: Sandbox HTTP grant revoked}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Forbidden, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Workspace or grant not found, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
 components:
   securitySchemes:
     bearerAuth:
@@ -3413,11 +3469,18 @@ components:
         conversationId: {type: string, format: uuid}
         budgetId: {type: string, format: uuid}
         messageId: {type: string, format: uuid}
-        kind: {type: string, enum: [new_host, raise_budget, push_protected, custom, mcp_tool]}
+        kind: {type: string, enum: [new_host, raise_budget, push_protected, custom, mcp_tool, sandbox_http]}
         status: {type: string, enum: [pending, approved, denied]}
         host: {type: string}
         branch: {type: string}
         label: {type: string}
+        sourceBotId: {type: string, format: uuid}
+        destinationBotId: {type: string, format: uuid}
+        destinationBotName: {type: string}
+        destinationPort: {type: integer}
+        protocol: {type: string}
+        internalUrl: {type: string}
+        reason: {type: string}
         createdAt: {type: string, format: date-time}
         decidedAt: {type: string, format: date-time}
     ApprovalList:
@@ -5173,3 +5236,55 @@ components:
           type: integer
         offset:
           type: integer
+
+    SandboxHTTPGrant:
+      type: object
+      required:
+        [
+          id,
+          workspaceId,
+          sourceBotId,
+          sourceBotName,
+          sourceBotAvatarSeed,
+          destinationBotId,
+          destinationBotName,
+          destinationBotAvatarSeed,
+          destinationStatus,
+          destinationPort,
+          protocol,
+          internalUrl,
+          createdAt,
+        ]
+      properties:
+        id: {type: string, format: uuid}
+        workspaceId: {type: string, format: uuid}
+        sourceBotId: {type: string, format: uuid}
+        sourceBotName: {type: string}
+        sourceBotAvatarSeed: {type: string}
+        destinationBotId: {type: string, format: uuid}
+        destinationBotName: {type: string}
+        destinationBotAvatarSeed: {type: string}
+        destinationStatus: {type: string}
+        destinationPort: {type: integer}
+        protocol: {type: string, enum: [http]}
+        internalUrl: {type: string}
+        createdByName: {type: string}
+        createdAt: {type: string, format: date-time}
+
+    SandboxHTTPGrantList:
+      type: object
+      required: [grants]
+      properties:
+        grants:
+          type: array
+          items:
+            $ref: '#/components/schemas/SandboxHTTPGrant'
+
+    CreateSandboxHTTPGrantRequest:
+      type: object
+      required: [sourceBotId, destinationBotId, destinationPort]
+      properties:
+        sourceBotId: {type: string, format: uuid}
+        destinationBotId: {type: string, format: uuid}
+        destinationPort: {type: integer, minimum: 1, maximum: 65535}
+        protocol: {type: string, enum: [http], default: http}

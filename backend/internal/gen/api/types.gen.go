@@ -17,6 +17,7 @@ const (
 	ApprovalKindNewHost       ApprovalKind = "new_host"
 	ApprovalKindPushProtected ApprovalKind = "push_protected"
 	ApprovalKindRaiseBudget   ApprovalKind = "raise_budget"
+	ApprovalKindSandboxHttp   ApprovalKind = "sandbox_http"
 )
 
 // Valid indicates whether the value is a known member of the ApprovalKind enum.
@@ -31,6 +32,8 @@ func (e ApprovalKind) Valid() bool {
 	case ApprovalKindPushProtected:
 		return true
 	case ApprovalKindRaiseBudget:
+		return true
+	case ApprovalKindSandboxHttp:
 		return true
 	default:
 		return false
@@ -382,6 +385,21 @@ func (e CreateGroupRequestAnswerPolicy) Valid() bool {
 	case CreateGroupRequestAnswerPolicyMentionedElseLead:
 		return true
 	case CreateGroupRequestAnswerPolicyRoundRobin:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateSandboxHTTPGrantRequestProtocol.
+const (
+	CreateSandboxHTTPGrantRequestProtocolHttp CreateSandboxHTTPGrantRequestProtocol = "http"
+)
+
+// Valid indicates whether the value is a known member of the CreateSandboxHTTPGrantRequestProtocol enum.
+func (e CreateSandboxHTTPGrantRequestProtocol) Valid() bool {
+	switch e {
+	case CreateSandboxHTTPGrantRequestProtocolHttp:
 		return true
 	default:
 		return false
@@ -862,6 +880,21 @@ func (e ReconcileSubscriptionUsageRequestProvider) Valid() bool {
 	}
 }
 
+// Defines values for SandboxHTTPGrantProtocol.
+const (
+	SandboxHTTPGrantProtocolHttp SandboxHTTPGrantProtocol = "http"
+)
+
+// Valid indicates whether the value is a known member of the SandboxHTTPGrantProtocol enum.
+func (e SandboxHTTPGrantProtocol) Valid() bool {
+	switch e {
+	case SandboxHTTPGrantProtocolHttp:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SecretAuthScheme.
 const (
 	SecretAuthSchemeBasic  SecretAuthScheme = "basic"
@@ -1201,18 +1234,25 @@ type AcceptInvitationRequest struct {
 
 // Approval defines model for Approval.
 type Approval struct {
-	BotId          openapi_types.UUID  `json:"botId"`
-	Branch         *string             `json:"branch,omitempty"`
-	BudgetId       *openapi_types.UUID `json:"budgetId,omitempty"`
-	ConversationId *openapi_types.UUID `json:"conversationId,omitempty"`
-	CreatedAt      time.Time           `json:"createdAt"`
-	DecidedAt      *time.Time          `json:"decidedAt,omitempty"`
-	Host           *string             `json:"host,omitempty"`
-	Id             openapi_types.UUID  `json:"id"`
-	Kind           ApprovalKind        `json:"kind"`
-	Label          *string             `json:"label,omitempty"`
-	MessageId      *openapi_types.UUID `json:"messageId,omitempty"`
-	Status         ApprovalStatus      `json:"status"`
+	BotId              openapi_types.UUID  `json:"botId"`
+	Branch             *string             `json:"branch,omitempty"`
+	BudgetId           *openapi_types.UUID `json:"budgetId,omitempty"`
+	ConversationId     *openapi_types.UUID `json:"conversationId,omitempty"`
+	CreatedAt          time.Time           `json:"createdAt"`
+	DecidedAt          *time.Time          `json:"decidedAt,omitempty"`
+	DestinationBotId   *openapi_types.UUID `json:"destinationBotId,omitempty"`
+	DestinationBotName *string             `json:"destinationBotName,omitempty"`
+	DestinationPort    *int                `json:"destinationPort,omitempty"`
+	Host               *string             `json:"host,omitempty"`
+	Id                 openapi_types.UUID  `json:"id"`
+	InternalUrl        *string             `json:"internalUrl,omitempty"`
+	Kind               ApprovalKind        `json:"kind"`
+	Label              *string             `json:"label,omitempty"`
+	MessageId          *openapi_types.UUID `json:"messageId,omitempty"`
+	Protocol           *string             `json:"protocol,omitempty"`
+	Reason             *string             `json:"reason,omitempty"`
+	SourceBotId        *openapi_types.UUID `json:"sourceBotId,omitempty"`
+	Status             ApprovalStatus      `json:"status"`
 }
 
 // ApprovalKind defines model for Approval.Kind.
@@ -1633,6 +1673,17 @@ type CreateMCPServerRequest struct {
 	Slug           string                    `json:"slug"`
 	Tools          *[]MCPToolDefinitionInput `json:"tools,omitempty"`
 }
+
+// CreateSandboxHTTPGrantRequest defines model for CreateSandboxHTTPGrantRequest.
+type CreateSandboxHTTPGrantRequest struct {
+	DestinationBotId openapi_types.UUID                     `json:"destinationBotId"`
+	DestinationPort  int                                    `json:"destinationPort"`
+	Protocol         *CreateSandboxHTTPGrantRequestProtocol `json:"protocol,omitempty"`
+	SourceBotId      openapi_types.UUID                     `json:"sourceBotId"`
+}
+
+// CreateSandboxHTTPGrantRequestProtocol defines model for CreateSandboxHTTPGrantRequest.Protocol.
+type CreateSandboxHTTPGrantRequestProtocol string
 
 // CreateSecretRequest defines model for CreateSecretRequest.
 type CreateSecretRequest struct {
@@ -2139,6 +2190,32 @@ type RefreshRequest struct {
 // ReleaseControlRequest defines model for ReleaseControlRequest.
 type ReleaseControlRequest struct {
 	Note *string `json:"note,omitempty"`
+}
+
+// SandboxHTTPGrant defines model for SandboxHTTPGrant.
+type SandboxHTTPGrant struct {
+	CreatedAt                time.Time                `json:"createdAt"`
+	CreatedByName            *string                  `json:"createdByName,omitempty"`
+	DestinationBotAvatarSeed string                   `json:"destinationBotAvatarSeed"`
+	DestinationBotId         openapi_types.UUID       `json:"destinationBotId"`
+	DestinationBotName       string                   `json:"destinationBotName"`
+	DestinationPort          int                      `json:"destinationPort"`
+	DestinationStatus        string                   `json:"destinationStatus"`
+	Id                       openapi_types.UUID       `json:"id"`
+	InternalUrl              string                   `json:"internalUrl"`
+	Protocol                 SandboxHTTPGrantProtocol `json:"protocol"`
+	SourceBotAvatarSeed      string                   `json:"sourceBotAvatarSeed"`
+	SourceBotId              openapi_types.UUID       `json:"sourceBotId"`
+	SourceBotName            string                   `json:"sourceBotName"`
+	WorkspaceId              openapi_types.UUID       `json:"workspaceId"`
+}
+
+// SandboxHTTPGrantProtocol defines model for SandboxHTTPGrant.Protocol.
+type SandboxHTTPGrantProtocol string
+
+// SandboxHTTPGrantList defines model for SandboxHTTPGrantList.
+type SandboxHTTPGrantList struct {
+	Grants []SandboxHTTPGrant `json:"grants"`
 }
 
 // SecretAuthScheme defines model for SecretAuthScheme.
@@ -2797,6 +2874,9 @@ type UpdateWorkspaceMemberRoleJSONRequestBody = UpdateMemberRoleRequest
 
 // SetModelPriceJSONRequestBody defines body for SetModelPrice for application/json ContentType.
 type SetModelPriceJSONRequestBody = ModelPriceRequest
+
+// CreateSandboxHTTPGrantJSONRequestBody defines body for CreateSandboxHTTPGrant for application/json ContentType.
+type CreateSandboxHTTPGrantJSONRequestBody = CreateSandboxHTTPGrantRequest
 
 // SendBrokerTakeoverInputJSONRequestBody defines body for SendBrokerTakeoverInput for application/json ContentType.
 type SendBrokerTakeoverInputJSONRequestBody = BrokerTakeoverInputBody

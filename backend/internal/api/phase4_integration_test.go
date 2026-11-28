@@ -100,38 +100,49 @@ func TestPhase4PrivateDirectMessagesAndWorker(t *testing.T) {
 	if r := h.request(http.MethodPost, path, input, owner.AccessToken, nil, true); r.status != 409 {
 		t.Fatalf("conflict=%d", r.status)
 	}
-	called := 0
-	worker := &engine.Worker{Pool: h.pool, Now: h.clock.Now, Execute: func(ctx context.Context, s engine.Session, emit func(engine.Event) error) error {
-		called++
-		if s.ConversationID != conversation.Id || len(s.Messages) != 1 {
-			t.Fatal("wrong context")
-		}
-		//nolint:contextcheck // independent browser requests inspect live worker state
+	seenActivity := make(map[string]bool)
+	checkActivity := func(want string) {
+		t.Helper()
 		current := h.request(http.MethodGet, base+"/bots/"+bot.Id.String(), nil, owner.AccessToken, nil, false)
 		var liveBot apigen.Bot
 		current.decode(t, &liveBot)
-		if liveBot.Status != "thinking" || liveBot.Mood != "thinking" {
-			t.Fatalf("thinking state=%s", current.body)
+		if string(liveBot.Status) != want || string(liveBot.Mood) != want {
+			t.Fatalf("%s state=%s", want, current.body)
 		}
-		if err := emit(engine.Event{Kind: engine.EventKindToolCall, ToolID: "fixture-tool", ToolName: "exec"}); err != nil {
-			return err
-		}
-		//nolint:contextcheck // the browser request intentionally has its own context
-		current = h.request(http.MethodGet, base+"/bots/"+bot.Id.String(), nil, owner.AccessToken, nil, false)
-		current.decode(t, &liveBot)
-		if liveBot.Status != "action" || liveBot.Mood != "action" {
-			t.Fatalf("action state=%s", current.body)
-		}
-		if err := emit(engine.Event{Kind: engine.EventKindToolResult, ToolID: "fixture-tool", Text: "tests passed"}); err != nil {
-			return err
-		}
-		for _, ev := range []engine.Event{{Kind: engine.EventKindTextDelta, Text: "Tests passed"}, {Kind: engine.EventKindUsage, InputTokens: 10, OutputTokens: 3}} {
-			if err := emit(ev); err != nil {
-				return err
+		seenActivity[want] = true
+	}
+	called := 0
+	worker := &engine.Worker{
+		Pool: h.pool,
+		Now:  h.clock.Now,
+		Publish: func(_ context.Context, _ engine.Session, ev engine.Event) error {
+			// A runner emit enqueues the event. The worker publishes it after persisting it.
+			switch {
+			case ev.Kind == engine.EventKindStatus && ev.Status == "thinking":
+				checkActivity("thinking")
+			case ev.Kind == engine.EventKindToolCall && ev.ToolID == "fixture-tool":
+				checkActivity("action")
 			}
-		}
-		return nil
-	}}
+			return nil
+		},
+		Execute: func(_ context.Context, s engine.Session, emit func(engine.Event) error) error {
+			called++
+			if s.ConversationID != conversation.Id || len(s.Messages) != 1 {
+				return errors.New("unexpected direct-message turn context")
+			}
+			for _, ev := range []engine.Event{
+				{Kind: engine.EventKindToolCall, ToolID: "fixture-tool", ToolName: "exec"},
+				{Kind: engine.EventKindToolResult, ToolID: "fixture-tool", Text: "tests passed"},
+				{Kind: engine.EventKindTextDelta, Text: "Tests passed"},
+				{Kind: engine.EventKindUsage, InputTokens: 10, OutputTokens: 3},
+			} {
+				if err := emit(ev); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
 	for range 2 {
 		if err := worker.Process(context.Background(), queue.jobs[0]); err != nil {
 			t.Fatal(err)
@@ -139,6 +150,9 @@ func TestPhase4PrivateDirectMessagesAndWorker(t *testing.T) {
 	}
 	if called != 1 {
 		t.Fatalf("turn replayed %d times", called)
+	}
+	if !seenActivity["thinking"] || !seenActivity["action"] {
+		t.Fatalf("test did not observe both live activity states: %v", seenActivity)
 	}
 	history := h.request(http.MethodGet, path, nil, owner.AccessToken, nil, false)
 	var out apigen.ChatHistory

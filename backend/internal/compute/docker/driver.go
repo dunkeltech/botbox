@@ -82,9 +82,10 @@ type Driver struct {
 	// without waiting.
 	now func() time.Time
 
-	proxyMu sync.Mutex
-	mu      sync.RWMutex
-	tokens  map[compute.EnvID]string
+	proxyMu    sync.Mutex
+	mu         sync.RWMutex
+	tokens     map[compute.EnvID]string
+	httpRelays map[compute.EnvID]int
 }
 
 // PortBinding is one Docker host port mapping. HostIp stays loopback.

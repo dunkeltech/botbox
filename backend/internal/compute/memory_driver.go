@@ -33,15 +33,17 @@ type memoryEnv struct {
 // MemoryDriver is a deterministic in-process ComputeDriver for local development
 // and automated integration tests without requiring a live Docker engine.
 type MemoryDriver struct {
-	mu      sync.Mutex
-	rootDir string
-	ownsDir bool
-	envs    map[EnvID]*memoryEnv
+	mu             sync.Mutex
+	rootDir        string
+	ownsDir        bool
+	envs           map[EnvID]*memoryEnv
+	loopbackDialer func(ctx context.Context, id EnvID, port int) (net.Conn, error)
 }
 
 // MemoryDriverOptions configures optional root storage for MemoryDriver.
 type MemoryDriverOptions struct {
-	RootDir string
+	RootDir        string
+	LoopbackDialer func(ctx context.Context, id EnvID, port int) (net.Conn, error)
 }
 
 // NewMemoryDriver creates an isolated in-memory compute driver rooted at a temp directory.
@@ -65,9 +67,10 @@ func NewMemoryDriver(opts ...MemoryDriverOptions) (*MemoryDriver, error) {
 	}
 
 	return &MemoryDriver{
-		rootDir: rootDir,
-		ownsDir: ownsDir,
-		envs:    make(map[EnvID]*memoryEnv),
+		rootDir:        rootDir,
+		ownsDir:        ownsDir,
+		envs:           make(map[EnvID]*memoryEnv),
+		loopbackDialer: opt.LoopbackDialer,
 	}, nil
 }
 
@@ -356,6 +359,18 @@ func (d *MemoryDriver) WriteFile(ctx context.Context, id EnvID, filePath string,
 		Content: content,
 	})
 	return err
+}
+
+// DialApprovedLoopback opens a loopback connection to port for running in-memory sandboxes.
+func (d *MemoryDriver) DialApprovedLoopback(ctx context.Context, id EnvID, port int, _ time.Duration) (net.Conn, error) {
+	if _, err := d.runningEnv(id); err != nil {
+		return nil, err
+	}
+	if d.loopbackDialer != nil {
+		return d.loopbackDialer(ctx, id, port)
+	}
+	var nd net.Dialer
+	return nd.DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", fmt.Sprintf("%d", port)))
 }
 
 // Reconcile returns any known environment IDs missing or no longer active in memory.

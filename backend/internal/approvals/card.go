@@ -9,12 +9,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/notify"
+	"github.com/dunkeltech/botbox/backend/internal/sandboxaccess"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -22,12 +24,17 @@ import (
 )
 
 const (
-	kindNewHost       = "new_host"
-	kindRaiseBudget   = "raise_budget"
-	kindPushProtected = "push_protected"
-	kindCustom        = "custom"
-	kindMCPTool       = "mcp_tool"
+	kindNewHost              = "new_host"
+	kindRaiseBudget          = "raise_budget"
+	kindPushProtected        = "push_protected"
+	kindCustom               = "custom"
+	kindMCPTool              = "mcp_tool"
+	kindSandboxHTTP          = "sandbox_http"
+	sandboxApprovalTurnLimit = 3
 )
+
+// ErrSandboxApprovalTurnLimit means the turn has already opened its allowance of new cards.
+var ErrSandboxApprovalTurnLimit = errors.New("sandbox HTTP approval limit reached for this turn")
 
 // Card is one ask-before request. TriggerMessageID is the user or bot text
 // the resumed turn reads. It is not the approval card itself.
@@ -48,13 +55,21 @@ type askRule struct {
 }
 
 type cardPayload struct {
-	Host             string `json:"host,omitempty"`
-	Branch           string `json:"branch,omitempty"`
-	Label            string `json:"label,omitempty"`
-	ServerSlug       string `json:"serverSlug,omitempty"`
-	ToolName         string `json:"toolName,omitempty"`
-	ArgsHash         string `json:"argsHash,omitempty"`
-	TriggerMessageID string `json:"triggerMessageId,omitempty"`
+	Host               string `json:"host,omitempty"`
+	Branch             string `json:"branch,omitempty"`
+	Label              string `json:"label,omitempty"`
+	ServerSlug         string `json:"serverSlug,omitempty"`
+	ToolName           string `json:"toolName,omitempty"`
+	ArgsHash           string `json:"argsHash,omitempty"`
+	SourceBotID        string `json:"sourceBotId,omitempty"`
+	DestinationBotID   string `json:"destinationBotId,omitempty"`
+	DestinationBotName string `json:"destinationBotName,omitempty"`
+	DestinationPort    int    `json:"destinationPort,omitempty"`
+	Protocol           string `json:"protocol,omitempty"`
+	InternalURL        string `json:"internalUrl,omitempty"`
+	Reason             string `json:"reason,omitempty"`
+	TriggerMessageID   string `json:"triggerMessageId,omitempty"`
+	TurnID             string `json:"turnId,omitempty"`
 }
 
 // Open inserts one pending approval and a kind=approval message for a group or
@@ -487,6 +502,168 @@ func OpenMCPTool(ctx context.Context, pool *pgxpool.Pool, req MCPToolRequest, si
 			return uuid.Nil, false, nErr
 		}
 		notifyIDs = []uuid.UUID{uuid.UUID(nid.Bytes)}
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return uuid.Nil, false, err
+	}
+	signal.Send(ctx, req.WorkspaceID, uuid.UUID(turn.ConversationID.Bytes), notifyIDs)
+	return uuid.UUID(approvalID.Bytes), true, nil
+}
+
+// SandboxHTTPRequest describes an inter-sandbox HTTP access request initiated by a bot in chat.
+type SandboxHTTPRequest struct {
+	WorkspaceID        uuid.UUID
+	TurnID             uuid.UUID
+	SourceBotID        uuid.UUID
+	DestinationBotID   uuid.UUID
+	DestinationBotName string
+	DestinationPort    int
+	Reason             string
+}
+
+// OpenSandboxHTTP records a deduplicated sandbox_http approval in the request's
+// original turn, pauses groups for approval, and notifies workspace owners and admins.
+func OpenSandboxHTTP(ctx context.Context, pool *pgxpool.Pool, req SandboxHTTPRequest, signal notify.Signal) (uuid.UUID, bool, error) {
+	if pool == nil || req.WorkspaceID == uuid.Nil || req.TurnID == uuid.Nil || req.SourceBotID == uuid.Nil || req.DestinationBotID == uuid.Nil {
+		return uuid.Nil, false, errors.New("sandbox access approval request is incomplete")
+	}
+	if err := sandboxaccess.ValidatePort(req.DestinationPort); err != nil {
+		return uuid.Nil, false, err
+	}
+	reason := strings.TrimSpace(req.Reason)
+	if reason == "" {
+		return uuid.Nil, false, errors.New("reason is required")
+	}
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := db.New(tx)
+
+	// Serialize requests from this bot before reading the pending route and
+	// counting cards. This lock is independent of group and turn finalization.
+	if err := q.LockSandboxApprovalRequests(ctx, db.LockSandboxApprovalRequestsParams{
+		WorkspaceID: pgID(req.WorkspaceID),
+		SourceBotID: pgID(req.SourceBotID),
+	}); err != nil {
+		return uuid.Nil, false, err
+	}
+	turn, err := q.GetBotTurn(ctx, db.GetBotTurnParams{
+		WorkspaceID: pgID(req.WorkspaceID),
+		ID:          pgID(req.TurnID),
+	})
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (turn.BotID != pgID(req.SourceBotID) || turn.Status != "running" || turn.StopRequested)) {
+		return uuid.Nil, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	conv, err := q.GetApprovalConversation(ctx, db.GetApprovalConversationParams{
+		WorkspaceID: turn.WorkspaceID,
+		ID:          turn.ConversationID,
+	})
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+
+	destPort := strconv.Itoa(req.DestinationPort)
+	existingID, err := q.GetPendingSandboxApprovalByRoute(ctx, db.GetPendingSandboxApprovalByRouteParams{
+		WorkspaceID: turn.WorkspaceID, BotID: turn.BotID, ConversationID: turn.ConversationID,
+		DestinationBotID: req.DestinationBotID.String(), DestinationPort: destPort,
+	})
+	if err == nil {
+		return uuid.UUID(existingID.Bytes), false, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, false, err
+	}
+	count, err := q.CountSandboxApprovalsForTurn(ctx, db.CountSandboxApprovalsForTurnParams{
+		WorkspaceID: turn.WorkspaceID, BotID: turn.BotID, ConversationID: turn.ConversationID,
+		TurnID: req.TurnID.String(),
+	})
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	if count >= sandboxApprovalTurnLimit {
+		return uuid.Nil, false, ErrSandboxApprovalTurnLimit
+	}
+
+	internalURL := sandboxaccess.FormatInternalURL(req.DestinationBotID, req.DestinationPort)
+	payload, err := json.Marshal(cardPayload{
+		Label:              req.DestinationBotName + " · HTTP :" + destPort,
+		SourceBotID:        req.SourceBotID.String(),
+		DestinationBotID:   req.DestinationBotID.String(),
+		DestinationBotName: req.DestinationBotName,
+		DestinationPort:    req.DestinationPort,
+		Protocol:           sandboxaccess.ProtocolHTTP,
+		InternalURL:        internalURL,
+		Reason:             reason,
+		TriggerMessageID:   triggerID(turn.MessageID),
+		TurnID:             req.TurnID.String(),
+	})
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	approvalID, err := q.CreateAskApproval(ctx, db.CreateAskApprovalParams{
+		WorkspaceID:    turn.WorkspaceID,
+		BotID:          turn.BotID,
+		ConversationID: turn.ConversationID,
+		Kind:           kindSandboxHTTP,
+		Payload:        payload,
+	})
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+
+	meta, err := json.Marshal(map[string]string{"kind": kindSandboxHTTP})
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	message, err := q.CreateChatMessage(ctx, db.CreateChatMessageParams{
+		ID:             pgID(uuid.New()),
+		WorkspaceID:    turn.WorkspaceID,
+		ConversationID: turn.ConversationID,
+		SenderType:     "system",
+		Kind:           "approval",
+		Content:        reason,
+		Metadata:       meta,
+	})
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	if err = q.AttachApprovalMessage(ctx, db.AttachApprovalMessageParams{
+		WorkspaceID: turn.WorkspaceID,
+		ID:          approvalID,
+		MessageID:   message.ID,
+	}); err != nil {
+		return uuid.Nil, false, err
+	}
+	if conv.Type == "group" {
+		if err = q.PauseGroupForApproval(ctx, db.PauseGroupForApprovalParams{
+			WorkspaceID: turn.WorkspaceID,
+			ID:          turn.ConversationID,
+		}); err != nil {
+			return uuid.Nil, false, err
+		}
+	}
+	// Finalization locks the group before the turn. Keep that order and roll
+	// back the card if the originating turn finished or was stopped meanwhile.
+	stopped, err := q.LockRunningBotTurnForFinalization(ctx, db.LockRunningBotTurnForFinalizationParams{
+		WorkspaceID: turn.WorkspaceID,
+		ID:          turn.ID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && stopped) {
+		return uuid.Nil, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+
+	notifyIDs, err := notify.AdminApproval(ctx, q, turn.WorkspaceID, turn.ConversationID, message.ID, approvalID)
+	if err != nil {
+		return uuid.Nil, false, err
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return uuid.Nil, false, err

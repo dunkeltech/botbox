@@ -7,17 +7,21 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/google/uuid"
 
 	"github.com/dunkeltech/botbox/backend/internal/compute"
 	agentv1 "github.com/dunkeltech/botbox/backend/internal/gen/proto/agent/v1"
@@ -396,6 +400,191 @@ func TestDialVNCTargetsWebsockify(t *testing.T) {
 	}
 	if _, err = drv.DialVNC(context.Background(), compute.EnvID(`../cid`)); err == nil {
 		t.Fatal("path-like sandbox id was accepted")
+	}
+}
+
+func TestDialApprovedLoopbackPortValidationAndTunnel(t *testing.T) {
+	t.Parallel()
+
+	var body []byte
+	drv := newExecDriver(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/exec") && !strings.HasSuffix(r.URL.Path, "/start") {
+			raw, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Errorf("read exec body: %v", err)
+			}
+			body = raw
+			_, _ = w.Write([]byte(`{"Id":"exec-http"}`))
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"message":"stop"}`))
+	})
+
+	for _, forbidden := range []int{0, -1, 5900, 6080, 9090, 9091, 9222, 65536} {
+		if _, err := drv.DialApprovedLoopback(context.Background(), compute.EnvID("cid"), forbidden, time.Minute); err == nil {
+			t.Fatalf("DialApprovedLoopback accepted forbidden/invalid port %d", forbidden)
+		}
+	}
+	if _, err := drv.DialApprovedLoopback(context.Background(), compute.EnvID("../cid"), 8080, time.Minute); err == nil {
+		t.Fatal("DialApprovedLoopback accepted invalid container ID")
+	}
+
+	if _, err := drv.DialApprovedLoopback(context.Background(), compute.EnvID("cid"), 8080, 0); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expired loopback dial err = %v, want deadline exceeded", err)
+	}
+
+	_, err := drv.DialApprovedLoopback(context.Background(), compute.EnvID("cid"), 8080, time.Minute)
+	if err == nil || !strings.Contains(err.Error(), "stop") {
+		t.Fatalf("err = %v", err)
+	}
+	if !strings.Contains(string(body), "8080") || !strings.Contains(string(body), "127.0.0.1") {
+		t.Fatalf("unexpected loopback script body = %s", body)
+	}
+	if !strings.Contains(string(body), "poller.poll(60000)") {
+		t.Fatal("approved HTTP tunnel must poll for input closure with the requested deadline")
+	}
+	for _, fixedRelay := range []string{agentRelayScript, websockifyRelayScript} {
+		if strings.Contains(fixedRelay, "watch_input") || !strings.Contains(fixedRelay, "socket.SHUT_WR") {
+			t.Fatal("fixed agent and desktop tunnels must retain their half-close behavior")
+		}
+	}
+}
+
+func TestApprovedLoopbackQuotaHoldsSlotUntilDockerExecExits(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	inspected := make(chan struct{}, 1)
+	var exited atomic.Bool
+	drv := newExecDriver(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || !strings.HasSuffix(r.URL.Path, "/exec/http-exec/json") {
+			http.NotFound(w, r)
+			return
+		}
+		if exited.Load() {
+			_, _ = io.WriteString(w, `{"Running":false,"ExitCode":0}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"Running":true,"ExitCode":0}`)
+		select {
+		case inspected <- struct{}{}:
+		default:
+		}
+	})
+	leases := make([]func(), maxApprovedLoopbackRelays)
+	for i := range leases {
+		release, ok := drv.reserveApprovedLoopback("target")
+		if !ok {
+			t.Fatalf("destination reached its limit at slot %d", i)
+		}
+		leases[i] = release
+	}
+	for _, release := range leases[1:] {
+		defer release()
+	}
+	other, ok := drv.reserveApprovedLoopback("other-target")
+	if !ok {
+		t.Fatal("a separate destination must have its own capacity")
+	}
+	defer other()
+
+	released := make(chan struct{})
+	go drv.releaseExitedLoopback(ctx, "http-exec", time.Second, func() {
+		leases[0]()
+		close(released)
+	})
+	select {
+	case <-inspected:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if _, err := drv.DialApprovedLoopback(ctx, "target", 8080, time.Minute); !errors.Is(err, compute.ErrLoopbackCapacity) {
+		t.Fatalf("active Docker exec must retain its slot, got %v", err)
+	}
+	exited.Store(true)
+	select {
+	case <-released:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	release, ok := drv.reserveApprovedLoopback("target")
+	if !ok {
+		t.Fatal("destination still full after an exec exited")
+	}
+	release()
+}
+
+func TestApprovedLoopbackRelayExitsOnInputEOFOrDeadline(t *testing.T) {
+	if os.Getenv("BOTBOX_DOCKER_SMOKE") != "1" {
+		t.Skip("set BOTBOX_DOCKER_SMOKE=1 after building sandbox-image")
+	}
+	image := os.Getenv("BOTBOX_DOCKER_SMOKE_SANDBOX_IMAGE")
+	if image == "" {
+		image = "botbox/sandbox:dev"
+	}
+	// Keep the destination open so only input EOF or the deadline releases the
+	// relay. Synchronize both directions before exercising either path.
+	const fixture = `
+import select, socket, subprocess, sys
+
+with socket.socket() as server:
+    server.settimeout(5)
+    server.bind(("127.0.0.1", 18080))
+    server.listen()
+    with subprocess.Popen([sys.executable, "-c", sys.argv[1]],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as relay:
+        try:
+            peer, _ = server.accept()
+            with peer:
+                peer.settimeout(5)
+                relay.stdin.write(b"a")
+                relay.stdin.flush()
+                assert peer.recv(1) == b"a", "relay did not forward input"
+                peer.sendall(b"b")
+                assert select.select([relay.stdout], [], [], 5)[0], "relay did not forward output"
+                assert relay.stdout.read(1) == b"b", "relay output was incorrect"
+                expected_exit = 124
+                if sys.argv[2] == "input closes":
+                    relay.stdin.close()
+                    expected_exit = 0
+                assert relay.wait(timeout=5) == expected_exit, "relay did not exit as expected"
+                assert peer.recv(1) == b"", "relay left the destination socket open"
+        finally:
+            if relay.poll() is None:
+                relay.kill()
+`
+	for _, tc := range []struct {
+		name     string
+		lifetime time.Duration
+	}{
+		{"input closes", time.Minute},
+		{"input stays open", 2 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			script, err := approvedLoopbackRelayScript(18080, tc.lifetime)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+			defer cancel()
+			container := "botbox-http-relay-test-" + uuid.NewString()
+			t.Cleanup(func() {
+				cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_ = exec.CommandContext(cleanup, "docker", "rm", "--force", container).Run() //nolint:gosec // test-owned container
+			})
+			cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--pull=never", "--network", "none", //nolint:gosec // local test image and fixed fixture
+				"--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+				"--security-opt", "seccomp=chromium-seccomp.json",
+				"--name", container, "--entrypoint", "/usr/bin/python3", image, "-c", fixture, script, tc.name)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("HTTP relay shutdown: %v\n%s", err, out)
+			}
+		})
 	}
 }
 

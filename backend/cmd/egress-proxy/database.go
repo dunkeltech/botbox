@@ -29,6 +29,7 @@ import (
 	"github.com/dunkeltech/botbox/backend/internal/memory"
 	"github.com/dunkeltech/botbox/backend/internal/notify"
 	"github.com/dunkeltech/botbox/backend/internal/observability"
+	"github.com/dunkeltech/botbox/backend/internal/sandboxaccess"
 	"github.com/dunkeltech/botbox/backend/internal/secrets"
 	"github.com/dunkeltech/botbox/backend/internal/secrets/llmproxy"
 	"github.com/dunkeltech/botbox/backend/internal/secrets/mitmproxy"
@@ -41,6 +42,7 @@ import (
 // egressDeps is the per-bot proxy surface. AuthMode must not return credential material.
 type egressDeps struct {
 	Connect         http.Handler
+	SandboxHTTP     *sandboxaccess.ProxyHandler
 	NativeGoogle    http.Handler
 	NativeOnly      bool
 	LLM             http.Handler
@@ -250,7 +252,36 @@ func databaseHandlerWithLifecycle(
 			mcpUnsub = subStop
 		}
 	}
+	sandboxHTTP, err := sandboxaccess.NewProxyHandler(sandboxaccess.ProxyConfig{
+		Pool:        pool,
+		WorkspaceID: workspace,
+		BotID:       bot,
+		RelayURL:    strings.TrimSpace(os.Getenv("EGRESS_PROXY_SANDBOX_RELAY_URL")),
+		RelayToken:  strings.TrimSpace(os.Getenv("EGRESS_PROXY_SANDBOX_RELAY_TOKEN")),
+		Logger:      logger,
+	})
+	if err != nil {
+		mcpUnsub()
+		guardrailUnsub()
+		unsub()
+		stopReval()
+		return nil, nil, err
+	}
+	sandboxUnsub := func() {}
+	if pub != nil {
+		subStop, subErr := pub.SubscribeSandboxGrantRevoke(workspace, bot, func(ev events.SandboxGrantRevocationEvent) {
+			sandboxHTTP.RevokeGrant(ev.GrantID)
+		})
+		if subErr != nil {
+			if logger != nil {
+				logger.Warn("sandbox grant revocation subscription unavailable", "err", subErr)
+			}
+		} else {
+			sandboxUnsub = subStop
+		}
+	}
 	stopAll := func() {
+		sandboxUnsub()
 		mcpUnsub()
 		guardrailUnsub()
 		unsub()
@@ -268,6 +299,7 @@ func databaseHandlerWithLifecycle(
 	}
 	return newEgressHandler(egressDeps{
 		Connect:      connect,
+		SandboxHTTP:  sandboxHTTP,
 		NativeGoogle: nativeConnect,
 		NativeOnly:   nativeOnly,
 		LLM:          llm,
@@ -304,6 +336,10 @@ func databaseHandlerWithLifecycle(
 
 func newEgressHandler(deps egressDeps) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if deps.SandboxHTTP != nil && deps.SandboxHTTP.Handles(r) {
+			deps.SandboxHTTP.ServeHTTP(w, r)
+			return
+		}
 		if r.Method == http.MethodConnect {
 			// Native provider endpoints must use the metered LLM routes. Tunneling
 			// them would bypass request settlement, even under an open egress policy.

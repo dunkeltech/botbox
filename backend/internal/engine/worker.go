@@ -45,7 +45,7 @@ type Session struct {
 	ContinuationPrompt                         string
 	// MemoryPrompt injects always-in-context knowledge base entries and tool guidance.
 	MemoryPrompt string
-	// TeamTool is bound to the active group turn. Direct messages leave it nil.
+	// TeamTool is bound to the active turn. Group coordination requires a group.
 	TeamTool func(context.Context, string, json.RawMessage) (string, error)
 	// MemoryTool is bound to the active turn across both DMs and groups.
 	MemoryTool func(context.Context, string, json.RawMessage) (string, error)
@@ -247,12 +247,10 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 	if preface == "" {
 		session.AskBeforePrompt = formatAskBeforePrompt(bot.AskBefore)
 	}
-	if preface != "" {
-		tools := groups.TeamTools{Pool: w.Pool, Now: w.now, Signal: w.Signal}
-		scope := groups.TeamToolScope{WorkspaceID: session.WorkspaceID, BotID: session.BotID, TurnID: session.TurnID}
-		session.TeamTool = func(ctx context.Context, name string, args json.RawMessage) (string, error) {
-			return tools.Call(ctx, scope, name, args)
-		}
+	tools := groups.TeamTools{Pool: w.Pool, Now: w.now, Signal: w.Signal}
+	scope := groups.TeamToolScope{WorkspaceID: session.WorkspaceID, BotID: session.BotID, TurnID: session.TurnID}
+	session.TeamTool = func(ctx context.Context, name string, args json.RawMessage) (string, error) {
+		return tools.Call(ctx, scope, name, args)
 	}
 	memSvc := memory.Service{Pool: w.Pool, Ring: w.KeyRing, Signal: w.Signal, Now: w.now}
 	if memPrompt, memErr := memSvc.FormatPromptContext(runCtx, session.WorkspaceID, session.BotID, session.TurnID, true); memErr == nil {
@@ -310,7 +308,7 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 		case requested:
 			runErr = context.Canceled
 		default:
-			go w.watchTurn(runCtx, q, stop, cancel, session.TeamTool != nil)
+			go w.watchTurn(runCtx, q, stop, cancel, session.Preface != "")
 			runErr = runWithLifecycle(runCtx, w.Execute, session, input, emit)
 		}
 		// Return only the placeholder through the same continuation path used
@@ -335,7 +333,12 @@ func isTeamTool(name string) bool {
 	for _, prefix := range []string{"mcp__botbox_team__", "botbox_team."} {
 		name = strings.TrimPrefix(name, prefix)
 	}
-	return name == groups.TeamStatusTool || name == groups.TeamProgressTool
+	switch name {
+	case groups.TeamStatusTool, groups.TeamProgressTool, groups.SandboxAccessTool, groups.SandboxDestinationsTool:
+		return true
+	default:
+		return false
+	}
 }
 
 func (w *Worker) watchTurn(ctx context.Context, q *db.Queries, turn db.IsBotTurnStopRequestedParams, cancel context.CancelFunc, group bool) {

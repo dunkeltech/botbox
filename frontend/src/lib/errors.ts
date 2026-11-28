@@ -69,6 +69,8 @@ export type ErrorTranslationKey =
   | 'guardrailRuleLimit'
   | 'guardrailRuleNotFound'
   | 'guardrailInvalidPattern'
+  | 'sandboxGrantDuplicate'
+  | 'sandboxGrantNotFound'
   | 'unknownError';
 
 const ERROR_CODE_TO_KEY: Record<string, ErrorTranslationKey> = {
@@ -138,6 +140,8 @@ const ERROR_CODE_TO_KEY: Record<string, ErrorTranslationKey> = {
   'guardrail.rule_limit': 'guardrailRuleLimit',
   'guardrail.rule_not_found': 'guardrailRuleNotFound',
   'guardrail.invalid_pattern': 'guardrailInvalidPattern',
+  'sandbox_grant.duplicate': 'sandboxGrantDuplicate',
+  'sandbox_grant.not_found': 'sandboxGrantNotFound',
 };
 
 /**

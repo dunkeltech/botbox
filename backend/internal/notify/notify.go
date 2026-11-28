@@ -144,6 +144,26 @@ func WorkspaceApproval(ctx context.Context, q *db.Queries, workspaceID, approval
 	return insertEach(ctx, q, workspaceID, pgtype.UUID{}, pgtype.UUID{}, approvalID, kindApproval, ids)
 }
 
+// AdminApproval notifies workspace owners and admins about an in-chat approval
+// card that requires owner or admin privileges (such as inter-sandbox HTTP access).
+func AdminApproval(ctx context.Context, q *db.Queries, workspaceID, conversationID, messageID, approvalID pgtype.UUID) ([]uuid.UUID, error) {
+	deciders, err := q.ListWorkspaceDeciders(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]uuid.UUID, 0, len(deciders))
+	seen := map[uuid.UUID]bool{}
+	for _, row := range deciders {
+		id := uuid.UUID(row.UserID.Bytes)
+		if id == uuid.Nil || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	return insertEach(ctx, q, workspaceID, conversationID, messageID, approvalID, kindApproval, ids)
+}
+
 func insertEach(ctx context.Context, q *db.Queries, workspaceID, conversationID, messageID, approvalID pgtype.UUID, kind string, users []uuid.UUID) ([]uuid.UUID, error) {
 	out := make([]uuid.UUID, 0, len(users))
 	for _, userID := range users {

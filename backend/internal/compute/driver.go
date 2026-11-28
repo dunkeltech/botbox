@@ -43,6 +43,8 @@ const (
 var (
 	// ErrEnvironmentNotFound indicates the target sandbox does not exist in the driver.
 	ErrEnvironmentNotFound = errors.New("sandbox environment not found")
+	// ErrLoopbackCapacity indicates the destination has no slot for another HTTP relay.
+	ErrLoopbackCapacity = errors.New("destination sandbox HTTP relay limit reached")
 	// ErrEnvironmentNotRunning indicates the operation requires a running sandbox.
 	ErrEnvironmentNotRunning = errors.New("sandbox environment is not running")
 	// ErrInvalidConfig indicates missing or invalid sandbox configuration fields.
@@ -119,4 +121,11 @@ type Driver interface {
 // before the WebSocket handshake.
 type VNCDialer interface {
 	DialVNC(ctx context.Context, id EnvID) (net.Conn, error)
+}
+
+// LoopbackDialer opens a byte stream to an approved loopback HTTP port inside a
+// running sandbox via the control-plane tunnel (no published host ports).
+// maxLifetime bounds any helper process separately from the dialing context.
+type LoopbackDialer interface {
+	DialApprovedLoopback(ctx context.Context, id EnvID, port int, maxLifetime time.Duration) (net.Conn, error)
 }

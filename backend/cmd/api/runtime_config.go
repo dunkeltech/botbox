@@ -59,6 +59,37 @@ func proxyNATSURL(natsURL, override string) string {
 	return parsed.String()
 }
 
+// proxySandboxRelayURL translates a host-local relay bind address into a URL
+// reachable from per-bot egress worker containers unless explicitly overridden.
+func proxySandboxRelayURL(listenAddr, override string) string {
+	if explicit := strings.TrimSpace(override); explicit != "" {
+		return explicit
+	}
+	addr := strings.TrimSpace(listenAddr)
+	if addr == "" {
+		return ""
+	}
+	if strings.HasPrefix(addr, ":") {
+		addr = "0.0.0.0" + addr
+	}
+	if !strings.Contains(addr, "://") {
+		addr = "http://" + addr
+	}
+	parsed, err := url.Parse(addr)
+	if err != nil || parsed.Hostname() == "" {
+		return ""
+	}
+	host := parsed.Hostname()
+	if isLoopbackHost(host) || host == "0.0.0.0" || host == "::" {
+		port := parsed.Port()
+		if port == "" {
+			port = "8086"
+		}
+		parsed.Host = net.JoinHostPort("host.docker.internal", port)
+	}
+	return parsed.String()
+}
+
 func isLoopbackHost(host string) bool {
 	if host == "localhost" {
 		return true

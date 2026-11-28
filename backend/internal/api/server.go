@@ -23,6 +23,7 @@ import (
 	"github.com/dunkeltech/botbox/backend/internal/compute/vncrelay"
 	"github.com/dunkeltech/botbox/backend/internal/mcpproxy"
 	"github.com/dunkeltech/botbox/backend/internal/observability"
+	"github.com/dunkeltech/botbox/backend/internal/sandboxaccess"
 	"github.com/dunkeltech/botbox/backend/internal/secrets"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -68,6 +69,8 @@ type Config struct {
 	MaxSandboxMemoryMiB       int
 	MCPUpstream               *mcpproxy.UpstreamClient
 	CodexPlanOAuth            *codexplan.OAuth
+	SandboxStreams            *sandboxaccess.StreamRegistry
+	SandboxRevoker            SandboxGrantEvents
 	Metrics                   *observability.Metrics
 	Now                       func() time.Time
 }

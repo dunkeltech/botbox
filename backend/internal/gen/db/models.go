@@ -489,6 +489,18 @@ type RefreshTokenFamily struct {
 	RevokedAt pgtype.Timestamptz `json:"revoked_at"`
 }
 
+type SandboxHttpGrant struct {
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	SourceBotID      pgtype.UUID        `json:"source_bot_id"`
+	DestinationBotID pgtype.UUID        `json:"destination_bot_id"`
+	DestinationPort  int32              `json:"destination_port"`
+	Protocol         string             `json:"protocol"`
+	CreatedBy        pgtype.UUID        `json:"created_by"`
+	ApprovalID       pgtype.UUID        `json:"approval_id"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
 type SecretLease struct {
 	ID               pgtype.UUID        `json:"id"`
 	WorkspaceID      pgtype.UUID        `json:"workspace_id"`

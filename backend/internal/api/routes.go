@@ -16,6 +16,7 @@ import (
 	"github.com/dunkeltech/botbox/backend/internal/compute/vncrelay"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/mcpproxy"
+	"github.com/dunkeltech/botbox/backend/internal/sandboxaccess"
 	"github.com/dunkeltech/botbox/backend/internal/secrets"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -55,6 +56,8 @@ type server struct {
 	mcpUpstreamClient         *mcpproxy.UpstreamClient
 	codexPlan                 *codexplan.Service
 	codexPairRL               *auth.RateLimiter
+	sandboxStreams            *sandboxaccess.StreamRegistry
+	sandboxRevoker            SandboxGrantEvents
 	now                       func() time.Time
 }
 
@@ -147,6 +150,13 @@ func newServer(cfg Config, logger *slog.Logger) *server {
 	if lockoutDuration <= 0 {
 		lockoutDuration = 15 * time.Minute
 	}
+	codexPairRL := auth.NewRateLimiter(30, time.Minute, now)
+	sandboxRevoker := cfg.SandboxRevoker
+	if sandboxRevoker == nil {
+		if r, ok := cfg.TurnQueue.(SandboxGrantEvents); ok {
+			sandboxRevoker = r
+		}
+	}
 	return &server{
 		chatRL:                    chatRL,
 		chatEvents:                cfg.ChatEvents,
@@ -178,7 +188,9 @@ func newServer(cfg Config, logger *slog.Logger) *server {
 		maxSandboxMemoryMiB:       cfg.MaxSandboxMemoryMiB,
 		mcpUpstreamClient:         cfg.MCPUpstream,
 		codexPlan:                 codexplan.NewService(cfg.Pool, keyRing, cfg.CodexPlanOAuth, now),
-		codexPairRL:               auth.NewRateLimiter(30, time.Minute, now),
+		codexPairRL:               codexPairRL,
+		sandboxStreams:            cfg.SandboxStreams,
+		sandboxRevoker:            sandboxRevoker,
 		now:                       now,
 	}
 }
@@ -312,6 +324,10 @@ func (s *server) mountRoutes(r chi.Router) {
 			r.Post("/mcp-servers/{serverID}/sync", s.handleSyncMCPServer)
 
 			r.Get("/audit-logs", s.handleListWorkspaceAuditLogs)
+
+			r.Get("/sandbox-grants", s.handleListSandboxHTTPGrants)
+			r.Post("/sandbox-grants", s.handleCreateSandboxHTTPGrant)
+			r.Delete("/sandbox-grants/{grantID}", s.handleDeleteSandboxHTTPGrant)
 
 			r.Get("/guardrails", s.handleGetWorkspaceGuardrails)
 			r.Put("/guardrails/policy", s.handleUpdateWorkspaceGuardrailPolicy)

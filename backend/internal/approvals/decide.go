@@ -10,6 +10,7 @@ import (
 
 	"github.com/dunkeltech/botbox/backend/internal/egresspolicy"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
+	"github.com/dunkeltech/botbox/backend/internal/sandboxaccess"
 	"github.com/dunkeltech/botbox/backend/internal/secrets/mitmproxy"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -139,7 +140,7 @@ func Apply(ctx context.Context, q *db.Queries, approval db.Approval, decision st
 
 func resumableDMKind(kind string) bool {
 	switch kind {
-	case kindMCPTool, kindNewHost, kindPushProtected, kindCustom:
+	case kindMCPTool, kindNewHost, kindPushProtected, kindCustom, kindSandboxHTTP:
 		return true
 	default:
 		return false
@@ -162,9 +163,72 @@ func allow(ctx context.Context, q *db.Queries, approval db.Approval, actor pgtyp
 			Status:      "approved",
 		})
 		return err
+	case kindSandboxHTTP:
+		return allowSandboxHTTP(ctx, q, approval, actor)
 	default:
 		return nil
 	}
+}
+
+func allowSandboxHTTP(ctx context.Context, q *db.Queries, approval db.Approval, actor pgtype.UUID) error {
+	var payload cardPayload
+	if err := json.Unmarshal(approval.Payload, &payload); err != nil {
+		return ErrInvalid
+	}
+	destBotID, err := uuid.Parse(payload.DestinationBotID)
+	if err != nil || destBotID == uuid.Nil || destBotID == uuid.UUID(approval.BotID.Bytes) {
+		return ErrInvalid
+	}
+	if err := sandboxaccess.ValidatePort(payload.DestinationPort); err != nil {
+		return ErrInvalid
+	}
+	protocol, err := sandboxaccess.ValidateProtocol(payload.Protocol)
+	if err != nil {
+		return ErrInvalid
+	}
+	if _, err := q.GetBotByWorkspaceAndID(ctx, db.GetBotByWorkspaceAndIDParams{
+		WorkspaceID: approval.WorkspaceID,
+		ID:          pgID(destBotID),
+	}); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrInvalid
+		}
+		return err
+	}
+	grant, err := q.CreateSandboxHTTPGrantIfNotExists(ctx, db.CreateSandboxHTTPGrantIfNotExistsParams{
+		WorkspaceID:      approval.WorkspaceID,
+		SourceBotID:      approval.BotID,
+		DestinationBotID: pgID(destBotID),
+		DestinationPort:  int32(payload.DestinationPort), // #nosec G115 -- ValidatePort bounds port to 1..65535
+		Protocol:         protocol,
+		CreatedBy:        actor,
+		ApprovalID:       approval.ID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	meta, err := json.Marshal(map[string]any{
+		"sourceBotId":      uuid.UUID(approval.BotID.Bytes).String(),
+		"destinationBotId": destBotID.String(),
+		"destinationPort":  payload.DestinationPort,
+		"protocol":         protocol,
+		"approvalId":       uuid.UUID(approval.ID.Bytes).String(),
+	})
+	if err != nil {
+		return err
+	}
+	_, err = q.CreateAuditLog(ctx, db.CreateAuditLogParams{
+		WorkspaceID: approval.WorkspaceID,
+		ActorUserID: actor,
+		Action:      "sandbox_grant.created",
+		TargetType:  pgtype.Text{String: "sandbox_grant", Valid: true},
+		TargetID:    grant.ID,
+		Metadata:    meta,
+	})
+	return err
 }
 
 func allowHost(ctx context.Context, q *db.Queries, approval db.Approval, actor pgtype.UUID, canManageBot bool) error {

@@ -297,3 +297,28 @@ restart the bot computer so both its agent and egress proxy use the new code.
 Restarting the API applies the database migration. The existing glab installation
 in the bot's persistent home can be reused. Host integration tests use the glab
 package declared in `devenv.nix`; run `devenv shell -- make lint test`.
+
+## Inter-sandbox HTTP access
+
+Each bot computer stays on its own isolated internal Docker bridge ([ADR-0045](../adr/0045-inter-sandbox-http-grants.md)).
+To let Bot A reach an HTTP preview or local API running inside Bot B's computer:
+
+1. **Bind on loopback inside Bot B's sandbox** (never publish host ports or join shared bridges):
+   ```bash
+   python3 -m http.server 8080 --bind 127.0.0.1
+   ```
+2. **Grant explicit one-way HTTP access:**
+   - Either open **Workspace settings → Sandbox access** as an `Owner` or `Admin`, select `Source = Bot A`, `Destination = Bot B`, and `Destination port = 8080`, and click **Create grant**.
+   - Or ask Bot A in a DM or group chat to request access. Bot A can use `list_sandbox_destination_bots` to find the destination's workspace-scoped ID, then call `request_sandbox_http_access` with that ID. Click **Allow HTTP access** on the inline approval card as a workspace owner or admin.
+3. **Call the generated internal URL from Bot A's sandbox** through the configured `HTTP_PROXY` (used automatically by `curl` and the sandbox browser):
+   ```bash
+   curl -i http://<bot-b-id>.sandbox.botbox.internal:8080/health
+   ```
+
+The grant takes effect immediately without restarting either sandbox and survives sandbox restarts. Platform infrastructure ports (`5900`, `6080`, `9090`, `9091`, `9222`) are blocked, no platform credentials are injected on internal routes, and revoking a grant terminates active connections immediately.
+
+A bot can create up to three new approval cards per turn. If the same route already has a pending card in that conversation, the bot reuses it.
+
+The relay presents a loopback `Host` to the destination server, so a Vite preview can use its default allowed hosts. The original internal authority is available in `X-Forwarded-Host`. Requests over 32 MiB receive `413 Payload Too Large`. If all 16 HTTP relay slots in the destination sandbox are in use, new requests receive `429 Too Many Requests`.
+
+In Docker Compose (`compose.yaml`), the API binds the internal relay to `0.0.0.0:8086` (`BOTBOX_SANDBOX_RELAY_ADDR`) and points egress workers at `http://api:8086` (`BOTBOX_SANDBOX_RELAY_PROXY_URL`) over the private `control` network without publishing port `8086` on the host.

@@ -6,6 +6,7 @@ import {
   ClipboardList,
   Coins,
   KeyRound,
+  Network,
   Plug,
   Shield,
   SlidersHorizontal,
@@ -71,6 +72,11 @@ const SETTINGS_NAV_GROUPS = [
         href: '/settings/guardrails',
         labelKey: 'nav.guardrails',
         icon: Shield,
+      },
+      {
+        href: '/settings/sandbox-access',
+        labelKey: 'nav.sandboxAccess',
+        icon: Network,
       },
       {
         href: '/settings/audit',

@@ -25,16 +25,18 @@ export function payloadField(
 
 /**
  * Owners and admins decide every visible row. A member decides a group card
- * only. A workspace budget row has no conversation, and the API returns 404
- * for a member, so the button is not offered. Viewers are read-only.
+ * except sandbox_http (which requires owner or admin per issue #12). A workspace
+ * budget row has no conversation, and the API returns 404 for a member, so the
+ * button is not offered. Viewers are read-only.
  * A decided row never offers the buttons again.
  */
 export function canDecideApproval(
   role: WorkspaceRole,
-  approval: Pick<Approval, 'status' | 'conversationId'>,
+  approval: Pick<Approval, 'status' | 'conversationId' | 'kind'>,
 ): boolean {
   if (approval.status !== 'pending') return false;
   if (role === 'owner' || role === 'admin') return true;
+  if (approval.kind === 'sandbox_http') return false;
   if (role === 'member') return Boolean(approval.conversationId);
   return false;
 }

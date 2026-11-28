@@ -15,6 +15,8 @@ import { AskBeforeEditor } from '@/components/team/AskBeforeEditor';
 type Group = components['schemas']['Group'];
 type AskBefore = components['schemas']['AskBeforeRule'];
 type Policy = Group['answerPolicy'];
+type SandboxHTTPGrant = components['schemas']['SandboxHTTPGrant'];
+type Approval = components['schemas']['Approval'];
 
 const PRESET_TURNS = [10, 20, 50];
 
@@ -50,12 +52,18 @@ export function GroupDetails({
   group,
   bots,
   canEdit,
+  canManageSandbox = false,
+  sandboxGrants = [],
+  sandboxApprovals = [],
   error,
   onPatch,
 }: {
   group: Group;
   bots: Bot[];
   canEdit: boolean;
+  canManageSandbox?: boolean;
+  sandboxGrants?: SandboxHTTPGrant[];
+  sandboxApprovals?: Approval[];
   error: string | null;
   onPatch: (patch: {
     botTalk?: boolean;
@@ -69,6 +77,18 @@ export function GroupDetails({
     ? PRESET_TURNS
     : [...PRESET_TURNS, group.turnLimit].sort((a, b) => a - b);
   const botMembers = group.members.filter((member) => member.type === 'bot');
+  const groupBotIds = new Set(botMembers.map((member) => member.id));
+  const relevantGrants = sandboxGrants.filter(
+    (grant) =>
+      groupBotIds.has(grant.sourceBotId) &&
+      groupBotIds.has(grant.destinationBotId),
+  );
+  const relevantPending = sandboxApprovals.filter(
+    (item) =>
+      item.kind === 'sandbox_http' &&
+      item.status === 'pending' &&
+      item.conversationId === group.id,
+  );
 
   return (
     <div className="flex flex-col gap-5">
@@ -227,6 +247,61 @@ export function GroupDetails({
           })}
         </ul>
       </section>
+
+      {relevantPending.length > 0 || relevantGrants.length > 0 ? (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-[12px] font-bold uppercase tracking-[0.08em] text-muted">
+            {t('sandboxAccessSection')}
+          </h2>
+          <div className="flex flex-col gap-2 rounded-md border border-line bg-paper p-3">
+            {relevantPending.map((item) => {
+              const sourceBot = bots.find((b) => b.id === item.botId);
+              return (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-2 text-[13px]"
+                >
+                  <span className="min-w-0 truncate font-mono text-ink">
+                    {t('sandboxRouteSummary', {
+                      source: sourceBot?.name || t('bot'),
+                      destination: item.destinationBotName || t('bot'),
+                      port: item.destinationPort ?? 0,
+                    })}
+                  </span>
+                  <span className="shrink-0 rounded-pill border border-amber-line bg-amber-tint px-2 py-0.5 text-[11px] font-bold text-amber">
+                    {t('sandboxPendingBadge')}
+                  </span>
+                </div>
+              );
+            })}
+            {relevantGrants.map((grant) => (
+              <div
+                key={grant.id}
+                className="flex items-center justify-between gap-2 text-[13px]"
+              >
+                <span className="min-w-0 truncate font-mono text-ink">
+                  {t('sandboxRouteSummary', {
+                    source: grant.sourceBotName,
+                    destination: grant.destinationBotName,
+                    port: grant.destinationPort,
+                  })}
+                </span>
+                <span className="shrink-0 rounded-pill border border-mint-line bg-mint-soft px-2 py-0.5 text-[11px] font-bold text-green-600">
+                  {t('sandboxActiveBadge')}
+                </span>
+              </div>
+            ))}
+            {canManageSandbox ? (
+              <Link
+                href="/settings/sandbox-access"
+                className="mt-1 inline-flex min-h-[36px] items-center text-[13px] font-bold text-green-600 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green"
+              >
+                {t('sandboxManageLink')} →
+              </Link>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }

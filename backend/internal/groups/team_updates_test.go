@@ -15,6 +15,7 @@ import (
 
 func TestTeamToolArguments(t *testing.T) {
 	turn := uuid.New()
+	destBot := uuid.New()
 	for _, tt := range []struct {
 		name, tool, args string
 		valid            bool
@@ -33,6 +34,17 @@ func TestTeamToolArguments(t *testing.T) {
 		{"foreign turn", TeamProgressTool, `{"text":"Fake progress","turn_id":"` + uuid.NewString() + `"}`, false},
 		{"trailing object", TeamProgressTool, `{"text":"done"}{}`, false},
 		{"unknown tool", "other_tool", `{"text":"done"}`, false},
+		{"valid sandbox access", SandboxAccessTool, `{"destination_bot_id":"` + destBot.String() + `","port":8080,"reason":"Check local preview","turn_id":"` + turn.String() + `"}`, true},
+		{"sandbox access missing reason", SandboxAccessTool, `{"destination_bot_id":"` + destBot.String() + `","port":8080}`, false},
+		{"sandbox access name rejected", SandboxAccessTool, `{"destination_bot_id":"Ferrit","port":8080,"reason":"Check"}`, false},
+		{"sandbox access nil uuid rejected", SandboxAccessTool, `{"destination_bot_id":"` + uuid.Nil.String() + `","port":8080,"reason":"Check"}`, false},
+		{"sandbox access legacy destination_bot field rejected", SandboxAccessTool, `{"destination_bot":"` + destBot.String() + `","port":8080,"reason":"Check"}`, false},
+		{"sandbox access string port", SandboxAccessTool, `{"destination_bot_id":"` + destBot.String() + `","port":"8080","reason":"Check"}`, false},
+		{"destination discovery", SandboxDestinationsTool, `{"turn_id":"` + turn.String() + `"}`, true},
+		{"destination discovery cursor", SandboxDestinationsTool, `{"after_bot_id":"` + destBot.String() + `"}`, true},
+		{"destination discovery bad cursor", SandboxDestinationsTool, `{"after_bot_id":123}`, false},
+		{"destination discovery nil cursor", SandboxDestinationsTool, `{"after_bot_id":"` + uuid.Nil.String() + `"}`, false},
+		{"destination discovery cannot select workspace", SandboxDestinationsTool, `{"workspace_id":"` + destBot.String() + `"}`, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := parseTeamToolArgs(tt.tool, json.RawMessage(tt.args), turn)
@@ -40,6 +52,12 @@ func TestTeamToolArguments(t *testing.T) {
 				t.Fatalf("validation error = %v, valid = %t", err, tt.valid)
 			}
 		})
+	}
+	for _, reserved := range []string{"5900", "6080", "9090", "9091", "9222", "0", "65536"} {
+		args := `{"destination_bot_id":"` + destBot.String() + `","port":` + reserved + `,"reason":"Check"}`
+		if _, err := parseTeamToolArgs(SandboxAccessTool, json.RawMessage(args), turn); !errors.Is(err, ErrSandboxAccessPort) {
+			t.Fatalf("port %s error = %v, want ErrSandboxAccessPort", reserved, err)
+		}
 	}
 	if got := TeamToolResult("", errors.New("connection error: credential value")); got != "team tool temporarily unavailable" {
 		t.Fatalf("unsafe error returned: %q", got)
