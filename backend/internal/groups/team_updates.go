@@ -402,6 +402,7 @@ func (s TeamTools) callSandboxAccess(ctx context.Context, q *db.Queries, turn db
 
 	approvalID, created, err := approvals.OpenSandboxHTTP(ctx, s.Pool, approvals.SandboxHTTPRequest{
 		WorkspaceID:        uuid.UUID(turn.WorkspaceID.Bytes),
+		TurnID:             uuid.UUID(turn.ID.Bytes),
 		SourceBotID:        uuid.UUID(turn.BotID.Bytes),
 		DestinationBotID:   destBotID,
 		DestinationBotName: destBot.Name,

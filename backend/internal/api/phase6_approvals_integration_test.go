@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 
@@ -55,10 +56,11 @@ func TestPhase6ApprovalDecisions(t *testing.T) {
 	eve, _ := h.inviteAndAcceptNewUser(owner.AccessToken, otherWS.Id, "eve@other.com", "owner", "Eve", "CorrectHorse123!")
 
 	reply := "done"
+	toolName := "git"
 	var tool string
 	worker := &engine.Worker{Pool: h.pool, Now: h.clock.Now, Enqueue: queue.Enqueue, Execute: func(_ context.Context, _ engine.Session, emit func(engine.Event) error) error {
 		if tool != "" {
-			if err := emit(engine.Event{Kind: engine.EventKindToolCall, ToolName: "git", ToolInput: []byte(tool)}); err != nil {
+			if err := emit(engine.Event{Kind: engine.EventKindToolCall, ToolName: toolName, ToolInput: []byte(tool)}); err != nil {
 				return err
 			}
 		}
@@ -84,6 +86,22 @@ func TestPhase6ApprovalDecisions(t *testing.T) {
 	if paused := getGroup(t, h, base, member.AccessToken, push.Id); paused.Paused || len(queue.jobs) != 0 {
 		t.Fatalf("unmatched push paused=%v jobs=%d", paused.Paused, len(queue.jobs))
 	}
+	toolName = "mcp__botbox_team__request_sandbox_http_access"
+	tool = `{"reason":"Review the preview before we push to main"}`
+	postGroup(t, h, base, member.AccessToken, push.Id, "@Atlas review the preview")
+	drainTurns(t, worker, queue, 2)
+	if paused := getGroup(t, h, base, member.AccessToken, push.Id); paused.Paused {
+		t.Fatal("sandbox access reason triggered a protected-push approval")
+	}
+	toolName, tool = "mcp__botbox_team__list_sandbox_destination_bots", "{}"
+	postGroup(t, h, base, member.AccessToken, push.Id, "@Atlas find the preview bot")
+	drainTurns(t, worker, queue, 2)
+	for _, message := range groupHistory(t, h, base, member.AccessToken, push.Id).Messages {
+		if strings.HasPrefix(message.Content, "mcp__botbox_team__") {
+			t.Fatalf("sandbox team tool left a generic trace: %q", message.Content)
+		}
+	}
+	toolName = "git"
 	tool = "push origin main"
 	postGroup(t, h, base, member.AccessToken, push.Id, "@Atlas publish")
 	drainTurns(t, worker, queue, 2)

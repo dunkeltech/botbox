@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dunkeltech/botbox/backend/internal/approvals"
 	"github.com/dunkeltech/botbox/backend/internal/compute"
 	apigen "github.com/dunkeltech/botbox/backend/internal/gen/api"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
@@ -794,6 +795,16 @@ func TestInChatSandboxHTTPApprovalGroupAndDM(t *testing.T) {
 		t.Fatalf("StartBotTurn DM: %v", err)
 	}
 
+	// An approval that reaches persistence late must not move to the bot's new DM turn.
+	lateRequest := approvals.SandboxHTTPRequest{
+		WorkspaceID: ws, TurnID: groupTurnID, SourceBotID: botA.Id,
+		DestinationBotID: botB.Id, DestinationBotName: "Ferrit", DestinationPort: 3000,
+		Reason: "Preview check from the previous group turn",
+	}
+	if id, created, err := approvals.OpenSandboxHTTP(t.Context(), h.pool, lateRequest, nil); err != nil || created || id != uuid.Nil {
+		t.Fatalf("late request must not create an approval in the new DM: id=%s created=%v err=%v", id, created, err)
+	}
+
 	// Bot names are strictly rejected even when unique or duplicated; only destination_bot_id (UUID) is accepted.
 	botC := createSandboxTestBot(t, h, ws, owner.AccessToken, "ferrit", "ferrit-dup-003")
 	nameRejected := callTeamMCP(uuid.UUID(dmTurn.ID.Bytes), "Ferrit", 3000, "Inspect dev server")
@@ -885,5 +896,61 @@ func TestInChatSandboxHTTPApprovalGroupAndDM(t *testing.T) {
 	grantsRec2.decode(t, &grants)
 	if len(grants.Grants) != 1 {
 		t.Fatalf("denied request must not create grant, got %d", len(grants.Grants))
+	}
+
+	// Stop the turn after the approval transaction has read it but before it
+	// writes a card. The insert waits on the lock until the stop commits.
+	stopCtx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	stopTx, err := h.pool.Begin(stopCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = stopTx.Rollback(t.Context()) }()
+	if _, err := stopTx.Exec(stopCtx, "LOCK TABLE approvals IN SHARE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	lateRequest.TurnID = uuid.UUID(dmTurn.ID.Bytes)
+	result := make(chan error, 1)
+	go func() {
+		id, created, err := approvals.OpenSandboxHTTP(stopCtx, h.pool, lateRequest, nil)
+		if err != nil || created || id != uuid.Nil {
+			result <- fmt.Errorf("stopped turn created an approval result: id=%s created=%v err=%v", id, created, err)
+			return
+		}
+		result <- nil
+	}()
+	for {
+		var waiting bool
+		err := h.pool.QueryRow(stopCtx, `SELECT EXISTS (
+			SELECT 1 FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'
+			  AND query LIKE '-- name: CreateAskApproval%'
+		)`).Scan(&waiting)
+		if err != nil {
+			t.Fatalf("wait for the approval insert: %v", err)
+		}
+		if waiting {
+			break
+		}
+	}
+	if err := queries.WithTx(stopTx).RequestBotTurnStop(stopCtx, db.RequestBotTurnStopParams{
+		WorkspaceID: dmTurn.WorkspaceID, ConversationID: dmTurn.ConversationID, ID: dmTurn.ID,
+	}); err != nil {
+		t.Fatalf("stop DM turn: %v", err)
+	}
+	if err := stopTx.Commit(stopCtx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-stopCtx.Done():
+		t.Fatal(stopCtx.Err())
+	}
+	if pending := listApprovals(t, h, base, owner.AccessToken, "pending"); len(pending.Approvals) != 0 {
+		t.Fatalf("stopped turn left a pending card: %+v", pending.Approvals)
 	}
 }

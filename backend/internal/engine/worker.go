@@ -45,7 +45,7 @@ type Session struct {
 	ContinuationPrompt                         string
 	// MemoryPrompt injects always-in-context knowledge base entries and tool guidance.
 	MemoryPrompt string
-	// TeamTool is bound to the active group turn. Direct messages leave it nil.
+	// TeamTool is bound to the active turn. Group coordination requires a group.
 	TeamTool func(context.Context, string, json.RawMessage) (string, error)
 	// MemoryTool is bound to the active turn across both DMs and groups.
 	MemoryTool func(context.Context, string, json.RawMessage) (string, error)
@@ -333,7 +333,12 @@ func isTeamTool(name string) bool {
 	for _, prefix := range []string{"mcp__botbox_team__", "botbox_team."} {
 		name = strings.TrimPrefix(name, prefix)
 	}
-	return name == groups.TeamStatusTool || name == groups.TeamProgressTool
+	switch name {
+	case groups.TeamStatusTool, groups.TeamProgressTool, groups.SandboxAccessTool, groups.SandboxDestinationsTool:
+		return true
+	default:
+		return false
+	}
 }
 
 func (w *Worker) watchTurn(ctx context.Context, q *db.Queries, turn db.IsBotTurnStopRequestedParams, cancel context.CancelFunc, group bool) {

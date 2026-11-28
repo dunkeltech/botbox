@@ -40,9 +40,12 @@ scoped strictly by `workspace_id`.
    DM or group turn, posting an inline `sandbox_http` approval card in chat that only
    workspace owners and admins can allow or deny. An active turn can discover
    names and IDs in its workspace through `list_sandbox_destination_bots`. Access
-   requests still require a UUID because display names can be shared. Platform infrastructure ports
-   (`5900`, `6080`, `9090`, `9091`, `9222`) and out-of-range ports are rejected. Grants survive
-   sandbox restarts and cascade-delete when either bot is removed.
+   requests still require a UUID because display names can be shared. A new approval
+   card commits only while the originating turn is running without a stop request,
+   so a delayed call cannot attach its reason to another conversation. Platform
+   infrastructure ports (`5900`, `6080`, `9090`, `9091`, `9222`) and out-of-range ports
+   are rejected. Grants survive sandbox restarts and cascade-delete when either bot
+   is removed.
 2. **Egress proxy authorization:** Requests to `http://<destination_bot_id>.sandbox.botbox.internal:<port>`
    are intercepted in the caller's trusted egress worker before public egress. The
    worker derives `(workspace_id, source_bot_id)` exclusively from its pinned worker

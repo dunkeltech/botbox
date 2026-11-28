@@ -507,6 +507,7 @@ func OpenMCPTool(ctx context.Context, pool *pgxpool.Pool, req MCPToolRequest, si
 // SandboxHTTPRequest describes an inter-sandbox HTTP access request initiated by a bot in chat.
 type SandboxHTTPRequest struct {
 	WorkspaceID        uuid.UUID
+	TurnID             uuid.UUID
 	SourceBotID        uuid.UUID
 	DestinationBotID   uuid.UUID
 	DestinationBotName string
@@ -514,11 +515,10 @@ type SandboxHTTPRequest struct {
 	Reason             string
 }
 
-// OpenSandboxHTTP records a deduplicated sandbox_http approval card inside the
-// requesting bot's active DM or group conversation, pauses groups for approval,
-// and notifies workspace owners and admins.
+// OpenSandboxHTTP records a deduplicated sandbox_http approval in the request's
+// original turn, pauses groups for approval, and notifies workspace owners and admins.
 func OpenSandboxHTTP(ctx context.Context, pool *pgxpool.Pool, req SandboxHTTPRequest, signal notify.Signal) (uuid.UUID, bool, error) {
-	if pool == nil || req.WorkspaceID == uuid.Nil || req.SourceBotID == uuid.Nil || req.DestinationBotID == uuid.Nil {
+	if pool == nil || req.WorkspaceID == uuid.Nil || req.TurnID == uuid.Nil || req.SourceBotID == uuid.Nil || req.DestinationBotID == uuid.Nil {
 		return uuid.Nil, false, errors.New("sandbox access approval request is incomplete")
 	}
 	if err := sandboxaccess.ValidatePort(req.DestinationPort); err != nil {
@@ -536,11 +536,11 @@ func OpenSandboxHTTP(ctx context.Context, pool *pgxpool.Pool, req SandboxHTTPReq
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := db.New(tx)
 
-	turn, err := q.GetRunningBotTurn(ctx, db.GetRunningBotTurnParams{
+	turn, err := q.GetBotTurn(ctx, db.GetBotTurnParams{
 		WorkspaceID: pgID(req.WorkspaceID),
-		BotID:       pgID(req.SourceBotID),
+		ID:          pgID(req.TurnID),
 	})
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (turn.BotID != pgID(req.SourceBotID) || turn.Status != "running" || turn.StopRequested)) {
 		return uuid.Nil, false, nil
 	}
 	if err != nil {
@@ -623,6 +623,19 @@ func OpenSandboxHTTP(ctx context.Context, pool *pgxpool.Pool, req SandboxHTTPReq
 			return uuid.Nil, false, err
 		}
 	}
+	// Finalization locks the group before the turn. Keep that order and roll
+	// back the card if the originating turn finished or was stopped meanwhile.
+	stopped, err := q.LockRunningBotTurnForFinalization(ctx, db.LockRunningBotTurnForFinalizationParams{
+		WorkspaceID: turn.WorkspaceID,
+		ID:          turn.ID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && stopped) {
+		return uuid.Nil, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+
 	notifyIDs, err := notify.AdminApproval(ctx, q, turn.WorkspaceID, turn.ConversationID, message.ID, approvalID)
 	if err != nil {
 		return uuid.Nil, false, err
