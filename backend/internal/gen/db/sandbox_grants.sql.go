@@ -237,6 +237,53 @@ func (q *Queries) GetWorkspaceBotByID(ctx context.Context, arg GetWorkspaceBotBy
 	return i, err
 }
 
+const listSandboxDestinationBots = `-- name: ListSandboxDestinationBots :many
+SELECT id, name
+FROM bots
+WHERE workspace_id = $1
+  AND id <> $2
+  AND ($3::uuid IS NULL OR id > $3::uuid)
+ORDER BY id
+LIMIT $4
+`
+
+type ListSandboxDestinationBotsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	CallerBotID pgtype.UUID `json:"caller_bot_id"`
+	AfterBotID  pgtype.UUID `json:"after_bot_id"`
+	PageLimit   int32       `json:"page_limit"`
+}
+
+type ListSandboxDestinationBotsRow struct {
+	ID   pgtype.UUID `json:"id"`
+	Name string      `json:"name"`
+}
+
+func (q *Queries) ListSandboxDestinationBots(ctx context.Context, arg ListSandboxDestinationBotsParams) ([]ListSandboxDestinationBotsRow, error) {
+	rows, err := q.db.Query(ctx, listSandboxDestinationBots,
+		arg.WorkspaceID,
+		arg.CallerBotID,
+		arg.AfterBotID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSandboxDestinationBotsRow
+	for rows.Next() {
+		var i ListSandboxDestinationBotsRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSandboxHTTPGrantsByWorkspace = `-- name: ListSandboxHTTPGrantsByWorkspace :many
 SELECT g.id,
        g.workspace_id,

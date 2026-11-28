@@ -309,7 +309,7 @@ To let Bot A reach an HTTP preview or local API running inside Bot B's computer:
    ```
 2. **Grant explicit one-way HTTP access:**
    - Either open **Workspace settings → Sandbox access** as an `Owner` or `Admin`, select `Source = Bot A`, `Destination = Bot B`, and `Destination port = 8080`, and click **Create grant**.
-   - Or let Bot A call `request_sandbox_http_access` during a DM or group chat turn, then click **Allow HTTP access** on the inline `sandbox_http` approval card (restricted to workspace owners and admins).
+   - Or ask Bot A in a DM or group chat to request access. Bot A can use `list_sandbox_destination_bots` to find the destination's workspace-scoped ID, then call `request_sandbox_http_access` with that ID. Click **Allow HTTP access** on the inline approval card as a workspace owner or admin.
 3. **Call the generated internal URL from Bot A's sandbox** through the configured `HTTP_PROXY` (used automatically by `curl` and the sandbox browser):
    ```bash
    curl -i http://<bot-b-id>.sandbox.botbox.internal:8080/health

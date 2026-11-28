@@ -40,6 +40,11 @@ func TestTeamToolArguments(t *testing.T) {
 		{"sandbox access nil uuid rejected", SandboxAccessTool, `{"destination_bot_id":"` + uuid.Nil.String() + `","port":8080,"reason":"Check"}`, false},
 		{"sandbox access legacy destination_bot field rejected", SandboxAccessTool, `{"destination_bot":"` + destBot.String() + `","port":8080,"reason":"Check"}`, false},
 		{"sandbox access string port", SandboxAccessTool, `{"destination_bot_id":"` + destBot.String() + `","port":"8080","reason":"Check"}`, false},
+		{"destination discovery", SandboxDestinationsTool, `{"turn_id":"` + turn.String() + `"}`, true},
+		{"destination discovery cursor", SandboxDestinationsTool, `{"after_bot_id":"` + destBot.String() + `"}`, true},
+		{"destination discovery bad cursor", SandboxDestinationsTool, `{"after_bot_id":123}`, false},
+		{"destination discovery nil cursor", SandboxDestinationsTool, `{"after_bot_id":"` + uuid.Nil.String() + `"}`, false},
+		{"destination discovery cannot select workspace", SandboxDestinationsTool, `{"workspace_id":"` + destBot.String() + `"}`, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := parseTeamToolArgs(tt.tool, json.RawMessage(tt.args), turn)

@@ -38,7 +38,9 @@ scoped strictly by `workspace_id`.
    through `/api/workspaces/{workspaceID}/sandbox-grants` and **Workspace settings →
    Sandbox access**. Bots may also call `request_sandbox_http_access` during an active
    DM or group turn, posting an inline `sandbox_http` approval card in chat that only
-   workspace owners and admins can allow or deny. Platform infrastructure ports
+   workspace owners and admins can allow or deny. An active turn can discover
+   names and IDs in its workspace through `list_sandbox_destination_bots`. Access
+   requests still require a UUID because display names can be shared. Platform infrastructure ports
    (`5900`, `6080`, `9090`, `9091`, `9222`) and out-of-range ports are rejected. Grants survive
    sandbox restarts and cascade-delete when either bot is removed.
 2. **Egress proxy authorization:** Requests to `http://<destination_bot_id>.sandbox.botbox.internal:<port>`

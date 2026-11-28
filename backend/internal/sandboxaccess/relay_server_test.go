@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/dunkeltech/botbox/backend/internal/compute"
@@ -388,6 +389,90 @@ func TestRelayAndProxySurfaceOversizedResponses(t *testing.T) {
 	if len(directFirst64)+len(directRest) > limit {
 		t.Fatalf("direct relay exceeded limit: got %d > %d", len(directFirst64)+len(directRest), limit)
 	}
+}
+
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadlines []time.Time
+	beforeSet func(time.Time)
+}
+
+func (w *deadlineRecorder) SetWriteDeadline(deadline time.Time) error {
+	w.beforeSet(deadline)
+	w.deadlines = append(w.deadlines, deadline)
+	return nil
+}
+
+type cancelingBody struct {
+	io.Reader
+	cancel func()
+}
+
+func (b cancelingBody) Read(p []byte) (int, error) {
+	b.cancel()
+	return b.Reader.Read(p)
+}
+
+func TestWriteBoundedResponseStopsBeforeWritingBufferedDataAfterRevocation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w := httptest.NewRecorder()
+	closer := &multiCloser{}
+	resp := &http.Response{
+		StatusCode:    http.StatusOK,
+		ContentLength: 5,
+		Body: io.NopCloser(cancelingBody{Reader: strings.NewReader("chunk"), cancel: func() {
+			cancel()
+			_ = closer.Close()
+		}}),
+	}
+
+	written, rejected, aborted, err := writeBoundedResponse(ctx, w, http.MethodGet, resp, 128, time.Minute, closer)
+	if written != 0 || rejected || !aborted || !errors.Is(err, context.Canceled) || w.Body.Len() != 0 {
+		t.Fatalf("revoked response wrote %d bytes, rejected=%v aborted=%v err=%v body=%q", written, rejected, aborted, err, w.Body.String())
+	}
+}
+
+func TestWriteBoundedResponseWaitsForDeadlineCallbackBeforeReset(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		expiring := make(chan struct{})
+		allowExpiration := make(chan struct{})
+		w := &deadlineRecorder{
+			ResponseRecorder: httptest.NewRecorder(),
+			beforeSet: func(deadline time.Time) {
+				if !deadline.IsZero() && !deadline.After(time.Now()) {
+					close(expiring)
+					<-allowExpiration
+				}
+			},
+		}
+		resp := &http.Response{
+			StatusCode: http.StatusOK,
+			Body: io.NopCloser(cancelingBody{Reader: strings.NewReader(""), cancel: func() {
+				cancel()
+				<-expiring
+			}}),
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_, _, _, _ = writeBoundedResponse(ctx, w, http.MethodGet, resp, 128, time.Minute, &multiCloser{})
+		}()
+		<-expiring
+		synctest.Wait()
+		select {
+		case <-done:
+			t.Error("response finished with its deadline callback still running")
+		default:
+		}
+		close(allowExpiration)
+		<-done
+		if len(w.deadlines) != 3 || !w.deadlines[len(w.deadlines)-1].IsZero() {
+			t.Fatalf("expected arm, expire, then clear before connection reuse, got %v", w.deadlines)
+		}
+	})
 }
 
 func TestProxyHandlerWriteDeadlineUnblocksStalledClient(t *testing.T) {

@@ -28,20 +28,23 @@ const (
 	// TeamProgressTool posts a progress update during the current group turn.
 	TeamProgressTool = "post_team_progress"
 	// SandboxAccessTool requests an explicit one-way HTTP grant to another bot's computer.
-	SandboxAccessTool      = "request_sandbox_http_access"
-	sandboxReasonMax       = 300
-	teamHeartbeatFreshness = 45 * time.Second
-	teamStatusInterval     = 30 * time.Second
-	teamProgressInterval   = time.Minute
-	teamStatusLimit        = 12
-	teamProgressLimit      = 4
-	teamBlockerLimit       = 3
-	teamTextLimit          = 600
+	SandboxAccessTool = "request_sandbox_http_access"
+	// SandboxDestinationsTool lists bot IDs that can be used in a sandbox access request.
+	SandboxDestinationsTool    = "list_sandbox_destination_bots"
+	sandboxDestinationPageSize = 25
+	sandboxReasonMax           = 300
+	teamHeartbeatFreshness     = 45 * time.Second
+	teamStatusInterval         = 30 * time.Second
+	teamProgressInterval       = time.Minute
+	teamStatusLimit            = 12
+	teamProgressLimit          = 4
+	teamBlockerLimit           = 3
+	teamTextLimit              = 600
 )
 
 var (
 	// ErrTeamToolUnavailable covers missing, inactive, and unauthorized scopes alike.
-	ErrTeamToolUnavailable = errors.New("team tools require an active group turn and an eligible member bot")
+	ErrTeamToolUnavailable = errors.New("team tool unavailable for this bot or turn")
 	// ErrTeamToolArguments means the call did not match its tool schema.
 	ErrTeamToolArguments = errors.New("invalid team tool arguments")
 	// ErrTeamUpdateLimit means a turn used its allowance for this kind of update.
@@ -87,7 +90,7 @@ func TeamToolResult(result string, err error) string {
 // TeamToolDefinitions returns fresh schemas. CLI calls must identify their current turn.
 func TeamToolDefinitions(cli bool) []TeamToolDefinition {
 	schema := func(required []string, props map[string]any) map[string]any {
-		fields := append([]string(nil), required...)
+		fields := append([]string{}, required...)
 		if cli {
 			fields = append(fields, "turn_id")
 			props["turn_id"] = map[string]string{"type": "string", "description": "The current turn ID from your instructions."}
@@ -107,6 +110,12 @@ func TeamToolDefinitions(cli bool) []TeamToolDefinition {
 			}),
 		},
 		{
+			Name: SandboxDestinationsTool, Description: "List possible sandbox HTTP destinations in this workspace during a DM or group turn. Returns bot IDs and display names. If supplied, use next_after_bot_id as the cursor for the next page.",
+			InputSchema: schema(nil, map[string]any{
+				"after_bot_id": map[string]any{"type": "string", "format": "uuid", "description": "Cursor from next_after_bot_id in the previous page. Omit for the first page."},
+			}),
+		},
+		{
 			Name: SandboxAccessTool, Description: "Request workspace owner or admin approval to reach an HTTP service on another bot's computer (loopback port) in this workspace. Posts an inline Allow/Deny card in the current chat.",
 			InputSchema: schema([]string{"destination_bot_id", "port", "reason"}, map[string]any{
 				"destination_bot_id": map[string]any{"type": "string", "format": "uuid", "description": "UUID of the destination bot in this workspace (never pass a bot name)."},
@@ -122,6 +131,7 @@ type teamToolArgs struct {
 	Text             *string         `json:"text"`
 	Blocker          json.RawMessage `json:"blocker"`
 	DestinationBotID *uuid.UUID      `json:"destination_bot_id"`
+	AfterBotID       *uuid.UUID      `json:"after_bot_id"`
 	Port             *int            `json:"port"`
 	Reason           *string         `json:"reason"`
 	TurnID           *uuid.UUID      `json:"turn_id"`
@@ -152,8 +162,8 @@ func (s TeamTools) Call(ctx context.Context, scope TeamToolScope, name string, r
 	if s.Pool == nil || scope.WorkspaceID == uuid.Nil || scope.BotID == uuid.Nil || scope.TurnID == uuid.Nil {
 		return "", ErrTeamToolUnavailable
 	}
-	if name == SandboxAccessTool {
-		return s.callSandboxAccess(ctx, scope, args)
+	if name == SandboxAccessTool || name == SandboxDestinationsTool {
+		return s.callSandboxTool(ctx, scope, name, args)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -258,6 +268,9 @@ func parseTeamToolArgs(name string, raw json.RawMessage, turnID uuid.UUID) (team
 	if decoder.Decode(&args) != nil || decoder.Decode(new(any)) != io.EOF || (args.TurnID != nil && *args.TurnID != turnID) {
 		return args, ErrTeamToolArguments
 	}
+	if args.AfterBotID != nil && (name != SandboxDestinationsTool || *args.AfterBotID == uuid.Nil) {
+		return args, ErrTeamToolArguments
+	}
 	switch name {
 	case TeamStatusTool:
 		if !validTeamText(args.Bot, 255) || args.Text != nil || len(args.Blocker) != 0 || args.DestinationBotID != nil || args.Port != nil || args.Reason != nil {
@@ -274,13 +287,17 @@ func parseTeamToolArgs(name string, raw json.RawMessage, turnID uuid.UUID) (team
 		if err := sandboxaccess.ValidatePort(*args.Port); err != nil {
 			return args, ErrSandboxAccessPort
 		}
+	case SandboxDestinationsTool:
+		if args.Bot != nil || args.Text != nil || len(args.Blocker) != 0 || args.DestinationBotID != nil || args.Port != nil || args.Reason != nil {
+			return args, ErrTeamToolArguments
+		}
 	default:
 		return args, ErrTeamToolArguments
 	}
 	return args, nil
 }
 
-func (s TeamTools) callSandboxAccess(ctx context.Context, scope TeamToolScope, args teamToolArgs) (string, error) {
+func (s TeamTools) callSandboxTool(ctx context.Context, scope TeamToolScope, name string, args teamToolArgs) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
@@ -305,7 +322,46 @@ func (s TeamTools) callSandboxAccess(ctx context.Context, scope TeamToolScope, a
 	if runtime.Paused || runtime.Controlled {
 		return "", ErrTeamToolUnavailable
 	}
+	if name == SandboxDestinationsTool {
+		return listSandboxDestinations(ctx, q, turn, args.AfterBotID)
+	}
+	return s.callSandboxAccess(ctx, q, turn, args)
+}
 
+func listSandboxDestinations(ctx context.Context, q *db.Queries, turn db.BotTurn, afterBotID *uuid.UUID) (string, error) {
+	params := db.ListSandboxDestinationBotsParams{
+		WorkspaceID: turn.WorkspaceID,
+		CallerBotID: turn.BotID,
+		PageLimit:   sandboxDestinationPageSize + 1,
+	}
+	if afterBotID != nil {
+		params.AfterBotID = pgID(*afterBotID)
+	}
+	rows, err := q.ListSandboxDestinationBots(ctx, params)
+	if err != nil {
+		return "", err
+	}
+	type destination struct {
+		BotID uuid.UUID `json:"bot_id"`
+		Name  string    `json:"name"`
+	}
+	page := struct {
+		Bots           []destination `json:"bots"`
+		NextAfterBotID *uuid.UUID    `json:"next_after_bot_id,omitempty"`
+	}{Bots: make([]destination, 0, min(len(rows), sandboxDestinationPageSize))}
+	if len(rows) > sandboxDestinationPageSize {
+		rows = rows[:sandboxDestinationPageSize]
+		next := uuid.UUID(rows[len(rows)-1].ID.Bytes)
+		page.NextAfterBotID = &next
+	}
+	for _, row := range rows {
+		page.Bots = append(page.Bots, destination{BotID: uuid.UUID(row.ID.Bytes), Name: row.Name})
+	}
+	body, err := json.Marshal(page)
+	return string(body), err
+}
+
+func (s TeamTools) callSandboxAccess(ctx context.Context, q *db.Queries, turn db.BotTurn, args teamToolArgs) (string, error) {
 	destBot, err := q.GetWorkspaceBotByID(ctx, db.GetWorkspaceBotByIDParams{
 		WorkspaceID: turn.WorkspaceID,
 		ID:          pgID(*args.DestinationBotID),
@@ -345,8 +401,8 @@ func (s TeamTools) callSandboxAccess(ctx context.Context, scope TeamToolScope, a
 	}
 
 	approvalID, created, err := approvals.OpenSandboxHTTP(ctx, s.Pool, approvals.SandboxHTTPRequest{
-		WorkspaceID:        scope.WorkspaceID,
-		SourceBotID:        scope.BotID,
+		WorkspaceID:        uuid.UUID(turn.WorkspaceID.Bytes),
+		SourceBotID:        uuid.UUID(turn.BotID.Bytes),
 		DestinationBotID:   destBotID,
 		DestinationBotName: destBot.Name,
 		DestinationPort:    port,

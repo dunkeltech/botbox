@@ -85,4 +85,13 @@ SELECT id, workspace_id, name, avatar_seed
 FROM bots
 WHERE workspace_id = $1 AND id = $2;
 
+-- name: ListSandboxDestinationBots :many
+SELECT id, name
+FROM bots
+WHERE workspace_id = $1
+  AND id <> sqlc.arg(caller_bot_id)
+  AND (sqlc.narg(after_bot_id)::uuid IS NULL OR id > sqlc.narg(after_bot_id)::uuid)
+ORDER BY id
+LIMIT sqlc.arg(page_limit);
+
 -- SPDX-License-Identifier: AGPL-3.0-only

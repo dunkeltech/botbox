@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -649,16 +650,21 @@ func TestInChatSandboxHTTPApprovalGroupAndDM(t *testing.T) {
 	}
 
 	teamMCP := mcpproxy.TeamHandler(groups.TeamTools{Pool: h.pool}, ws, botA.Id)
-	callTeamMCP := func(turnID uuid.UUID, dest string, port int, reason string) string {
+	callTeamTool := func(handler http.Handler, name, arguments string) string {
 		t.Helper()
-		rpcBody := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"request_sandbox_http_access","arguments":{"destination_bot_id":%q,"port":%d,"reason":%q,"turn_id":%q}}}`, dest, port, reason, turnID.String())
+		rpcBody := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, name, arguments)
 		req := httptest.NewRequest(http.MethodPost, "/team-mcp", bytes.NewBufferString(rpcBody))
 		rec := httptest.NewRecorder()
-		teamMCP.ServeHTTP(rec, req)
+		handler.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("team-mcp status = %d: %s", rec.Code, rec.Body.String())
 		}
 		return rec.Body.String()
+	}
+	callTeamMCP := func(turnID uuid.UUID, dest string, port int, reason string) string {
+		t.Helper()
+		args := fmt.Sprintf(`{"destination_bot_id":%q,"port":%d,"reason":%q,"turn_id":%q}`, dest, port, reason, turnID.String())
+		return callTeamTool(teamMCP, groups.SandboxAccessTool, args)
 	}
 
 	// Bot A requests HTTP access to Ferrit :8080 by bot ID inside group turn
@@ -789,7 +795,7 @@ func TestInChatSandboxHTTPApprovalGroupAndDM(t *testing.T) {
 	}
 
 	// Bot names are strictly rejected even when unique or duplicated; only destination_bot_id (UUID) is accepted.
-	_ = createSandboxTestBot(t, h, ws, owner.AccessToken, "ferrit", "ferrit-dup-003")
+	botC := createSandboxTestBot(t, h, ws, owner.AccessToken, "ferrit", "ferrit-dup-003")
 	nameRejected := callTeamMCP(uuid.UUID(dmTurn.ID.Bytes), "Ferrit", 3000, "Inspect dev server")
 	if !strings.Contains(nameRejected, "invalid team tool arguments") {
 		t.Fatalf("expected invalid team tool arguments for bot name, got %s", nameRejected)
@@ -800,7 +806,60 @@ func TestInChatSandboxHTTPApprovalGroupAndDM(t *testing.T) {
 		t.Fatalf("bot name target must not create approval, got %+v", appList.Approvals)
 	}
 
-	dmToolRes := callTeamMCP(uuid.UUID(dmTurn.ID.Bytes), botB.Id.String(), 3000, "Inspect dev server")
+	// Discover destination IDs through MCP, as a bot would in a fresh DM.
+	foreignRec := h.request(http.MethodPost, "/api/workspaces", map[string]any{"name": "Other Sandbox Workspace", "slug": "other-sandbox"}, owner.AccessToken, nil, true)
+	var foreignWS apigen.WorkspaceSummary
+	foreignRec.decode(t, &foreignWS)
+	foreignBot := createSandboxTestBot(t, h, foreignWS.Id, owner.AccessToken, "Foreign Bot", "foreign-004")
+	lookupArgs := fmt.Sprintf(`{"turn_id":%q}`, uuid.UUID(dmTurn.ID.Bytes).String())
+	lookup := callTeamTool(teamMCP, "list_sandbox_destination_bots", lookupArgs)
+	var rpc struct {
+		Result struct {
+			IsError bool
+			Content []struct{ Text string }
+		}
+	}
+	if err := json.Unmarshal([]byte(lookup), &rpc); err != nil || rpc.Result.IsError || len(rpc.Result.Content) != 1 {
+		t.Fatalf("discover DM destinations: %s (decode: %v)", lookup, err)
+	}
+	var page struct {
+		Bots []struct {
+			ID   uuid.UUID `json:"bot_id"`
+			Name string    `json:"name"`
+		}
+	}
+	if err := json.Unmarshal([]byte(rpc.Result.Content[0].Text), &page); err != nil || len(page.Bots) != 2 {
+		t.Fatalf("destination list must contain only the two eligible local bots: %s (decode: %v)", lookup, err)
+	}
+	var discovered uuid.UUID
+	for _, bot := range page.Bots {
+		if bot.ID == botA.Id || bot.ID == foreignBot.Id {
+			t.Fatalf("ineligible bot in discovery: %+v", bot)
+		}
+		if bot.Name == "Ferrit" {
+			discovered = bot.ID
+		}
+	}
+	if discovered != botB.Id || !strings.Contains(lookup, botC.Id.String()) {
+		t.Fatalf("destination list must distinguish bots by ID: %s", lookup)
+	}
+	lastID := page.Bots[len(page.Bots)-1].ID
+	afterLast := fmt.Sprintf(`{"turn_id":%q,"after_bot_id":%q}`, uuid.UUID(dmTurn.ID.Bytes).String(), lastID.String())
+	emptyPage := callTeamTool(teamMCP, "list_sandbox_destination_bots", afterLast)
+	if !strings.Contains(emptyPage, `\"bots\":[]`) {
+		t.Fatalf("expected empty page after last bot ID: %s", emptyPage)
+	}
+	wrongBot := mcpproxy.TeamHandler(groups.TeamTools{Pool: h.pool}, ws, botB.Id)
+	for _, denied := range []string{
+		callTeamTool(wrongBot, "list_sandbox_destination_bots", lookupArgs),
+		callTeamTool(teamMCP, "list_sandbox_destination_bots", fmt.Sprintf(`{"turn_id":%q}`, groupTurnID.String())),
+	} {
+		if !strings.Contains(denied, `"isError":true`) || strings.Contains(denied, botB.Id.String()) {
+			t.Fatalf("discovery must require the calling bot's running turn: %s", denied)
+		}
+	}
+
+	dmToolRes := callTeamMCP(uuid.UUID(dmTurn.ID.Bytes), discovered.String(), 3000, "Inspect dev server")
 	if !strings.Contains(dmToolRes, "pending_approval") {
 		t.Fatalf("DM tool result = %s", dmToolRes)
 	}
