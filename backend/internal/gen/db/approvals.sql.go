@@ -292,8 +292,10 @@ WHERE a.workspace_id = $1
     )
     OR (
       $4::bool
-      AND a.conversation_id IS NULL
-      AND a.budget_id IS NOT NULL
+      AND (
+        (a.conversation_id IS NULL AND a.budget_id IS NOT NULL)
+        OR a.kind = 'sandbox_http'
+      )
     )
   )
 ORDER BY a.created_at DESC

@@ -32,6 +32,7 @@ import (
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/notify"
 	"github.com/dunkeltech/botbox/backend/internal/observability"
+	"github.com/dunkeltech/botbox/backend/internal/sandboxaccess"
 	"github.com/dunkeltech/botbox/backend/internal/secrets"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -180,7 +181,10 @@ func run(logger *slog.Logger) error {
 			}
 			authBroker = client
 		}
-		computeDrv, closeCompute, drvErr := initComputeDriverWithBroker(logger, authBroker != nil)
+		sandboxRelayAddr := envOrDefault("BOTBOX_SANDBOX_RELAY_ADDR", "127.0.0.1:8086")
+		sandboxRelaySecret := loadSandboxRelaySecret(os.Getenv("BOTBOX_SANDBOX_RELAY_SECRET"), kekEnv, kekFile)
+		sandboxRelayProxyURL := proxySandboxRelayURL(sandboxRelayAddr, os.Getenv("BOTBOX_SANDBOX_RELAY_PROXY_URL"))
+		computeDrv, closeCompute, drvErr := initComputeDriverWithSandboxRelay(logger, authBroker != nil, sandboxRelayProxyURL, sandboxRelaySecret)
 		if drvErr != nil {
 			return drvErr
 		}
@@ -202,6 +206,37 @@ func run(logger *slog.Logger) error {
 		}
 		cfg.AuthBroker = authBroker
 		cfg.Compute = computeDrv
+		if dialer, ok := computeDrv.(compute.LoopbackDialer); ok && len(sandboxRelaySecret) > 0 && sandboxRelayAddr != "" {
+			sandboxStreams := sandboxaccess.NewStreamRegistry()
+			relayHandler, relayErr := sandboxaccess.NewRelayServer(sandboxaccess.RelayConfig{
+				Pool:    pool,
+				Dialer:  dialer,
+				Secret:  sandboxRelaySecret,
+				Streams: sandboxStreams,
+				Logger:  logger,
+			})
+			if relayErr != nil {
+				return fmt.Errorf("initialize sandbox relay: %w", relayErr)
+			}
+			relaySrv := &http.Server{
+				Addr:              sandboxRelayAddr,
+				Handler:           relayHandler,
+				ReadHeaderTimeout: 5 * time.Second,
+			}
+			go func() {
+				logger.Info("sandbox relay listening", "addr", sandboxRelayAddr)
+				if serveErr := relaySrv.ListenAndServe(); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+					logger.Error("sandbox relay exited with error", "err", serveErr)
+					stop()
+				}
+			}()
+			defer func() {
+				shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_ = relaySrv.Shutdown(shutCtx)
+			}()
+			cfg.SandboxStreams = sandboxStreams
+		}
 		if natsURL := strings.TrimSpace(os.Getenv("NATS_URL")); natsURL != "" {
 			worker := &engine.Worker{Pool: pool, KeyRing: keyRing, AuthBroker: authBroker, Metrics: metrics, Execute: cliExecutor(pool, queries, keyRing, computeDrv, authBroker != nil)}
 			ready := make(chan struct{})
@@ -523,6 +558,10 @@ func initComputeDriver(logger *slog.Logger) (compute.Driver, func(), error) {
 }
 
 func initComputeDriverWithBroker(logger *slog.Logger, authBrokerEnabled bool) (compute.Driver, func(), error) {
+	return initComputeDriverWithSandboxRelay(logger, authBrokerEnabled, "", nil)
+}
+
+func initComputeDriverWithSandboxRelay(logger *slog.Logger, authBrokerEnabled bool, sandboxRelayURL string, sandboxRelaySecret []byte) (compute.Driver, func(), error) {
 	driverName := strings.ToLower(strings.TrimSpace(envOrDefault("BOTBOX_COMPUTE_DRIVER", compute.DefaultDriverDocker)))
 	if driverName != compute.DefaultDriverDocker && driverName != "memory" {
 		return nil, nil, errors.New("unsupported compute driver")
@@ -543,12 +582,14 @@ func initComputeDriverWithBroker(logger *slog.Logger, authBrokerEnabled bool) (c
 				keySpec = strings.TrimSpace(string(data))
 			}
 			proxy = &docker.ProxyOptions{
-				Image:         envOrDefault("BOTBOX_EGRESS_IMAGE", "botbox/egress-proxy:dev"),
-				WorkerNetwork: os.Getenv("BOTBOX_EGRESS_WORKER_NETWORK"),
-				WorkerMetrics: strings.EqualFold(strings.TrimSpace(os.Getenv("BOTBOX_EGRESS_WORKER_METRICS")), "true"),
-				DatabaseURL:   proxyDB,
-				KeySpec:       keySpec,
-				NATSURL:       proxyNATSURL(os.Getenv("NATS_URL"), os.Getenv("BOTBOX_EGRESS_NATS_URL")),
+				Image:              envOrDefault("BOTBOX_EGRESS_IMAGE", "botbox/egress-proxy:dev"),
+				WorkerNetwork:      os.Getenv("BOTBOX_EGRESS_WORKER_NETWORK"),
+				WorkerMetrics:      strings.EqualFold(strings.TrimSpace(os.Getenv("BOTBOX_EGRESS_WORKER_METRICS")), "true"),
+				DatabaseURL:        proxyDB,
+				KeySpec:            keySpec,
+				NATSURL:            proxyNATSURL(os.Getenv("NATS_URL"), os.Getenv("BOTBOX_EGRESS_NATS_URL")),
+				SandboxRelayURL:    sandboxRelayURL,
+				SandboxRelaySecret: sandboxRelaySecret,
 			}
 			if authBrokerEnabled {
 				proxy.AuthBrokerURL = proxyNATSURL(os.Getenv("BOTBOX_AUTH_BROKER_URL"), os.Getenv("BOTBOX_AUTH_BROKER_PROXY_URL"))
@@ -574,6 +615,19 @@ func initComputeDriverWithBroker(logger *slog.Logger, authBrokerEnabled bool) (c
 	}
 	logger.Info("initialized in-process memory compute driver")
 	return memDrv, memDrv.Close, nil
+}
+
+func loadSandboxRelaySecret(explicit, kekEnv, kekFile string) []byte {
+	if s := strings.TrimSpace(explicit); s != "" {
+		return sandboxaccess.DeriveRelaySecret(s)
+	}
+	if s := strings.TrimSpace(kekEnv); s != "" {
+		return sandboxaccess.DeriveRelaySecret(s)
+	}
+	if data, err := os.ReadFile(kekFile); err == nil { // #nosec G304 -- kekFile is the operator-configured dev KEK path
+		return sandboxaccess.DeriveRelaySecret(string(data))
+	}
+	return nil
 }
 
 func turnConcurrency(value string) (int, error) {

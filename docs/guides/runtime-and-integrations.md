@@ -297,3 +297,22 @@ restart the bot computer so both its agent and egress proxy use the new code.
 Restarting the API applies the database migration. The existing glab installation
 in the bot's persistent home can be reused. Host integration tests use the glab
 package declared in `devenv.nix`; run `devenv shell -- make lint test`.
+
+## Inter-sandbox HTTP access
+
+Each bot computer stays on its own isolated internal Docker bridge ([ADR-0045](../adr/0045-inter-sandbox-http-grants.md)).
+To let Bot A reach an HTTP preview or local API running inside Bot B's computer:
+
+1. **Bind on loopback inside Bot B's sandbox** (never publish host ports or join shared bridges):
+   ```bash
+   python3 -m http.server 8080 --bind 127.0.0.1
+   ```
+2. **Grant explicit one-way HTTP access:**
+   - Either open **Workspace settings → Sandbox access** as an `Owner` or `Admin`, select `Source = Bot A`, `Destination = Bot B`, and `Destination port = 8080`, and click **Create grant**.
+   - Or let Bot A call `request_sandbox_http_access` during a DM or group chat turn, then click **Allow HTTP access** on the inline `sandbox_http` approval card (restricted to workspace owners and admins).
+3. **Call the generated internal URL from Bot A's sandbox** through the configured `HTTP_PROXY` (used automatically by `curl` and the sandbox browser):
+   ```bash
+   curl -i http://<bot-b-id>.sandbox.botbox.internal:8080/health
+   ```
+
+The grant takes effect immediately without restarting either sandbox and survives sandbox restarts. Platform infrastructure ports (`5900`, `6080`, `9090`, `9091`) are blocked, no platform credentials are injected on internal routes, and revoking a grant terminates active connections immediately.

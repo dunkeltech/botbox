@@ -247,12 +247,10 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 	if preface == "" {
 		session.AskBeforePrompt = formatAskBeforePrompt(bot.AskBefore)
 	}
-	if preface != "" {
-		tools := groups.TeamTools{Pool: w.Pool, Now: w.now, Signal: w.Signal}
-		scope := groups.TeamToolScope{WorkspaceID: session.WorkspaceID, BotID: session.BotID, TurnID: session.TurnID}
-		session.TeamTool = func(ctx context.Context, name string, args json.RawMessage) (string, error) {
-			return tools.Call(ctx, scope, name, args)
-		}
+	tools := groups.TeamTools{Pool: w.Pool, Now: w.now, Signal: w.Signal}
+	scope := groups.TeamToolScope{WorkspaceID: session.WorkspaceID, BotID: session.BotID, TurnID: session.TurnID}
+	session.TeamTool = func(ctx context.Context, name string, args json.RawMessage) (string, error) {
+		return tools.Call(ctx, scope, name, args)
 	}
 	memSvc := memory.Service{Pool: w.Pool, Ring: w.KeyRing, Signal: w.Signal, Now: w.now}
 	if memPrompt, memErr := memSvc.FormatPromptContext(runCtx, session.WorkspaceID, session.BotID, session.TurnID, true); memErr == nil {
@@ -310,7 +308,7 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 		case requested:
 			runErr = context.Canceled
 		default:
-			go w.watchTurn(runCtx, q, stop, cancel, session.TeamTool != nil)
+			go w.watchTurn(runCtx, q, stop, cancel, session.Preface != "")
 			runErr = runWithLifecycle(runCtx, w.Execute, session, input, emit)
 		}
 		// Return only the placeholder through the same continuation path used

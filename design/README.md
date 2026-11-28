@@ -24,6 +24,7 @@ The interactive canvas (clickable prototype with live avatars) lives in Claude: 
 | Workspace settings: budgets & model pricing | [`workspace-settings-budgets.png`](screens/workspace-settings-budgets.png) | Phase 4 |
 | Workspace settings: shared workspace secrets | [`workspace-settings-secrets.png`](screens/workspace-settings-secrets.png) | Phase 3 |
 | Workspace settings: MCP servers & self-hosted GitLab | [`workspace-settings-integrations.png`](screens/workspace-settings-integrations.png) | #18, ADR-0029 |
+| Workspace settings: inter-sandbox HTTP access | [`workspace-settings-sandbox-access.png`](screens/workspace-settings-sandbox-access.png) | #12, ADR-0045 |
 | Bot workspace: chat + live computer + action timeline | [`bot-workspace.png`](screens/bot-workspace.png) | Phase 2, 4, 5 |
 | Bot workspace: chat memory capture & recall | [`bot-workspace-memory.png`](screens/bot-workspace-memory.png) | ADR-0033 |
 | Bot workspace: desktop fullscreen overlay | [`bot-workspace-fullscreen.png`](screens/bot-workspace-fullscreen.png) | Phase 2, 5 |
@@ -41,6 +42,7 @@ The interactive canvas (clickable prototype with live avatars) lives in Claude: 
 | Secret input modal (isolated browser broker) | [`secret-input-modal-browser.png`](screens/secret-input-modal-browser.png) | #30 |
 | Secret input modal (CLI / HTTPS adapter) | [`secret-input-modal-cli.png`](screens/secret-input-modal-cli.png) | #30 |
 | Team chat: group with humans, mentions & approvals | [`team-group-chat.png`](screens/team-group-chat.png) | Phase 6 |
+| Team chat: sandbox HTTP access request & approval | [`team-chat-sandbox-access-approval.png`](screens/team-chat-sandbox-access-approval.png) | #12, ADR-0045 |
 | Team chat: human roles & `@mention` task handoff | [`team-group-chat-human-roles.png`](screens/team-group-chat-human-roles.png) | #10 |
 | Team chat: approvals inbox | [`team-approvals-inbox.png`](screens/team-approvals-inbox.png) | Phase 6 |
 | Team chat: direct message | [`team-direct-message.png`](screens/team-direct-message.png) | Phase 4, 6 |
@@ -72,6 +74,7 @@ Reorganized into a two-column workspace settings shell (`256 px` grouped left su
 - **Budgets & model pricing** (`screens/5671deebdace4986b4f745a6004d89c0`): monthly workspace budget cap with 80 % / 100 % threshold markers, bot daily caps, and the `model_prices` rate table + edit form.
 - **Workspace secrets** (`screens/073343dcb2c84976be78ed2208434a38`): write-only workspace-scoped secrets inherited by workspace bots alongside the dark `terminal` zero-plaintext & `404` isolation invariant card.
 - **Integrations (MCP servers & GitLab)** (`screens/9bcf5e8139344e838174fbf3539a5756`): central workspace MCP server registry (`Sync tools` / `Remove`) and approved self-hosted GitLab HTTPS origins with revocation notice.
+- **Sandbox access** (`screens/40d2109ae2744da6994f37dc6cc26e0b`): owner/admin management of explicit one-way inter-sandbox HTTP grants (`Source → Destination`, `HTTP :port`, copyable `*.sandbox.botbox.internal:<port>` URL, destination status, dashed amber `Revoke`, grant builder with blocked platform ports, loopback example, and security invariants).
 
 ![Workspace settings — general, runtime and danger zone](screens/workspace-settings-general.png)
 
@@ -84,6 +87,8 @@ Reorganized into a two-column workspace settings shell (`256 px` grouped left su
 ![Workspace settings — workspace secrets](screens/workspace-settings-secrets.png)
 
 ![Workspace settings — MCP servers and self-hosted GitLab](screens/workspace-settings-integrations.png)
+
+![Workspace settings — inter-sandbox HTTP access](screens/workspace-settings-sandbox-access.png)
 
 ### Bot workspace
 Viewport-filling split workspace (`projects/13598702750338265050`, screen `d1911041525e4599b16c7bcdb21737cd`, expandable tool trace screen `665c912d832e4fd28c1e792c13925aaa`) with a compact bot identity header (`// BOT WORKSPACE`), internally scrolling session chat on the left (`400 px`), and a live XFCE desktop over noVNC on the right with unified toolbar tabs (`Desktop`, `Actions`, `Terminal`, `Files`, `Tool calls`), `Take control` / hand-back bar, **Fullscreen** toggle, and a docked 4-cell resource telemetry strip (`Image`, `CPU`, `Memory`, `Home volume`).
@@ -158,6 +163,8 @@ Bots and humans (`Owner`, `Reviewer`, `Viewer`) appear as colleagues in a Slack-
 ![Team chat, human roles and @mention handoff](screens/team-group-chat-human-roles.png)
 
 ![Team chat, approvals inbox](screens/team-approvals-inbox.png)
+
+![Team chat, sandbox HTTP access request and approval](screens/team-chat-sandbox-access-approval.png)
 
 ![Team chat, direct message](screens/team-direct-message.png)
 

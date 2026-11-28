@@ -507,6 +507,16 @@ func (s *server) handleDeleteBot(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	touchingGrants, grantErr := txq.ListSandboxHTTPGrantsTouchingBot(r.Context(), db.ListSandboxHTTPGrantsTouchingBotParams{
+		WorkspaceID: wsRow.ID,
+		SourceBotID: existing.ID,
+	})
+	if grantErr != nil {
+		s.logger.Error("list sandbox grants touching bot", "err", grantErr)
+		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to delete bot")
+		return
+	}
+
 	affected, err := txq.DeleteBotByWorkspaceAndID(r.Context(), db.DeleteBotByWorkspaceAndIDParams{
 		WorkspaceID: wsRow.ID,
 		ID:          existing.ID,
@@ -535,6 +545,12 @@ func (s *server) handleDeleteBot(w http.ResponseWriter, r *http.Request) {
 		s.logger.Error("commit delete bot", "err", err)
 		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to delete bot")
 		return
+	}
+	for _, g := range touchingGrants {
+		s.revokeSandboxGrantStreams(r.Context(), wsUUID, fromPGUUID(g.SourceBotID), fromPGUUID(g.ID))
+	}
+	if s.sandboxStreams != nil {
+		s.sandboxStreams.RevokeBot(wsUUID, botID)
 	}
 	if s.authBroker != nil {
 		if bErr := s.authBroker.RevokeBotSessions(r.Context(), wsUUID, botID); bErr != nil {

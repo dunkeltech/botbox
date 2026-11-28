@@ -15,6 +15,7 @@ import (
 
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/notify"
+	"github.com/dunkeltech/botbox/backend/internal/sandboxaccess"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -27,6 +28,7 @@ const (
 	kindPushProtected = "push_protected"
 	kindCustom        = "custom"
 	kindMCPTool       = "mcp_tool"
+	kindSandboxHTTP   = "sandbox_http"
 )
 
 // Card is one ask-before request. TriggerMessageID is the user or bot text
@@ -48,13 +50,20 @@ type askRule struct {
 }
 
 type cardPayload struct {
-	Host             string `json:"host,omitempty"`
-	Branch           string `json:"branch,omitempty"`
-	Label            string `json:"label,omitempty"`
-	ServerSlug       string `json:"serverSlug,omitempty"`
-	ToolName         string `json:"toolName,omitempty"`
-	ArgsHash         string `json:"argsHash,omitempty"`
-	TriggerMessageID string `json:"triggerMessageId,omitempty"`
+	Host               string `json:"host,omitempty"`
+	Branch             string `json:"branch,omitempty"`
+	Label              string `json:"label,omitempty"`
+	ServerSlug         string `json:"serverSlug,omitempty"`
+	ToolName           string `json:"toolName,omitempty"`
+	ArgsHash           string `json:"argsHash,omitempty"`
+	SourceBotID        string `json:"sourceBotId,omitempty"`
+	DestinationBotID   string `json:"destinationBotId,omitempty"`
+	DestinationBotName string `json:"destinationBotName,omitempty"`
+	DestinationPort    int    `json:"destinationPort,omitempty"`
+	Protocol           string `json:"protocol,omitempty"`
+	InternalURL        string `json:"internalUrl,omitempty"`
+	Reason             string `json:"reason,omitempty"`
+	TriggerMessageID   string `json:"triggerMessageId,omitempty"`
 }
 
 // Open inserts one pending approval and a kind=approval message for a group or
@@ -493,6 +502,158 @@ func OpenMCPTool(ctx context.Context, pool *pgxpool.Pool, req MCPToolRequest, si
 	}
 	signal.Send(ctx, req.WorkspaceID, uuid.UUID(turn.ConversationID.Bytes), notifyIDs)
 	return uuid.UUID(approvalID.Bytes), true, nil
+}
+
+// SandboxHTTPRequest describes an inter-sandbox HTTP access request initiated by a bot in chat.
+type SandboxHTTPRequest struct {
+	WorkspaceID        uuid.UUID
+	SourceBotID        uuid.UUID
+	DestinationBotID   uuid.UUID
+	DestinationBotName string
+	DestinationPort    int
+	Reason             string
+}
+
+// OpenSandboxHTTP records a deduplicated sandbox_http approval card inside the
+// requesting bot's active DM or group conversation, pauses groups for approval,
+// and notifies workspace owners and admins.
+func OpenSandboxHTTP(ctx context.Context, pool *pgxpool.Pool, req SandboxHTTPRequest, signal notify.Signal) (uuid.UUID, bool, error) {
+	if pool == nil || req.WorkspaceID == uuid.Nil || req.SourceBotID == uuid.Nil || req.DestinationBotID == uuid.Nil {
+		return uuid.Nil, false, errors.New("sandbox access approval request is incomplete")
+	}
+	if err := sandboxaccess.ValidatePort(req.DestinationPort); err != nil {
+		return uuid.Nil, false, err
+	}
+	reason := strings.TrimSpace(req.Reason)
+	if reason == "" {
+		return uuid.Nil, false, errors.New("reason is required")
+	}
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := db.New(tx)
+
+	turn, err := q.GetRunningBotTurn(ctx, db.GetRunningBotTurnParams{
+		WorkspaceID: pgID(req.WorkspaceID),
+		BotID:       pgID(req.SourceBotID),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	conv, err := q.GetApprovalConversation(ctx, db.GetApprovalConversationParams{
+		WorkspaceID: turn.WorkspaceID,
+		ID:          turn.ConversationID,
+	})
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+
+	internalURL := sandboxaccess.FormatInternalURL(req.DestinationBotID, req.DestinationPort)
+	payload, err := json.Marshal(cardPayload{
+		Label:              req.DestinationBotName + " · HTTP :" + strconvItoa(req.DestinationPort),
+		SourceBotID:        req.SourceBotID.String(),
+		DestinationBotID:   req.DestinationBotID.String(),
+		DestinationBotName: req.DestinationBotName,
+		DestinationPort:    req.DestinationPort,
+		Protocol:           sandboxaccess.ProtocolHTTP,
+		InternalURL:        internalURL,
+		Reason:             reason,
+		TriggerMessageID:   triggerID(turn.MessageID),
+	})
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	approvalID, err := q.CreateAskApproval(ctx, db.CreateAskApprovalParams{
+		WorkspaceID:    turn.WorkspaceID,
+		BotID:          turn.BotID,
+		ConversationID: turn.ConversationID,
+		Kind:           kindSandboxHTTP,
+		Payload:        payload,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		existingID, lookupErr := q.GetPendingApprovalByPayload(ctx, db.GetPendingApprovalByPayloadParams{
+			WorkspaceID:    turn.WorkspaceID,
+			ConversationID: turn.ConversationID,
+			Kind:           kindSandboxHTTP,
+			Payload:        payload,
+		})
+		if lookupErr != nil {
+			return uuid.Nil, false, lookupErr
+		}
+		return uuid.UUID(existingID.Bytes), false, nil
+	}
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+
+	meta, err := json.Marshal(map[string]string{"kind": kindSandboxHTTP})
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	message, err := q.CreateChatMessage(ctx, db.CreateChatMessageParams{
+		ID:             pgID(uuid.New()),
+		WorkspaceID:    turn.WorkspaceID,
+		ConversationID: turn.ConversationID,
+		SenderType:     "system",
+		Kind:           "approval",
+		Content:        reason,
+		Metadata:       meta,
+	})
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	if err = q.AttachApprovalMessage(ctx, db.AttachApprovalMessageParams{
+		WorkspaceID: turn.WorkspaceID,
+		ID:          approvalID,
+		MessageID:   message.ID,
+	}); err != nil {
+		return uuid.Nil, false, err
+	}
+	if conv.Type == "group" {
+		if err = q.PauseGroupForApproval(ctx, db.PauseGroupForApprovalParams{
+			WorkspaceID: turn.WorkspaceID,
+			ID:          turn.ConversationID,
+		}); err != nil {
+			return uuid.Nil, false, err
+		}
+	}
+	notifyIDs, err := notify.AdminApproval(ctx, q, turn.WorkspaceID, turn.ConversationID, message.ID, approvalID)
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return uuid.Nil, false, err
+	}
+	signal.Send(ctx, req.WorkspaceID, uuid.UUID(turn.ConversationID.Bytes), notifyIDs)
+	return uuid.UUID(approvalID.Bytes), true, nil
+}
+
+func strconvItoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	if neg {
+		i--
+		buf[i] = '-'
+	}
+	return string(buf[i:])
 }
 
 func triggerID(id pgtype.UUID) string {

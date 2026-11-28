@@ -173,6 +173,18 @@ export function TeamScreen({
   // The badge is the pending slice of the shared list, so a decision here
   // or in the inbox updates it without a reload.
   const approvals = useApprovalList(workspaceId);
+  const canManageSandbox = role === 'owner' || role === 'admin';
+  const sandboxGrants = useQuery({
+    queryKey: ['sandbox-grants', workspaceId],
+    enabled: canManageSandbox,
+    queryFn: () =>
+      requestJson<components['schemas']['SandboxHTTPGrantList']>(
+        `${base}/sandbox-grants`,
+      )
+        .then((res) => res ?? { grants: [] })
+        .catch(() => ({ grants: [] })),
+    refetchInterval: 10000,
+  });
   const notifications = useQuery({
     queryKey: ['notifications', workspaceId],
     queryFn: () =>
@@ -878,6 +890,9 @@ export function TeamScreen({
                     group={selectedGroup}
                     bots={botList}
                     canEdit={canChange}
+                    canManageSandbox={canManageSandbox}
+                    sandboxGrants={sandboxGrants.data?.grants ?? []}
+                    sandboxApprovals={approvals.data?.approvals ?? []}
                     error={saveError ? errors(saveError) : null}
                     onPatch={(patch) => void patchGroup(selectedGroup, patch)}
                   />

@@ -196,6 +196,9 @@ func (s *server) canDecideApproval(w http.ResponseWriter, r *http.Request, q *db
 		writeError(w, s.logger, http.StatusNotFound, "approval.not_found", "approval not found")
 		return false
 	}
+	if row.Kind == "sandbox_http" && (role == workspaces.RoleOwner || role == workspaces.RoleAdmin) {
+		return true
+	}
 	convType, err := q.GetConversationType(r.Context(), db.GetConversationTypeParams{
 		WorkspaceID: row.WorkspaceID,
 		ID:          row.ConversationID,
@@ -224,6 +227,10 @@ func (s *server) canDecideApproval(w http.ResponseWriter, r *http.Request, q *db
 			s.chatFailure(w)
 			return false
 		}
+		if row.Kind == "sandbox_http" {
+			writeError(w, s.logger, http.StatusForbidden, "auth.forbidden", "workspace owners and admins must decide sandbox access approvals")
+			return false
+		}
 		if role == workspaces.RoleViewer {
 			writeError(w, s.logger, http.StatusForbidden, "auth.forbidden", "viewers cannot decide an approval")
 			return false
@@ -245,6 +252,10 @@ func (s *server) canDecideApproval(w http.ResponseWriter, r *http.Request, q *db
 	if err != nil {
 		s.logger.Error("load approval group", "err", err)
 		s.chatFailure(w)
+		return false
+	}
+	if row.Kind == "sandbox_http" {
+		writeError(w, s.logger, http.StatusForbidden, "auth.forbidden", "workspace owners and admins must decide sandbox access approvals")
 		return false
 	}
 	if role == workspaces.RoleViewer {
@@ -281,9 +292,16 @@ func presentApproval(row db.Approval) apigen.Approval {
 		out.DecidedAt = &decided
 	}
 	var payload struct {
-		Host   string `json:"host"`
-		Branch string `json:"branch"`
-		Label  string `json:"label"`
+		Host               string `json:"host"`
+		Branch             string `json:"branch"`
+		Label              string `json:"label"`
+		SourceBotID        string `json:"sourceBotId"`
+		DestinationBotID   string `json:"destinationBotId"`
+		DestinationBotName string `json:"destinationBotName"`
+		DestinationPort    int    `json:"destinationPort"`
+		Protocol           string `json:"protocol"`
+		InternalURL        string `json:"internalUrl"`
+		Reason             string `json:"reason"`
 	}
 	if err := json.Unmarshal(row.Payload, &payload); err == nil {
 		if payload.Host != "" {
@@ -294,6 +312,28 @@ func presentApproval(row db.Approval) apigen.Approval {
 		}
 		if payload.Label != "" {
 			out.Label = &payload.Label
+		}
+		if id, pErr := uuid.Parse(payload.SourceBotID); pErr == nil && id != uuid.Nil {
+			out.SourceBotId = &id
+		}
+		if id, pErr := uuid.Parse(payload.DestinationBotID); pErr == nil && id != uuid.Nil {
+			out.DestinationBotId = &id
+		}
+		if payload.DestinationBotName != "" {
+			out.DestinationBotName = &payload.DestinationBotName
+		}
+		if payload.DestinationPort > 0 {
+			port := payload.DestinationPort
+			out.DestinationPort = &port
+		}
+		if payload.Protocol != "" {
+			out.Protocol = &payload.Protocol
+		}
+		if payload.InternalURL != "" {
+			out.InternalUrl = &payload.InternalURL
+		}
+		if payload.Reason != "" {
+			out.Reason = &payload.Reason
 		}
 	}
 	return out

@@ -23,6 +23,7 @@ import (
 	apigen "github.com/dunkeltech/botbox/backend/internal/gen/api"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/mcpproxy"
+	"github.com/dunkeltech/botbox/backend/internal/sandboxaccess"
 	"github.com/dunkeltech/botbox/backend/internal/secrets"
 	"github.com/dunkeltech/botbox/backend/internal/testutil/pgtest"
 	"github.com/google/uuid"
@@ -84,6 +85,8 @@ type harnessOpts struct {
 	defaultSandboxIdleTimeout time.Duration
 	maxRunningSandboxes       int
 	maxSandboxMemoryMiB       int
+	sandboxStreams            *sandboxaccess.StreamRegistry
+	sandboxRevoker            api.SandboxGrantEvents
 	decorateCompute           func(*compute.MemoryDriver) compute.Driver
 }
 
@@ -187,6 +190,8 @@ func newTestHarness(t *testing.T, existingPool *pgxpool.Pool, opts harnessOpts) 
 		MaxSandboxMemoryMiB:       opts.maxSandboxMemoryMiB,
 		MCPUpstream:               opts.mcpUpstream,
 		CodexPlanOAuth:            opts.codexPlanOAuth,
+		SandboxStreams:            opts.sandboxStreams,
+		SandboxRevoker:            opts.sandboxRevoker,
 		Now:                       clock.Now,
 	})
 

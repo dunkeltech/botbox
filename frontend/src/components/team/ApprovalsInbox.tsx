@@ -146,6 +146,7 @@ export function ApprovalsInbox({
                   }
                   avatarSeed={bot?.avatarSeed ?? row.botId}
                   canDecide={canDecideApproval(role, row)}
+                  canManageSandbox={role === 'owner' || role === 'admin'}
                   busy={busyId === row.id}
                   errorKey={error?.id === row.id ? error.key : null}
                   onDecide={(decision) => void decide(row.id, decision)}

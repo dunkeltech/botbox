@@ -120,3 +120,9 @@ type Driver interface {
 type VNCDialer interface {
 	DialVNC(ctx context.Context, id EnvID) (net.Conn, error)
 }
+
+// LoopbackDialer opens a byte stream to an approved loopback HTTP port inside a
+// running sandbox via the control-plane tunnel (no published host ports).
+type LoopbackDialer interface {
+	DialApprovedLoopback(ctx context.Context, id EnvID, port int) (net.Conn, error)
+}

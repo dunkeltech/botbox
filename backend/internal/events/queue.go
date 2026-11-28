@@ -309,6 +309,33 @@ func (q *Queue) PublishGuardrailsInvalidate(ctx context.Context, ws uuid.UUID) e
 	return q.conn.Publish("guardrails.invalidate."+ws.String(), []byte("{}"))
 }
 
+// SandboxGrantRevocationEvent notifies a source bot's egress proxy to immediately
+// close any active inter-sandbox HTTP streams tied to GrantID.
+type SandboxGrantRevocationEvent struct {
+	WorkspaceID uuid.UUID `json:"workspaceId"`
+	SourceBotID uuid.UUID `json:"sourceBotId"`
+	GrantID     uuid.UUID `json:"grantId"`
+}
+
+// PublishSandboxGrantRevoke notifies sourceBot's egress proxy to terminate active streams for grantID.
+func (q *Queue) PublishSandboxGrantRevoke(ctx context.Context, ws, sourceBot, grantID uuid.UUID) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if ws == uuid.Nil || sourceBot == uuid.Nil || grantID == uuid.Nil {
+		return nil
+	}
+	payload, err := json.Marshal(SandboxGrantRevocationEvent{
+		WorkspaceID: ws,
+		SourceBotID: sourceBot,
+		GrantID:     grantID,
+	})
+	if err != nil {
+		return err
+	}
+	return q.conn.Publish("sandbox_grant.revoke."+ws.String()+"."+sourceBot.String(), payload)
+}
+
 // Publisher emits conversation signals without consuming the turn queue.
 // The egress proxy uses it so a blocked host can ping the conversation
 // channel without starting a second worker.
@@ -408,6 +435,27 @@ func (p *Publisher) SubscribeGuardrailsInvalidate(ws uuid.UUID, onInvalidate fun
 	}
 	sub, err := p.conn.Subscribe("guardrails.invalidate."+ws.String(), func(_ *nats.Msg) {
 		onInvalidate()
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := p.conn.Flush(); err != nil {
+		_ = sub.Unsubscribe()
+		return nil, err
+	}
+	return func() { _ = sub.Unsubscribe() }, nil
+}
+
+// SubscribeSandboxGrantRevoke invokes onRevoke whenever an inter-sandbox HTTP grant for sourceBot is revoked.
+func (p *Publisher) SubscribeSandboxGrantRevoke(ws, sourceBot uuid.UUID, onRevoke func(SandboxGrantRevocationEvent)) (func(), error) {
+	if p == nil || p.conn == nil || ws == uuid.Nil || sourceBot == uuid.Nil || onRevoke == nil {
+		return func() {}, nil
+	}
+	sub, err := p.conn.Subscribe("sandbox_grant.revoke."+ws.String()+"."+sourceBot.String(), func(msg *nats.Msg) {
+		var ev SandboxGrantRevocationEvent
+		if json.Unmarshal(msg.Data, &ev) == nil && ev.GrantID != uuid.Nil {
+			onRevoke(ev)
+		}
 	})
 	if err != nil {
 		return nil, err

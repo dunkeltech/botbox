@@ -97,6 +97,7 @@ export function ChatTranscriptRow({
         where={approval.where}
         avatarSeed={approval.avatarSeed}
         canDecide={approval.canDecide}
+        canManageSandbox={role === 'owner' || role === 'admin'}
         busy={approval.busy}
         errorKey={approval.errorKey}
         onDecide={approval.onDecide}

@@ -399,6 +399,42 @@ func TestDialVNCTargetsWebsockify(t *testing.T) {
 	}
 }
 
+func TestDialApprovedLoopbackPortValidationAndTunnel(t *testing.T) {
+	t.Parallel()
+
+	var body []byte
+	drv := newExecDriver(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/exec") && !strings.HasSuffix(r.URL.Path, "/start") {
+			raw, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Errorf("read exec body: %v", err)
+			}
+			body = raw
+			_, _ = w.Write([]byte(`{"Id":"exec-http"}`))
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"message":"stop"}`))
+	})
+
+	for _, forbidden := range []int{0, -1, 5900, 6080, 9090, 9091, 65536} {
+		if _, err := drv.DialApprovedLoopback(context.Background(), compute.EnvID("cid"), forbidden); err == nil {
+			t.Fatalf("DialApprovedLoopback accepted forbidden/invalid port %d", forbidden)
+		}
+	}
+	if _, err := drv.DialApprovedLoopback(context.Background(), compute.EnvID("../cid"), 8080); err == nil {
+		t.Fatal("DialApprovedLoopback accepted invalid container ID")
+	}
+
+	_, err := drv.DialApprovedLoopback(context.Background(), compute.EnvID("cid"), 8080)
+	if err == nil || !strings.Contains(err.Error(), "stop") {
+		t.Fatalf("err = %v", err)
+	}
+	if !strings.Contains(string(body), "8080") || !strings.Contains(string(body), "127.0.0.1") {
+		t.Fatalf("unexpected loopback script body = %s", body)
+	}
+}
+
 func TestDialAgentGRPCChoosesLoopbackOrTunnel(t *testing.T) {
 	t.Parallel()
 

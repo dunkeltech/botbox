@@ -1478,6 +1478,43 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/workspaces/{workspaceID}/sandbox-grants': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    get: operations['listSandboxHTTPGrants'];
+    put?: never;
+    post: operations['createSandboxHTTPGrant'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/sandbox-grants/{grantID}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        grantID: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete: operations['revokeSandboxHTTPGrant'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1785,12 +1822,26 @@ export interface components {
       messageId?: string;
       /** @enum {string} */
       kind:
-        'new_host' | 'raise_budget' | 'push_protected' | 'custom' | 'mcp_tool';
+        | 'new_host'
+        | 'raise_budget'
+        | 'push_protected'
+        | 'custom'
+        | 'mcp_tool'
+        | 'sandbox_http';
       /** @enum {string} */
       status: 'pending' | 'approved' | 'denied';
       host?: string;
       branch?: string;
       label?: string;
+      /** Format: uuid */
+      sourceBotId?: string;
+      /** Format: uuid */
+      destinationBotId?: string;
+      destinationBotName?: string;
+      destinationPort?: number;
+      protocol?: string;
+      internalUrl?: string;
+      reason?: string;
       /** Format: date-time */
       createdAt: string;
       /** Format: date-time */
@@ -2758,6 +2809,43 @@ export interface components {
       total: number;
       limit: number;
       offset: number;
+    };
+    SandboxHTTPGrant: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      workspaceId: string;
+      /** Format: uuid */
+      sourceBotId: string;
+      sourceBotName: string;
+      sourceBotAvatarSeed: string;
+      /** Format: uuid */
+      destinationBotId: string;
+      destinationBotName: string;
+      destinationBotAvatarSeed: string;
+      destinationStatus: string;
+      destinationPort: number;
+      /** @enum {string} */
+      protocol: 'http';
+      internalUrl: string;
+      createdByName?: string;
+      /** Format: date-time */
+      createdAt: string;
+    };
+    SandboxHTTPGrantList: {
+      grants: components['schemas']['SandboxHTTPGrant'][];
+    };
+    CreateSandboxHTTPGrantRequest: {
+      /** Format: uuid */
+      sourceBotId: string;
+      /** Format: uuid */
+      destinationBotId: string;
+      destinationPort: number;
+      /**
+       * @default http
+       * @enum {string}
+       */
+      protocol: 'http';
     };
   };
   responses: never;
@@ -9078,6 +9166,174 @@ export interface operations {
         };
       };
       /** @description Workspace not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  listSandboxHTTPGrants: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Explicit inter-sandbox HTTP grants in this workspace */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SandboxHTTPGrantList'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Workspace not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  createSandboxHTTPGrant: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CreateSandboxHTTPGrantRequest'];
+      };
+    };
+    responses: {
+      /** @description Sandbox HTTP grant created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SandboxHTTPGrant'];
+        };
+      };
+      /** @description Validation error */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Workspace or bot not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Duplicate grant */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  revokeSandboxHTTPGrant: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        grantID: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Sandbox HTTP grant revoked */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Workspace or grant not found */
       404: {
         headers: {
           [name: string]: unknown;

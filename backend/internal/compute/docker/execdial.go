@@ -22,6 +22,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	"github.com/dunkeltech/botbox/backend/internal/compute"
+	"github.com/dunkeltech/botbox/backend/internal/sandboxaccess"
 )
 
 const dockerMaxFrame = 1 << 20
@@ -42,6 +43,17 @@ func loopbackRelayScript(port int) string {
 		// A request must not be able to choose the in-sandbox connect target.
 		panic("relay port is not a fixed sandbox port")
 	}
+	return buildLoopbackRelayScript(port)
+}
+
+func approvedLoopbackRelayScript(port int) (string, error) {
+	if err := sandboxaccess.ValidatePort(port); err != nil {
+		return "", err
+	}
+	return buildLoopbackRelayScript(port), nil
+}
+
+func buildLoopbackRelayScript(port int) string {
 	return `
 import os, socket, threading
 s = socket.create_connection(("127.0.0.1", ` + strconv.Itoa(port) + `))
@@ -124,17 +136,31 @@ func (d *Driver) DialVNC(ctx context.Context, id compute.EnvID) (net.Conn, error
 	return d.dialRelayExec(ctx, string(id), websockifyRelayScript)
 }
 
+// DialApprovedLoopback returns a stream to an explicit, non-platform loopback
+// port inside the running sandbox over the Docker socket tunnel.
+func (d *Driver) DialApprovedLoopback(ctx context.Context, id compute.EnvID, port int) (net.Conn, error) {
+	script, err := approvedLoopbackRelayScript(port)
+	if err != nil {
+		return nil, err
+	}
+	return d.execLoopbackRelay(ctx, string(id), script)
+}
+
 func (d *Driver) dialAgentExec(ctx context.Context, id string) (net.Conn, error) {
 	return d.dialRelayExec(ctx, id, agentRelayScript)
 }
 
 func (d *Driver) dialRelayExec(ctx context.Context, id, script string) (net.Conn, error) {
+	if script != agentRelayScript && script != websockifyRelayScript {
+		return nil, errors.New("invalid sandbox relay")
+	}
+	return d.execLoopbackRelay(ctx, id, script)
+}
+
+func (d *Driver) execLoopbackRelay(ctx context.Context, id, script string) (net.Conn, error) {
 	id = strings.TrimSpace(id)
 	if id == "" || strings.ContainsAny(id, "/\\") {
 		return nil, errors.New("invalid sandbox id")
-	}
-	if script != agentRelayScript && script != websockifyRelayScript {
-		return nil, errors.New("invalid sandbox relay")
 	}
 	payload := map[string]any{
 		"AttachStdin":  true,

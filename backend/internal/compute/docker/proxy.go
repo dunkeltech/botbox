@@ -15,6 +15,7 @@ import (
 
 	"github.com/dunkeltech/botbox/backend/internal/compute"
 	"github.com/dunkeltech/botbox/backend/internal/egresslink"
+	"github.com/dunkeltech/botbox/backend/internal/sandboxaccess"
 	"github.com/google/uuid"
 )
 
@@ -24,12 +25,14 @@ type ProxyOptions struct {
 	// WorkerNetwork is the Docker bridge that reaches trusted services. Empty uses bridge.
 	WorkerNetwork string
 	// WorkerMetrics exposes a scrape target on the named control network.
-	WorkerMetrics   bool
-	DatabaseURL     string
-	KeySpec         string
-	NATSURL         string
-	AuthBrokerURL   string
-	AuthBrokerToken string
+	WorkerMetrics      bool
+	DatabaseURL        string
+	KeySpec            string
+	NATSURL            string
+	AuthBrokerURL      string
+	AuthBrokerToken    string
+	SandboxRelayURL    string
+	SandboxRelaySecret []byte
 }
 
 const (
@@ -153,6 +156,15 @@ func (d *Driver) workerServiceEnv(workspace, bot string) []string {
 	if d.proxy.AuthBrokerURL != "" && d.proxy.AuthBrokerToken != "" {
 		env = append(env, "EGRESS_PROXY_AUTH_BROKER_URL="+d.proxy.AuthBrokerURL, "EGRESS_PROXY_AUTH_BROKER_TOKEN="+d.proxy.AuthBrokerToken)
 	}
+	if d.proxy.SandboxRelayURL != "" && len(d.proxy.SandboxRelaySecret) > 0 {
+		wsID, wsErr := uuid.Parse(workspace)
+		botID, botErr := uuid.Parse(bot)
+		if wsErr == nil && botErr == nil {
+			if tok := sandboxaccess.BotRelayToken(d.proxy.SandboxRelaySecret, wsID, botID); tok != "" {
+				env = append(env, "EGRESS_PROXY_SANDBOX_RELAY_URL="+d.proxy.SandboxRelayURL, "EGRESS_PROXY_SANDBOX_RELAY_TOKEN="+tok)
+			}
+		}
+	}
 	if d.proxy.WorkerMetrics {
 		env = append(env, "EGRESS_PROXY_WORKER_METRICS=1")
 	}
@@ -169,7 +181,7 @@ func workerSettingsMatch(actual, expected []string) bool {
 	for _, entry := range actual {
 		key, _, _ := strings.Cut(entry, "=")
 		switch key {
-		case "NATS_URL", "EGRESS_PROXY_AUTH_BROKER_URL", "EGRESS_PROXY_AUTH_BROKER_TOKEN", "EGRESS_PROXY_AGY_ACP", "EGRESS_PROXY_AGY_ACP_TOOLS", "EGRESS_PROXY_WORKER_METRICS":
+		case "NATS_URL", "EGRESS_PROXY_AUTH_BROKER_URL", "EGRESS_PROXY_AUTH_BROKER_TOKEN", "EGRESS_PROXY_SANDBOX_RELAY_URL", "EGRESS_PROXY_SANDBOX_RELAY_TOKEN", "EGRESS_PROXY_AGY_ACP", "EGRESS_PROXY_AGY_ACP_TOOLS", "EGRESS_PROXY_WORKER_METRICS":
 			if !slices.Contains(expected, entry) {
 				return false
 			}

@@ -31,6 +31,8 @@ const (
 	ActionManageMCPServers Action = "manage_mcp_servers"
 	// ActionManageGuardrails allows configuring workspace LLM proxy guardrail policies and rules.
 	ActionManageGuardrails Action = "manage_guardrails"
+	// ActionManageSandboxGrants allows creating, listing, and revoking inter-sandbox HTTP grants.
+	ActionManageSandboxGrants Action = "manage_sandbox_grants"
 	// ActionViewAuditLog allows reading workspace security and operational audit logs.
 	ActionViewAuditLog Action = "view_audit_log"
 	// ActionManageMembers allows changing or removing workspace memberships.
@@ -79,7 +81,7 @@ func Can(role Role, action Action, isBotOwner bool) bool {
 		return true
 	case ActionManageWorkspace:
 		return role == RoleOwner
-	case ActionManageMembers, ActionManageInvitations, ActionManageGitLabInstances, ActionManageMCPServers, ActionManageGuardrails, ActionViewAuditLog:
+	case ActionManageMembers, ActionManageInvitations, ActionManageGitLabInstances, ActionManageMCPServers, ActionManageGuardrails, ActionManageSandboxGrants, ActionViewAuditLog:
 		return role == RoleOwner || role == RoleAdmin
 	case ActionCreateBot, ActionFulfillSecretRequest:
 		return role == RoleOwner || role == RoleAdmin || role == RoleMember
