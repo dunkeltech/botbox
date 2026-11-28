@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync/atomic"
 	"testing"
 
@@ -199,5 +200,34 @@ func TestRelayServerRejectsBadHeadersAndTokens(t *testing.T) {
 	srv.ServeHTTP(recTok, reqBadTok)
 	if recTok.Code != http.StatusForbidden {
 		t.Fatalf("relay bad token = %d, want 403", recTok.Code)
+	}
+}
+
+func TestBuildForwardURLPreservesPercentEncoding(t *testing.T) {
+	t.Parallel()
+
+	base, err := url.Parse("http://127.0.0.1:8086")
+	if err != nil {
+		t.Fatalf("parse base: %v", err)
+	}
+	in, err := url.Parse("http://11111111-1111-1111-1111-111111111111.sandbox.botbox.internal:8080/check%20name%2Fpart?q=a%20b%2Fc")
+	if err != nil {
+		t.Fatalf("parse incoming: %v", err)
+	}
+	got := buildForwardURL(base, in)
+	if got.EscapedPath() != "/check%20name%2Fpart" {
+		t.Fatalf("EscapedPath() = %q, want /check%%20name%%2Fpart", got.EscapedPath())
+	}
+	if got.RawQuery != "q=a%20b%2Fc" {
+		t.Fatalf("RawQuery = %q, want q=a%%20b%%2Fc", got.RawQuery)
+	}
+	if got.String() != "http://127.0.0.1:8086/check%20name%2Fpart?q=a%20b%2Fc" {
+		t.Fatalf("String() = %q", got.String())
+	}
+
+	prefixedBase, _ := url.Parse("http://127.0.0.1:8086/relay")
+	prefixed := buildForwardURL(prefixedBase, in)
+	if prefixed.String() != "http://127.0.0.1:8086/relay/check%20name%2Fpart?q=a%20b%2Fc" {
+		t.Fatalf("prefixed String() = %q", prefixed.String())
 	}
 }

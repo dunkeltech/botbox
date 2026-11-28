@@ -21,7 +21,7 @@ CREATE TABLE sandbox_http_grants (
     UNIQUE (workspace_id, source_bot_id, destination_bot_id, destination_port, protocol),
     FOREIGN KEY (workspace_id, source_bot_id) REFERENCES bots(workspace_id, id) ON DELETE CASCADE,
     FOREIGN KEY (workspace_id, destination_bot_id) REFERENCES bots(workspace_id, id) ON DELETE CASCADE,
-    FOREIGN KEY (workspace_id, approval_id) REFERENCES approvals(workspace_id, id) ON DELETE SET NULL
+    FOREIGN KEY (workspace_id, approval_id) REFERENCES approvals(workspace_id, id) ON DELETE SET NULL (approval_id)
 );
 
 CREATE INDEX sandbox_http_grants_workspace_created_idx

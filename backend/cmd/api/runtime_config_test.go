@@ -69,3 +69,19 @@ func TestProxyDatabaseURL(t *testing.T) {
 		}
 	}
 }
+
+func TestProxySandboxRelayURL(t *testing.T) {
+	for _, tc := range []struct{ listenAddr, override, want string }{
+		{"127.0.0.1:8086", "", "http://host.docker.internal:8086"},
+		{"0.0.0.0:8086", "", "http://host.docker.internal:8086"},
+		{"[::]:8086", "", "http://host.docker.internal:8086"},
+		{":8086", "", "http://host.docker.internal:8086"},
+		{"0.0.0.0:8086", "http://api:8086", "http://api:8086"},
+		{"api:8086", "", "http://api:8086"},
+		{"", "", ""},
+	} {
+		if got := proxySandboxRelayURL(tc.listenAddr, tc.override); got != tc.want {
+			t.Fatalf("proxySandboxRelayURL(%q, %q) = %q, want %q", tc.listenAddr, tc.override, got, tc.want)
+		}
+	}
+}

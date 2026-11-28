@@ -432,6 +432,17 @@ func TestSandboxHTTPProxyRelayAuthorizationRevocationAndFailures(t *testing.T) {
 		t.Fatalf("got status=%d body=%q", resp.StatusCode, body)
 	}
 
+	// Percent-encoded paths and queries are preserved verbatim (never double-encoded)
+	encResp, err := clientA.Get(target8080 + "/check%20name%2Fpart?q=a%20b%2Fc")
+	if err != nil {
+		t.Fatalf("encoded GET via proxy: %v", err)
+	}
+	encBody, _ := io.ReadAll(encResp.Body)
+	_ = encResp.Body.Close()
+	if encResp.StatusCode != http.StatusOK || string(encBody) != "from-b1:GET:/check%20name%2Fpart?q=a%20b%2Fc" {
+		t.Fatalf("encoded GET status=%d body=%q", encResp.StatusCode, encBody)
+	}
+
 	// Negative authorization checks: Bot C, reversed B->A, port 8081, cross-workspace Bot E
 	for _, tc := range []struct {
 		name   string
@@ -504,6 +515,9 @@ func TestSandboxHTTPProxyRelayAuthorizationRevocationAndFailures(t *testing.T) {
 	}
 	rest, restErr := io.ReadAll(streamResp.Body)
 	_ = streamResp.Body.Close()
+	if restErr == nil {
+		t.Fatalf("expected aborted stream read error after live revocation, got clean EOF (rest=%q)", rest)
+	}
 	if strings.Contains(string(rest), "chunk-2") {
 		t.Fatalf("revoked stream continued delivering chunk-2 (err=%v)", restErr)
 	}
@@ -702,13 +716,36 @@ func TestInChatSandboxHTTPApprovalGroupAndDM(t *testing.T) {
 		t.Fatalf("expected already_granted, got %s", resAlready)
 	}
 
-	// Finish group turn so DM turn can become running for Bot A
+	// Finish group turn so DM turn can become running for Bot A (and group can be deleted)
 	if err := queries.FinishRunningBotTurn(context.Background(), db.FinishRunningBotTurnParams{
 		WorkspaceID: pgtype.UUID{Bytes: ws, Valid: true},
 		ID:          pgtype.UUID{Bytes: groupTurnID, Valid: true},
 		Status:      "completed",
 	}); err != nil {
 		t.Fatalf("FinishRunningBotTurn: %v", err)
+	}
+
+	// Deleting the group cascades its approval row while preserving the approved sandbox grant
+	// with approvalId cleared (ON DELETE SET NULL (approval_id)).
+	delGroupRec := h.request(http.MethodDelete, fmt.Sprintf("%s/groups/%s", base, group.Id), nil, owner.AccessToken, nil, true)
+	if delGroupRec.status != http.StatusNoContent {
+		t.Fatalf("delete group = %d (%s)", delGroupRec.status, delGroupRec.body)
+	}
+	grantsAfterDel := h.request(http.MethodGet, base+"/sandbox-grants", nil, owner.AccessToken, nil, false)
+	if grantsAfterDel.status != http.StatusOK {
+		t.Fatalf("list grants after group delete = %d", grantsAfterDel.status)
+	}
+	var preservedGrants apigen.SandboxHTTPGrantList
+	grantsAfterDel.decode(t, &preservedGrants)
+	if len(preservedGrants.Grants) != 1 || preservedGrants.Grants[0].DestinationPort != 8080 {
+		t.Fatalf("expected grant preserved after group delete, got %+v", preservedGrants.Grants)
+	}
+	grantRow, gErr := queries.GetSandboxHTTPGrantByWorkspaceAndID(context.Background(), db.GetSandboxHTTPGrantByWorkspaceAndIDParams{
+		WorkspaceID: pgtype.UUID{Bytes: ws, Valid: true},
+		ID:          pgtype.UUID{Bytes: preservedGrants.Grants[0].Id, Valid: true},
+	})
+	if gErr != nil || grantRow.ApprovalID.Valid {
+		t.Fatalf("expected grant preserved in DB with null approval_id, row=%+v err=%v", grantRow, gErr)
 	}
 
 	// DM request flow: Member opens DM with Bot A, Bot A requests :3000, Member gets 403, Owner sees it in inbox and denies

@@ -53,7 +53,8 @@ type RelayConfig struct {
 // RelayServer terminates authenticated per-bot worker relay requests and forwards
 // HTTP/1.1 traffic to an authorized destination sandbox's loopback port.
 type RelayServer struct {
-	cfg RelayConfig
+	cfg            RelayConfig
+	beforeRegister func() // optional test hook run between initial grant lookup and stream registration
 }
 
 // NewRelayServer validates cfg and constructs the internal sandbox relay handler.
@@ -154,21 +155,29 @@ func (s *RelayServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reqCtx, reqCancel := context.WithTimeout(r.Context(), s.cfg.RequestTimeout)
 	defer reqCancel()
 
+	if s.beforeRegister != nil {
+		s.beforeRegister()
+	}
+
 	closer := &multiCloser{}
 	grantID := uuid.UUID(grant.ID.Bytes)
 	handle := s.cfg.Streams.Register(grantID, wsID, sourceID, destID, reqCancel, closer)
 	defer handle.Close()
 	defer func() { _ = closer.Close() }()
 
-	// Re-check immediately before dialing in case revocation happened concurrently.
-	if handle.WasRevoked() {
-		http.Error(w, "sandbox HTTP access revoked", http.StatusForbidden)
+	// Re-verify the exact grant after registration so any revocation committed
+	// before the stream entered the registry is rejected fail-closed.
+	if status, msg := recheckRegisteredGrant(r.Context(), q, handle, grant.ID, wsID, sourceID, destID, port, s.cfg.Logger); status != 0 {
+		http.Error(w, msg, status)
 		return
 	}
 
 	outURL := *r.URL
 	outURL.Scheme = "http"
 	outURL.Host = FormatInternalHostPort(destID, port)
+	if outURL.Path == "" && outURL.RawPath == "" {
+		outURL.Path = "/"
+	}
 
 	var body io.ReadCloser
 	if r.Body != nil && r.Body != http.NoBody && r.ContentLength != 0 {
@@ -247,14 +256,54 @@ func (s *RelayServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer resp.Body.Close() //nolint:errcheck // best-effort close on upstream response
 	closer.Add(resp.Body)
 
-	copyResponseHeaders(w.Header(), resp.Header)
-	w.WriteHeader(resp.StatusCode)
-
-	limited := io.LimitReader(resp.Body, s.cfg.MaxResponseBodyBytes+1)
-	written, copyErr := copyFlushing(w, limited)
-	if copyErr == nil && written > s.cfg.MaxResponseBodyBytes {
-		// Response exceeded bounded stream size; close upstream to avoid unbounded transfer.
-		_ = closer.Close()
+	maxResp := s.cfg.MaxResponseBodyBytes
+	if maxResp <= 0 {
+		maxResp = MaxResponseBodyBytes
+	}
+	written, rejectedBeforeHeader, abortedMidStream, copyErr := writeBoundedResponse(w, r.Method, resp, maxResp, closer)
+	if rejectedBeforeHeader {
+		status := http.StatusBadGateway
+		if !errors.Is(copyErr, errResponseTooLarge) {
+			status = mapRelayErrorStatus(copyErr, handle.WasRevoked())
+			switch status {
+			case http.StatusForbidden:
+				http.Error(w, "sandbox HTTP access revoked", status)
+			case http.StatusServiceUnavailable:
+				http.Error(w, "destination sandbox is stopped", status)
+			case http.StatusGatewayTimeout:
+				http.Error(w, "destination sandbox request timed out", status)
+			default:
+				http.Error(w, "destination application unavailable", http.StatusBadGateway)
+			}
+		}
+		s.cfg.Logger.Info("sandbox relay request rejected",
+			"workspace_id", wsID.String(),
+			"source_bot_id", sourceID.String(),
+			"destination_bot_id", destID.String(),
+			"port", port,
+			"method", r.Method,
+			"status", status,
+			"err", copyErr,
+			"latency_ms", time.Since(start).Milliseconds(),
+		)
+		return
+	}
+	if abortedMidStream {
+		s.cfg.Logger.Info("sandbox relay response aborted",
+			"workspace_id", wsID.String(),
+			"source_bot_id", sourceID.String(),
+			"destination_bot_id", destID.String(),
+			"port", port,
+			"method", r.Method,
+			"status", resp.StatusCode,
+			"bytes", written,
+			"err", copyErr,
+			"latency_ms", time.Since(start).Milliseconds(),
+		)
+		if r.Context().Value(http.ServerContextKey) != nil {
+			panic(http.ErrAbortHandler)
+		}
+		return
 	}
 
 	s.cfg.Logger.Info("sandbox relay request",
@@ -304,11 +353,54 @@ func copyRelayHeaders(dst, src http.Header) {
 	}
 }
 
-func copyResponseHeaders(dst, src http.Header) {
+var errResponseTooLarge = errors.New("destination response exceeds size limit")
+
+func recheckRegisteredGrant(
+	ctx context.Context,
+	q *db.Queries,
+	handle *Handle,
+	grantID pgtype.UUID,
+	wsID, sourceID, destID uuid.UUID,
+	port int,
+	logger *slog.Logger,
+) (int, string) {
+	if handle.WasRevoked() {
+		return http.StatusForbidden, "sandbox HTTP access revoked"
+	}
+	recheckCtx, cancel := context.WithTimeout(ctx, policyQueryTimeout)
+	defer cancel()
+	row, err := q.GetSandboxHTTPGrantByWorkspaceAndID(recheckCtx, db.GetSandboxHTTPGrantByWorkspaceAndIDParams{
+		WorkspaceID: pgtype.UUID{Bytes: wsID, Valid: true},
+		ID:          grantID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return http.StatusForbidden, "sandbox HTTP access revoked"
+	}
+	if err != nil {
+		logger.Warn("sandbox grant recheck failed",
+			"workspace_id", wsID.String(),
+			"source_bot_id", sourceID.String(),
+			"destination_bot_id", destID.String(),
+			"port", port,
+			"err", err,
+		)
+		return http.StatusServiceUnavailable, "sandbox access policy unavailable"
+	}
+	if handle.WasRevoked() ||
+		uuid.UUID(row.SourceBotID.Bytes) != sourceID ||
+		uuid.UUID(row.DestinationBotID.Bytes) != destID ||
+		int(row.DestinationPort) != port ||
+		row.Protocol != ProtocolHTTP {
+		return http.StatusForbidden, "sandbox HTTP access revoked"
+	}
+	return 0, ""
+}
+
+func copyResponseHeaders(dst, src http.Header, preserveContentLength bool) {
 	hopByHop := hopByHopSet(src)
 	for key, values := range src {
 		canon := textproto.CanonicalMIMEHeaderKey(key)
-		if hopByHop[canon] || canon == "Content-Length" {
+		if hopByHop[canon] || (!preserveContentLength && canon == "Content-Length") {
 			continue
 		}
 		for _, v := range values {
@@ -343,27 +435,130 @@ func isStrippedRelayHeader(canon string) bool {
 	return strings.HasPrefix(canon, "X-Botbox-")
 }
 
-func copyFlushing(w http.ResponseWriter, src io.Reader) (int64, error) {
+func writeBoundedResponse(
+	w http.ResponseWriter,
+	method string,
+	resp *http.Response,
+	maxBytes int64,
+	closer io.Closer,
+) (written int64, rejectedBeforeHeader bool, abortedMidStream bool, err error) {
+	if strings.EqualFold(method, http.MethodHead) {
+		copyResponseHeaders(w.Header(), resp.Header, true)
+		w.WriteHeader(resp.StatusCode)
+		return 0, false, false, nil
+	}
+	if resp.ContentLength > maxBytes {
+		_ = closer.Close()
+		http.Error(w, "destination response exceeds size limit", http.StatusBadGateway)
+		return 0, true, false, errResponseTooLarge
+	}
+	if resp.ContentLength >= 0 {
+		copyResponseHeaders(w.Header(), resp.Header, true)
+		w.WriteHeader(resp.StatusCode)
+		streamed, streamErr := streamBoundedBody(w, resp.Body, maxBytes, 0)
+		if streamErr != nil {
+			_ = closer.Close()
+			return streamed, false, true, streamErr
+		}
+		return streamed, false, false, nil
+	}
+
+	probeSize := 32 * 1024
+	if maxBytes+1 < int64(probeSize) {
+		probeSize = int(maxBytes + 1)
+	}
+	if probeSize < 1 {
+		probeSize = 1
+	}
+	firstBuf := make([]byte, probeSize)
+	n, readErr := resp.Body.Read(firstBuf)
+	if int64(n) > maxBytes {
+		_ = closer.Close()
+		http.Error(w, "destination response exceeds size limit", http.StatusBadGateway)
+		return 0, true, false, errResponseTooLarge
+	}
+	if n == 0 && readErr != nil && !errors.Is(readErr, io.EOF) {
+		_ = closer.Close()
+		return 0, true, false, readErr
+	}
+
+	copyResponseHeaders(w.Header(), resp.Header, false)
+	w.WriteHeader(resp.StatusCode)
+	flusher, canFlush := w.(http.Flusher)
+	if n > 0 {
+		nw, writeErr := w.Write(firstBuf[:n])
+		written += int64(nw)
+		if writeErr != nil {
+			_ = closer.Close()
+			return written, false, true, writeErr
+		}
+		if canFlush {
+			flusher.Flush()
+		}
+	}
+	if errors.Is(readErr, io.EOF) {
+		return written, false, false, nil
+	}
+	if readErr != nil {
+		_ = closer.Close()
+		return written, false, true, readErr
+	}
+	more, streamErr := streamBoundedBody(w, resp.Body, maxBytes, written)
+	written += more
+	if streamErr != nil {
+		_ = closer.Close()
+		return written, false, true, streamErr
+	}
+	return written, false, false, nil
+}
+
+func streamBoundedBody(w http.ResponseWriter, src io.Reader, maxBytes, alreadyWritten int64) (int64, error) {
 	flusher, canFlush := w.(http.Flusher)
 	buf := make([]byte, 32*1024)
-	var total int64
+	var added int64
 	for {
-		n, readErr := src.Read(buf)
-		if n > 0 {
-			written, writeErr := w.Write(buf[:n])
-			total += int64(written)
-			if writeErr != nil {
-				return total, writeErr
+		remaining := maxBytes - (alreadyWritten + added)
+		if remaining <= 0 {
+			var probe [1]byte
+			n, readErr := src.Read(probe[:])
+			if n > 0 {
+				return added, errResponseTooLarge
 			}
-			if canFlush {
-				flusher.Flush()
+			if readErr != nil && !errors.Is(readErr, io.EOF) {
+				return added, readErr
+			}
+			return added, nil
+		}
+		readCap := len(buf)
+		if remaining+1 < int64(readCap) {
+			readCap = int(remaining + 1)
+		}
+		n, readErr := src.Read(buf[:readCap])
+		if n > 0 {
+			limitReached := int64(n) > remaining
+			toWrite := n
+			if limitReached {
+				toWrite = int(remaining)
+			}
+			if toWrite > 0 {
+				nw, writeErr := w.Write(buf[:toWrite])
+				added += int64(nw)
+				if writeErr != nil {
+					return added, writeErr
+				}
+				if canFlush {
+					flusher.Flush()
+				}
+			}
+			if limitReached {
+				return added, errResponseTooLarge
 			}
 		}
 		if readErr != nil {
 			if errors.Is(readErr, io.EOF) {
-				return total, nil
+				return added, nil
 			}
-			return total, readErr
+			return added, readErr
 		}
 	}
 }

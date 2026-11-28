@@ -69,6 +69,9 @@ func proxySandboxRelayURL(listenAddr, override string) string {
 	if addr == "" {
 		return ""
 	}
+	if strings.HasPrefix(addr, ":") {
+		addr = "0.0.0.0" + addr
+	}
 	if !strings.Contains(addr, "://") {
 		addr = "http://" + addr
 	}

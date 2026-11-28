@@ -22,26 +22,28 @@ import (
 
 // ProxyConfig configures the per-bot egress worker handler for internal sandbox HTTP requests.
 type ProxyConfig struct {
-	Pool           *pgxpool.Pool
-	WorkspaceID    uuid.UUID
-	BotID          uuid.UUID
-	RelayURL       string
-	RelayToken     string
-	Streams        *StreamRegistry
-	Client         *http.Client
-	Logger         *slog.Logger
-	RequestTimeout time.Duration
+	Pool                 *pgxpool.Pool
+	WorkspaceID          uuid.UUID
+	BotID                uuid.UUID
+	RelayURL             string
+	RelayToken           string
+	Streams              *StreamRegistry
+	Client               *http.Client
+	Logger               *slog.Logger
+	RequestTimeout       time.Duration
+	MaxResponseBodyBytes int64
 }
 
 // ProxyHandler intercepts requests to *.sandbox.botbox.internal in the per-bot
 // egress worker, enforces explicit grants fail-closed, and forwards approved HTTP
 // traffic to the API's control-plane relay without falling back to public egress.
 type ProxyHandler struct {
-	cfg     ProxyConfig
-	relay   *url.URL
-	client  *http.Client
-	streams *StreamRegistry
-	logger  *slog.Logger
+	cfg            ProxyConfig
+	relay          *url.URL
+	client         *http.Client
+	streams        *StreamRegistry
+	logger         *slog.Logger
+	beforeRegister func() // optional test hook run between initial grant lookup and stream registration
 }
 
 // NewProxyHandler validates cfg and builds the per-bot sandbox HTTP proxy handler.
@@ -75,6 +77,9 @@ func NewProxyHandler(cfg ProxyConfig) (*ProxyHandler, error) {
 	}
 	if cfg.RequestTimeout <= 0 {
 		cfg.RequestTimeout = defaultRequestTimeout
+	}
+	if cfg.MaxResponseBodyBytes <= 0 {
+		cfg.MaxResponseBodyBytes = MaxResponseBodyBytes
 	}
 	return &ProxyHandler{
 		cfg:     cfg,
@@ -164,26 +169,28 @@ func (h *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reqCtx, reqCancel := context.WithTimeout(r.Context(), h.cfg.RequestTimeout)
 	defer reqCancel()
 
+	if h.beforeRegister != nil {
+		h.beforeRegister()
+	}
+
 	closer := &multiCloser{}
 	grantID := uuid.UUID(grant.ID.Bytes)
 	handle := h.streams.Register(grantID, h.cfg.WorkspaceID, h.cfg.BotID, destBotID, reqCancel, closer)
 	defer handle.Close()
 	defer func() { _ = closer.Close() }()
 
-	forwardURL := *h.relay
-	path := r.URL.EscapedPath()
-	if path == "" {
-		path = "/"
+	if status, msg := recheckRegisteredGrant(r.Context(), q, handle, grant.ID, h.cfg.WorkspaceID, h.cfg.BotID, destBotID, port, h.logger); status != 0 {
+		http.Error(w, msg, status)
+		return
 	}
-	basePath := strings.TrimRight(forwardURL.Path, "/")
-	forwardURL.Path = basePath + path
-	forwardURL.RawPath = ""
-	forwardURL.RawQuery = r.URL.RawQuery
+
+	forwardURL := buildForwardURL(h.relay, r.URL)
 
 	var body io.ReadCloser
 	if r.Body != nil && r.Body != http.NoBody && r.ContentLength != 0 {
 		body = http.MaxBytesReader(w, r.Body, MaxRequestBodyBytes)
 	}
+	// #nosec G704 -- forwardURL keeps scheme/host from pinned h.relay and only forwards request path/query.
 	outReq, err := http.NewRequestWithContext(reqCtx, r.Method, forwardURL.String(), body)
 	if err != nil {
 		http.Error(w, "invalid HTTP request", http.StatusBadRequest)
@@ -215,7 +222,55 @@ func (h *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer resp.Body.Close() //nolint:errcheck // best-effort close on relay response
 	closer.Add(resp.Body)
 
-	copyResponseHeaders(w.Header(), resp.Header)
-	w.WriteHeader(resp.StatusCode)
-	_, _ = copyFlushing(w, io.LimitReader(resp.Body, MaxResponseBodyBytes+1))
+	maxResp := h.cfg.MaxResponseBodyBytes
+	if maxResp <= 0 {
+		maxResp = MaxResponseBodyBytes
+	}
+	_, rejectedBeforeHeader, abortedMidStream, copyErr := writeBoundedResponse(w, r.Method, resp, maxResp, closer)
+	if rejectedBeforeHeader {
+		if !errors.Is(copyErr, errResponseTooLarge) {
+			if handle.WasRevoked() {
+				http.Error(w, "sandbox HTTP access revoked", http.StatusForbidden)
+			} else {
+				http.Error(w, "destination application unavailable", http.StatusBadGateway)
+			}
+		}
+		return
+	}
+	if abortedMidStream && r.Context().Value(http.ServerContextKey) != nil {
+		panic(http.ErrAbortHandler)
+	}
+}
+
+func buildForwardURL(base, incoming *url.URL) *url.URL {
+	out := *base
+	if incoming == nil {
+		if out.Path == "" {
+			out.Path = "/"
+		}
+		return &out
+	}
+	basePath := strings.TrimRight(base.Path, "/")
+	reqPath := incoming.Path
+	if reqPath == "" {
+		reqPath = "/"
+	} else if !strings.HasPrefix(reqPath, "/") {
+		reqPath = "/" + reqPath
+	}
+	out.Path = basePath + reqPath
+
+	if incoming.RawPath != "" || base.RawPath != "" {
+		baseEscaped := strings.TrimRight(base.EscapedPath(), "/")
+		reqEscaped := incoming.EscapedPath()
+		if reqEscaped == "" {
+			reqEscaped = "/"
+		} else if !strings.HasPrefix(reqEscaped, "/") {
+			reqEscaped = "/" + reqEscaped
+		}
+		out.RawPath = baseEscaped + reqEscaped
+	} else {
+		out.RawPath = ""
+	}
+	out.RawQuery = incoming.RawQuery
+	return &out
 }

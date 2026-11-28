@@ -1,0 +1,340 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package sandboxaccess
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/dunkeltech/botbox/backend/internal/compute"
+	"github.com/dunkeltech/botbox/backend/internal/gen/db"
+	"github.com/dunkeltech/botbox/backend/internal/testutil/pgtest"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type fakeLoopbackDialer struct {
+	mu      sync.Mutex
+	targets map[string]string
+	dials   atomic.Int32
+}
+
+func (f *fakeLoopbackDialer) set(envID string, addr string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.targets == nil {
+		f.targets = make(map[string]string)
+	}
+	f.targets[envID] = addr
+}
+
+func (f *fakeLoopbackDialer) DialApprovedLoopback(_ context.Context, envID compute.EnvID, _ int) (net.Conn, error) {
+	f.dials.Add(1)
+	f.mu.Lock()
+	addr := f.targets[string(envID)]
+	f.mu.Unlock()
+	if addr == "" {
+		return nil, errors.New("missing dial target")
+	}
+	return net.DialTimeout("tcp", addr, 2*time.Second)
+}
+
+func seedRelayTestGrant(
+	t *testing.T,
+	pool *pgxpool.Pool,
+	destAddr string,
+) (wsID, sourceID, destID uuid.UUID, grantID uuid.UUID, dialer *fakeLoopbackDialer) {
+	t.Helper()
+	ctx := context.Background()
+	wsID = uuid.New()
+	sourceID = uuid.New()
+	destID = uuid.New()
+
+	if _, err := pool.Exec(ctx, `INSERT INTO workspaces (id, name, slug) VALUES ($1, 'Sandbox Test WS', $2)`, wsID, "sb-ws-"+wsID.String()[:8]); err != nil {
+		t.Fatalf("insert workspace: %v", err)
+	}
+	for _, b := range []struct {
+		id   uuid.UUID
+		name string
+		seed string
+	}{
+		{sourceID, "BotA", "bota-" + sourceID.String()[:8]},
+		{destID, "BotB", "botb-" + destID.String()[:8]},
+	} {
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO bots (id, workspace_id, name, avatar_seed, llm_mode, llm_provider, llm_model)
+			VALUES ($1, $2, $3, $4, 'cli', 'claude', 'sonnet')
+		`, b.id, wsID, b.name, b.seed); err != nil {
+			t.Fatalf("insert bot %s: %v", b.name, err)
+		}
+	}
+
+	q := db.New(pool)
+	envID := "env-" + destID.String()[:8]
+	if _, err := q.UpsertEnvironment(ctx, db.UpsertEnvironmentParams{
+		BotID:     pgtype.UUID{Bytes: destID, Valid: true},
+		Driver:    "docker",
+		EnvID:     envID,
+		Status:    string(compute.StatusRunning),
+		Image:     "botbox/sandbox:dev",
+		CpuMillis: 2000,
+		MemoryMib: 2048,
+		VolumeRef: "vol-" + destID.String(),
+		StartedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+	}); err != nil {
+		t.Fatalf("UpsertEnvironment: %v", err)
+	}
+
+	grant, err := q.CreateSandboxHTTPGrant(ctx, db.CreateSandboxHTTPGrantParams{
+		WorkspaceID:      pgtype.UUID{Bytes: wsID, Valid: true},
+		SourceBotID:      pgtype.UUID{Bytes: sourceID, Valid: true},
+		DestinationBotID: pgtype.UUID{Bytes: destID, Valid: true},
+		DestinationPort:  8080,
+		Protocol:         ProtocolHTTP,
+	})
+	if err != nil {
+		t.Fatalf("CreateSandboxHTTPGrant: %v", err)
+	}
+	grantID = uuid.UUID(grant.ID.Bytes)
+
+	dialer = &fakeLoopbackDialer{}
+	if destAddr != "" {
+		dialer.set(envID, destAddr)
+	}
+	return wsID, sourceID, destID, grantID, dialer
+}
+
+func TestRelayAndProxyRecheckGrantAfterStreamRegistration(t *testing.T) {
+	pool := pgtest.Open(t)
+	wsID, sourceID, destID, grantID, dialer := seedRelayTestGrant(t, pool, "127.0.0.1:1")
+	secret := DeriveRelaySecret("race-secret")
+	relayStreams := NewStreamRegistry()
+
+	relaySrv, err := NewRelayServer(RelayConfig{
+		Pool:    pool,
+		Dialer:  dialer,
+		Secret:  secret,
+		Streams: relayStreams,
+	})
+	if err != nil {
+		t.Fatalf("NewRelayServer: %v", err)
+	}
+	// Simulate revocation committing after initial grant lookup and before stream registration,
+	// so RevokeGrant observes no active stream yet.
+	relaySrv.beforeRegister = func() {
+		q := db.New(pool)
+		_, _ = q.DeleteSandboxHTTPGrant(context.Background(), db.DeleteSandboxHTTPGrantParams{
+			WorkspaceID: pgtype.UUID{Bytes: wsID, Valid: true},
+			ID:          pgtype.UUID{Bytes: grantID, Valid: true},
+		})
+		relayStreams.RevokeGrant(grantID)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/check", nil)
+	req.Header.Set(headerRelayWorkspace, wsID.String())
+	req.Header.Set(headerRelaySourceBot, sourceID.String())
+	req.Header.Set(headerRelayDestBot, destID.String())
+	req.Header.Set(headerRelayDestPort, "8080")
+	req.Header.Set(headerRelayToken, BotRelayToken(secret, wsID, sourceID))
+	rec := httptest.NewRecorder()
+	relaySrv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("RelayServer post-register revocation status = %d, want 403", rec.Code)
+	}
+	if dialer.dials.Load() != 0 {
+		t.Fatalf("expected 0 loopback dials after post-register revocation, got %d", dialer.dials.Load())
+	}
+
+	// Same race window on the egress worker ProxyHandler before forwarding to the relay.
+	ws2, src2, dst2, grant2, _ := seedRelayTestGrant(t, pool, "")
+	var relayHits atomic.Int32
+	fakeRelay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		relayHits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer fakeRelay.Close()
+
+	proxyStreams := NewStreamRegistry()
+	proxyHandler, err := NewProxyHandler(ProxyConfig{
+		Pool:        pool,
+		WorkspaceID: ws2,
+		BotID:       src2,
+		RelayURL:    fakeRelay.URL,
+		RelayToken:  BotRelayToken(secret, ws2, src2),
+		Streams:     proxyStreams,
+	})
+	if err != nil {
+		t.Fatalf("NewProxyHandler: %v", err)
+	}
+	proxyHandler.beforeRegister = func() {
+		q := db.New(pool)
+		_, _ = q.DeleteSandboxHTTPGrant(context.Background(), db.DeleteSandboxHTTPGrantParams{
+			WorkspaceID: pgtype.UUID{Bytes: ws2, Valid: true},
+			ID:          pgtype.UUID{Bytes: grant2, Valid: true},
+		})
+		proxyStreams.RevokeGrant(grant2)
+	}
+
+	proxyReq := httptest.NewRequest(http.MethodGet, FormatInternalURL(dst2, 8080)+"/check", nil)
+	proxyRec := httptest.NewRecorder()
+	proxyHandler.ServeHTTP(proxyRec, proxyReq)
+	if proxyRec.Code != http.StatusForbidden {
+		t.Fatalf("ProxyHandler post-register revocation status = %d, want 403", proxyRec.Code)
+	}
+	if relayHits.Load() != 0 {
+		t.Fatalf("expected 0 relay hits after post-register revocation, got %d", relayHits.Load())
+	}
+}
+
+func TestRelayAndProxySurfaceOversizedResponses(t *testing.T) {
+	const limit = 128
+
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/exact":
+			w.Header().Set("Content-Type", "text/plain")
+			_, _ = w.Write([]byte(strings.Repeat("a", limit)))
+		case "/known-large":
+			body := strings.Repeat("b", limit+72)
+			w.Header().Set("Content-Type", "text/plain")
+			w.Header().Set("Content-Length", "200")
+			_, _ = w.Write([]byte(body))
+		case "/single-chunk-large":
+			w.Header().Set("Content-Type", "text/plain")
+			if flusher, ok := w.(http.Flusher); ok {
+				w.WriteHeader(http.StatusOK)
+				flusher.Flush()
+			}
+			_, _ = w.Write([]byte(strings.Repeat("c", limit+72)))
+		case "/multi-chunk-large":
+			w.Header().Set("Content-Type", "text/plain")
+			flusher := w.(http.Flusher)
+			_, _ = w.Write([]byte(strings.Repeat("d", 64)))
+			flusher.Flush()
+			_, _ = w.Write([]byte(strings.Repeat("e", 100)))
+			flusher.Flush()
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer app.Close()
+
+	pool := pgtest.Open(t)
+	destAddr := strings.TrimPrefix(app.URL, "http://")
+	wsID, sourceID, destID, _, dialer := seedRelayTestGrant(t, pool, destAddr)
+	secret := DeriveRelaySecret("limit-secret")
+
+	relayHandler, err := NewRelayServer(RelayConfig{
+		Pool:                 pool,
+		Dialer:               dialer,
+		Secret:               secret,
+		MaxResponseBodyBytes: limit,
+	})
+	if err != nil {
+		t.Fatalf("NewRelayServer: %v", err)
+	}
+	relayHTTP := httptest.NewServer(relayHandler)
+	defer relayHTTP.Close()
+
+	proxyHandler, err := NewProxyHandler(ProxyConfig{
+		Pool:                 pool,
+		WorkspaceID:          wsID,
+		BotID:                sourceID,
+		RelayURL:             relayHTTP.URL,
+		RelayToken:           BotRelayToken(secret, wsID, sourceID),
+		MaxResponseBodyBytes: limit,
+	})
+	if err != nil {
+		t.Fatalf("NewProxyHandler: %v", err)
+	}
+	proxyHTTP := httptest.NewServer(proxyHandler)
+	defer proxyHTTP.Close()
+
+	proxyURL, _ := url.Parse(proxyHTTP.URL)
+	client := &http.Client{
+		Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)},
+	}
+	targetBase := FormatInternalURL(destID, 8080)
+
+	// 1. Exact limit succeeds with all 128 bytes.
+	respExact, err := client.Get(targetBase + "/exact")
+	if err != nil {
+		t.Fatalf("exact GET: %v", err)
+	}
+	exactBody, exactErr := io.ReadAll(respExact.Body)
+	_ = respExact.Body.Close()
+	if respExact.StatusCode != http.StatusOK || exactErr != nil || len(exactBody) != limit {
+		t.Fatalf("exact response status=%d len=%d err=%v", respExact.StatusCode, len(exactBody), exactErr)
+	}
+
+	// 2. Known Content-Length > limit is rejected with 502 before headers.
+	respKnown, err := client.Get(targetBase + "/known-large")
+	if err != nil {
+		t.Fatalf("known-large GET: %v", err)
+	}
+	_, _ = io.ReadAll(respKnown.Body)
+	_ = respKnown.Body.Close()
+	if respKnown.StatusCode != http.StatusBadGateway {
+		t.Fatalf("known-large status = %d, want 502", respKnown.StatusCode)
+	}
+
+	// 3. Single-write unknown-length oversized payload fails visibly with either 502 before headers
+	// or a non-nil mid-stream read error (never 200 OK with clean EOF and silent truncation).
+	respSingle, err := client.Get(targetBase + "/single-chunk-large")
+	if err != nil {
+		t.Fatalf("single-chunk-large GET: %v", err)
+	}
+	singleBody, singleErr := io.ReadAll(respSingle.Body)
+	_ = respSingle.Body.Close()
+	if respSingle.StatusCode == http.StatusOK && singleErr == nil {
+		t.Fatalf("single-chunk-large silently succeeded with %d bytes and nil err", len(singleBody))
+	}
+	if len(singleBody) > limit {
+		t.Fatalf("single-chunk-large exceeded limit: got %d > %d", len(singleBody), limit)
+	}
+
+	// 4. Multi-chunk stream that exceeds limit mid-transfer MUST return a read error and <= limit bytes.
+	respMulti, err := client.Get(targetBase + "/multi-chunk-large")
+	if err != nil {
+		t.Fatalf("multi-chunk-large GET: %v", err)
+	}
+	multiBody, multiErr := io.ReadAll(respMulti.Body)
+	_ = respMulti.Body.Close()
+	if multiErr == nil {
+		t.Fatalf("multi-chunk-large returned clean EOF (len=%d) instead of transfer failure", len(multiBody))
+	}
+	if len(multiBody) > limit {
+		t.Fatalf("multi-chunk-large exceeded limit: got %d > %d", len(multiBody), limit)
+	}
+
+	// Also verify direct RelayServer behavior on /multi-chunk-large so both hops abort visibly.
+	directReq, _ := http.NewRequest(http.MethodGet, relayHTTP.URL+"/multi-chunk-large", nil)
+	directReq.Header.Set(headerRelayWorkspace, wsID.String())
+	directReq.Header.Set(headerRelaySourceBot, sourceID.String())
+	directReq.Header.Set(headerRelayDestBot, destID.String())
+	directReq.Header.Set(headerRelayDestPort, "8080")
+	directReq.Header.Set(headerRelayToken, BotRelayToken(secret, wsID, sourceID))
+	directResp, err := http.DefaultClient.Do(directReq)
+	if err != nil {
+		t.Fatalf("direct relay GET: %v", err)
+	}
+	directBody, directErr := io.ReadAll(directResp.Body)
+	_ = directResp.Body.Close()
+	if directErr == nil {
+		t.Fatalf("direct relay returned clean EOF (len=%d) instead of transfer failure", len(directBody))
+	}
+	if len(directBody) > limit {
+		t.Fatalf("direct relay exceeded limit: got %d > %d", len(directBody), limit)
+	}
+}

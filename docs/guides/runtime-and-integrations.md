@@ -316,3 +316,5 @@ To let Bot A reach an HTTP preview or local API running inside Bot B's computer:
    ```
 
 The grant takes effect immediately without restarting either sandbox and survives sandbox restarts. Platform infrastructure ports (`5900`, `6080`, `9090`, `9091`) are blocked, no platform credentials are injected on internal routes, and revoking a grant terminates active connections immediately.
+
+In Docker Compose (`compose.yaml`), the API binds the internal relay to `0.0.0.0:8086` (`BOTBOX_SANDBOX_RELAY_ADDR`) and points egress workers at `http://api:8086` (`BOTBOX_SANDBOX_RELAY_PROXY_URL`) over the private `control` network without publishing port `8086` on the host.
