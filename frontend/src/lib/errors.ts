@@ -52,6 +52,8 @@ export type ErrorTranslationKey =
   | 'secretRequestHostNotAllowed'
   | 'secretGitLabNotRegistered'
   | 'secretGitLabNotAssigned'
+  | 'secretGiteaNotRegistered'
+  | 'secretGiteaNotAssigned'
   | 'secretPolicyUnavailable'
   | 'chatQueueFull'
   | 'chatUnavailable'
@@ -123,6 +125,8 @@ const ERROR_CODE_TO_KEY: Record<string, ErrorTranslationKey> = {
   'secret_request.host_not_allowed': 'secretRequestHostNotAllowed',
   'secret_request.gitlab_not_registered': 'secretGitLabNotRegistered',
   'secret_request.gitlab_not_assigned': 'secretGitLabNotAssigned',
+  'secret_request.gitea_not_registered': 'secretGiteaNotRegistered',
+  'secret_request.gitea_not_assigned': 'secretGiteaNotAssigned',
   'secret_request.policy_unavailable': 'secretPolicyUnavailable',
   'chat.queue_full': 'chatQueueFull',
   'chat.unavailable': 'chatUnavailable',

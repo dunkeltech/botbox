@@ -139,6 +139,9 @@ func TestExhaustiveWorkspaceMultiTenancyAndRoleIsolation(t *testing.T) {
 		if strings.HasPrefix(pattern, "/api/workspaces/{workspaceID}/gitlab-instances") && method != http.MethodGet {
 			return true
 		}
+		if strings.HasPrefix(pattern, "/api/workspaces/{workspaceID}/gitea-instances") && method != http.MethodGet {
+			return true
+		}
 		if strings.HasPrefix(pattern, "/api/workspaces/{workspaceID}/mcp-servers") && method != http.MethodGet {
 			return true
 		}

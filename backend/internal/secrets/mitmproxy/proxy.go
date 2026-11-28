@@ -38,6 +38,7 @@ const (
 	SchemeBearer AuthScheme = "bearer"
 	SchemeBasic  AuthScheme = "basic"
 	SchemeRaw    AuthScheme = "raw"
+	SchemeToken  AuthScheme = "token"
 )
 
 // AuditAction classifies an egress proxy decision without capturing any secret material.
@@ -656,7 +657,7 @@ func (h *Handler) handlePassthrough(w http.ResponseWriter, r *http.Request, host
 }
 
 func (h *Handler) handleMITM(w http.ResponseWriter, r *http.Request, host, port string, rule SecretRule) {
-	publicOnly := IsGitLabAdapter(rule.AdapterID) && host != "gitlab.com"
+	publicOnly := IsCustomInstanceAdapter(rule.AdapterID, host)
 	transport := h.interceptTransport(host, port, publicOnly)
 	defer transport.CloseIdleConnections()
 	h.serveTLS(w, r, host, publicOnly, http.HandlerFunc(func(iw http.ResponseWriter, ir *http.Request) {
@@ -764,12 +765,12 @@ func (h *Handler) forwardMITMRequest(
 		return
 	}
 
-	if IsGitLabAdapter(rule.AdapterID) && host != "gitlab.com" && !shouldInject && (rule.ID != "" || hasCredentialHeaders(r.Header)) {
+	if IsCustomInstanceAdapter(rule.AdapterID, host) && !shouldInject && (rule.ID != "" || hasCredentialHeaders(r.Header)) {
 		w.Header().Set("X-Botbox-Error", "secret_request.grant_unavailable")
-		http.Error(w, "GitLab credential grant is unavailable, expired or revoked", http.StatusForbidden)
+		http.Error(w, "Git host credential grant is unavailable, expired or revoked", http.StatusForbidden)
 		return
 	}
-	if shouldInject && IsGitLabAdapter(activeRule.AdapterID) {
+	if shouldInject && (IsGitLabAdapter(activeRule.AdapterID) || IsGiteaAdapter(activeRule.AdapterID)) {
 		adapter, err := ResolveAdapter(activeRule.AdapterID, "https://"+activeRule.DomainMatch+":443")
 		if err != nil || !adapter.MatchesEscapedRequest(host, port, r.Method, r.URL.EscapedPath()) {
 			http.Error(w, "request path is outside the credential adapter", http.StatusForbidden)
@@ -777,7 +778,7 @@ func (h *Handler) forwardMITMRequest(
 		}
 	}
 
-	if shouldInject || (IsGitLabAdapter(rule.AdapterID) && host != "gitlab.com") {
+	if shouldInject || IsCustomInstanceAdapter(rule.AdapterID, host) {
 		if !requestHostMatchesConnect(r.Host, host, port, h.cfg.AllowCustomPorts) {
 			h.emitAudit(AuditEvent{Host: host, Port: port, Method: r.Method, Path: cleanPath, Action: ActionBlockedHost, Status: http.StatusForbidden})
 			http.Error(w, "request host does not match credential destination", http.StatusForbidden)
@@ -848,8 +849,12 @@ func (h *Handler) forwardMITMRequest(
 		return
 	}
 
-	if shouldInject && IsGitLabAdapter(activeRule.AdapterID) && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {
-		w.Header().Set("X-Botbox-Error", "secret_request.gitlab_auth_rejected")
+	if shouldInject && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {
+		if IsGitLabAdapter(activeRule.AdapterID) {
+			w.Header().Set("X-Botbox-Error", "secret_request.gitlab_auth_rejected")
+		} else if IsGiteaAdapter(activeRule.AdapterID) {
+			w.Header().Set("X-Botbox-Error", "secret_request.gitea_auth_rejected")
+		}
 	}
 
 	countedBody := newCountingReadCloser(resp.Body, resp.ContentLength, func(totalBytes int64) {
@@ -1139,6 +1144,16 @@ func requestHostMatchesConnect(rawHost, connectHost, connectPort string, allowCu
 	return reqHost != "" && reqHost == connectHost && reqPort == connectPort
 }
 
+func basicAuthCredentials(rule SecretRule) (string, string) {
+	if rule.Username != "" {
+		return rule.Username, rule.Value
+	}
+	if rule.AdapterID == "gitea_git" {
+		return rule.Value, "x-oauth-basic"
+	}
+	return "x-access-token", rule.Value
+}
+
 func formatSecretHeader(rule SecretRule) (string, string) {
 	name := strings.TrimSpace(rule.HeaderName)
 	if name == "" {
@@ -1146,14 +1161,13 @@ func formatSecretHeader(rule SecretRule) (string, string) {
 	}
 	switch rule.Scheme {
 	case SchemeBasic:
-		user := rule.Username
-		if user == "" {
-			user = "x-access-token"
-		}
-		encoded := base64.StdEncoding.EncodeToString([]byte(user + ":" + rule.Value))
+		user, pass := basicAuthCredentials(rule)
+		encoded := base64.StdEncoding.EncodeToString([]byte(user + ":" + pass))
 		return name, "Basic " + encoded
 	case SchemeRaw:
 		return name, rule.Value
+	case SchemeToken:
+		return name, "token " + rule.Value
 	case SchemeBearer, "":
 		return name, "Bearer " + rule.Value
 	default:
@@ -1198,14 +1212,12 @@ func secretRepresentations(rule SecretRule) []string {
 		b64 := strings.TrimPrefix(hdr, "Basic ")
 		add(b64)
 		add(url.QueryEscape(b64))
-		user := rule.Username
-		if user == "" {
-			user = "x-access-token"
-		}
-		add(user + ":" + rule.Value)
-		add(base64.RawStdEncoding.EncodeToString([]byte(user + ":" + rule.Value)))
-		add(base64.URLEncoding.EncodeToString([]byte(user + ":" + rule.Value)))
-		add(base64.RawURLEncoding.EncodeToString([]byte(user + ":" + rule.Value)))
+		user, pass := basicAuthCredentials(rule)
+		raw := user + ":" + pass
+		add(raw)
+		add(base64.RawStdEncoding.EncodeToString([]byte(raw)))
+		add(base64.URLEncoding.EncodeToString([]byte(raw)))
+		add(base64.RawURLEncoding.EncodeToString([]byte(raw)))
 	}
 	add(rule.Value)
 	add(url.QueryEscape(rule.Value))

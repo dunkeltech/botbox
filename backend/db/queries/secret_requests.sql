@@ -160,6 +160,7 @@ WHERE workspace_id = $1
   AND lower(domain_match) = lower(sqlc.arg(domain_match)::text)
   AND path_prefix = sqlc.arg(path_prefix)::text
   AND lower(header_name) = lower(sqlc.arg(header_name)::text)
+  AND (adapter_id = '' OR adapter_id = sqlc.arg(adapter_id)::text)
 LIMIT 1;
 
 -- name: FindConflictingWorkspaceSecret :one
@@ -169,6 +170,7 @@ WHERE workspace_id = $1
   AND lower(domain_match) = lower(sqlc.arg(domain_match)::text)
   AND path_prefix = sqlc.arg(path_prefix)::text
   AND lower(header_name) = lower(sqlc.arg(header_name)::text)
+  AND (adapter_id = '' OR adapter_id = sqlc.arg(adapter_id)::text)
 LIMIT 1;
 
 -- name: CreateSecretLease :one

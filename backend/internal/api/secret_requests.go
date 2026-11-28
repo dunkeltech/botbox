@@ -233,6 +233,10 @@ func (s *server) writeSecretRequestError(w http.ResponseWriter, err error) {
 		writeError(w, s.logger, http.StatusConflict, "secret_request.gitlab_not_registered", "register the GitLab instance in Workspace settings")
 	case errors.Is(err, gitlabaccess.ErrNotAssigned):
 		writeError(w, s.logger, http.StatusForbidden, "secret_request.gitlab_not_assigned", "assign the GitLab instance in Bot settings")
+	case errors.Is(err, gitlabaccess.ErrGiteaNotRegistered):
+		writeError(w, s.logger, http.StatusConflict, "secret_request.gitea_not_registered", "register the Gitea instance in Workspace settings")
+	case errors.Is(err, gitlabaccess.ErrGiteaNotAssigned):
+		writeError(w, s.logger, http.StatusForbidden, "secret_request.gitea_not_assigned", "assign the Gitea instance in Bot settings")
 	case errors.Is(err, gitlabaccess.ErrUnavailable):
 		writeError(w, s.logger, http.StatusServiceUnavailable, "secret_request.policy_unavailable", "credential policy unavailable")
 	case errors.Is(err, gitlabaccess.ErrHostBlocked):

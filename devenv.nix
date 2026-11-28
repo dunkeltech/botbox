@@ -22,12 +22,44 @@ let
       cat "$broker_token_file"
     )"
   '';
+  gtSpecs = {
+    aarch64-darwin = {
+      suffix = "darwin-arm64";
+      sha256 = "5ab926446c03071bfddcc93b32f9a7a4bb5f7b440eaf9bc1bb03823ee35adc75";
+    };
+    x86_64-darwin = {
+      suffix = "darwin-amd64";
+      sha256 = "b693908f1938530f556a854a136804af731929cb34d78fff8867f0ae7534e36c";
+    };
+    x86_64-linux = {
+      suffix = "linux-amd64";
+      sha256 = "228cc69be2089a4bba06762b262fd61fdc6ce95d92e01e2bce1c29465bbb498e";
+    };
+    aarch64-linux = {
+      suffix = "linux-arm64";
+      sha256 = "40267c0d907501843a9fefc1a79ff589716d3ea65f8e92e1821be1d579808282";
+    };
+  };
+  gtSpec = gtSpecs.${pkgs.stdenv.hostPlatform.system};
+  gtCli = pkgs.stdenvNoCC.mkDerivation {
+    pname = "gitea-cli";
+    version = "2.0.0";
+    src = pkgs.fetchurl {
+      url = "https://gitea.com/gitea/cli/releases/download/v2.0.0/gitea-cli-2.0.0-${gtSpec.suffix}";
+      sha256 = gtSpec.sha256;
+    };
+    dontUnpack = true;
+    installPhase = ''
+      install -Dm755 "$src" "$out/bin/gt"
+    '';
+  };
 in
 {
   packages = [
     pkgs.git
     pkgs.gh
     pkgs.glab
+    gtCli
     pkgs.golangci-lint
     pkgs.sqlc
     pkgs.goose

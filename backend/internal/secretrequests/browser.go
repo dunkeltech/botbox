@@ -39,6 +39,10 @@ func createBrowserLoginRequest(ctx context.Context, pool *pgxpool.Pool, in Creat
 		if err := gitlabaccess.Check(ctx, db.New(pool), in.WorkspaceID, in.BotID, targetOrigin); err != nil {
 			return CreateResult{}, err
 		}
+	} else if loginAdapter.ID == "gitea_web" {
+		if err := gitlabaccess.CheckGitea(ctx, db.New(pool), in.WorkspaceID, in.BotID, targetOrigin); err != nil {
+			return CreateResult{}, err
+		}
 	}
 
 	usernameHint := strings.TrimSpace(in.UsernameHint)
@@ -107,6 +111,11 @@ func createBrowserLoginRequest(ctx context.Context, pool *pgxpool.Pool, in Creat
 	if loginAdapter.ID == "gitlab_web" && targetOrigin != "https://gitlab.com:443" {
 		// Hold a shared registration lock until the session is durable; deletion revokes it.
 		if err := gitlabaccess.Check(ctx, q, in.WorkspaceID, in.BotID, targetOrigin); err != nil {
+			return CreateResult{}, err
+		}
+	} else if loginAdapter.ID == "gitea_web" {
+		// Hold a shared registration lock until the session is durable; deletion revokes it.
+		if err := gitlabaccess.CheckGitea(ctx, q, in.WorkspaceID, in.BotID, targetOrigin); err != nil {
 			return CreateResult{}, err
 		}
 	}

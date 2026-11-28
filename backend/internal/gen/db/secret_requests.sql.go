@@ -817,6 +817,7 @@ WHERE workspace_id = $1
   AND lower(domain_match) = lower($3::text)
   AND path_prefix = $4::text
   AND lower(header_name) = lower($5::text)
+  AND (adapter_id = '' OR adapter_id = $6::text)
 LIMIT 1
 `
 
@@ -826,6 +827,7 @@ type FindConflictingBotSecretParams struct {
 	DomainMatch string      `json:"domain_match"`
 	PathPrefix  string      `json:"path_prefix"`
 	HeaderName  string      `json:"header_name"`
+	AdapterID   string      `json:"adapter_id"`
 }
 
 func (q *Queries) FindConflictingBotSecret(ctx context.Context, arg FindConflictingBotSecretParams) (pgtype.UUID, error) {
@@ -835,6 +837,7 @@ func (q *Queries) FindConflictingBotSecret(ctx context.Context, arg FindConflict
 		arg.DomainMatch,
 		arg.PathPrefix,
 		arg.HeaderName,
+		arg.AdapterID,
 	)
 	var id pgtype.UUID
 	err := row.Scan(&id)
@@ -848,6 +851,7 @@ WHERE workspace_id = $1
   AND lower(domain_match) = lower($2::text)
   AND path_prefix = $3::text
   AND lower(header_name) = lower($4::text)
+  AND (adapter_id = '' OR adapter_id = $5::text)
 LIMIT 1
 `
 
@@ -856,6 +860,7 @@ type FindConflictingWorkspaceSecretParams struct {
 	DomainMatch string      `json:"domain_match"`
 	PathPrefix  string      `json:"path_prefix"`
 	HeaderName  string      `json:"header_name"`
+	AdapterID   string      `json:"adapter_id"`
 }
 
 func (q *Queries) FindConflictingWorkspaceSecret(ctx context.Context, arg FindConflictingWorkspaceSecretParams) (pgtype.UUID, error) {
@@ -864,6 +869,7 @@ func (q *Queries) FindConflictingWorkspaceSecret(ctx context.Context, arg FindCo
 		arg.DomainMatch,
 		arg.PathPrefix,
 		arg.HeaderName,
+		arg.AdapterID,
 	)
 	var id pgtype.UUID
 	err := row.Scan(&id)

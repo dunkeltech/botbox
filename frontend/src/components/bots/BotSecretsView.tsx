@@ -559,6 +559,9 @@ export function BotSecretsView({
     if (secret.authScheme === 'header') {
       return t('injectionHeader', { headerName: secret.headerName });
     }
+    if (secret.authScheme === 'token') {
+      return t('injectionToken');
+    }
     if (secret.authScheme === 'basic') {
       return secret.username
         ? t('injectionBasic', { username: secret.username })
@@ -1159,6 +1162,7 @@ export function BotSecretsView({
                     <option value="bearer">{t('schemeBearer')}</option>
                     <option value="header">{t('schemeHeader')}</option>
                     <option value="basic">{t('schemeBasic')}</option>
+                    <option value="token">{t('schemeToken')}</option>
                   </Select>
 
                   {authScheme === 'header' ? (

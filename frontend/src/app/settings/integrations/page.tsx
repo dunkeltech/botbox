@@ -2,6 +2,7 @@
 
 'use client';
 
+import { GiteaInstancesPanel } from '@/components/settings/GiteaInstancesPanel';
 import { GitLabInstancesPanel } from '@/components/settings/GitLabInstancesPanel';
 import { MCPServersPanel } from '@/components/settings/MCPServersPanel';
 import { WorkspaceSettingsShell } from '@/components/settings/WorkspaceSettingsShell';
@@ -26,12 +27,17 @@ function IntegrationsContent() {
         workspaceId={activeWorkspace.id}
         role={activeWorkspace.role}
       />
+      <GiteaInstancesPanel
+        key={`gitea-${activeWorkspace.id}`}
+        workspaceId={activeWorkspace.id}
+        role={activeWorkspace.role}
+      />
     </div>
   );
 }
 
 /**
- * Workspace MCP server registry and self-hosted GitLab origins settings page.
+ * Workspace MCP server registry and self-hosted GitLab & Gitea origins settings page.
  */
 export default function IntegrationsSettingsPage() {
   return (

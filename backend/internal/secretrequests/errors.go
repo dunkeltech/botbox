@@ -15,6 +15,10 @@ func FailureCode(err error) string {
 		return "secret_request.gitlab_not_registered"
 	case errors.Is(err, gitlabaccess.ErrNotAssigned):
 		return "secret_request.gitlab_not_assigned"
+	case errors.Is(err, gitlabaccess.ErrGiteaNotRegistered):
+		return "secret_request.gitea_not_registered"
+	case errors.Is(err, gitlabaccess.ErrGiteaNotAssigned):
+		return "secret_request.gitea_not_assigned"
 	case errors.Is(err, gitlabaccess.ErrHostBlocked), errors.Is(err, ErrHostNotAllowed):
 		return "secret_request.host_not_allowed"
 	case errors.Is(err, ErrInvalidInput):
@@ -35,6 +39,10 @@ func FailureMessage(code string) string {
 		return "Register this GitLab HTTPS origin in Workspace settings before requesting credentials."
 	case "secret_request.gitlab_not_assigned":
 		return "Assign this GitLab instance to this bot in Bot settings before requesting credentials."
+	case "secret_request.gitea_not_registered":
+		return "Register this Gitea HTTPS origin in Workspace settings before requesting credentials."
+	case "secret_request.gitea_not_assigned":
+		return "Assign this Gitea instance to this bot in Bot settings before requesting credentials."
 	case "secret_request.host_not_allowed":
 		return "Allow this destination in the bot network settings; explicit blocks must be removed by a bot manager."
 	case "secret_request.invalid_input":

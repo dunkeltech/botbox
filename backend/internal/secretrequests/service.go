@@ -97,6 +97,7 @@ type CreateInput struct {
 	EnvPlaceholderName string
 	UsernameHint       string
 	TrySavedGitLab     bool
+	TrySavedGitea      bool
 	Broker             authbroker.Client
 	Now                time.Time
 }
@@ -195,7 +196,7 @@ func CreateRequest(ctx context.Context, pool *pgxpool.Pool, in CreateInput) (Cre
 	}
 
 	envName := strings.TrimSpace(in.EnvPlaceholderName)
-	if envName == "" && mitmproxy.IsGitLabAdapter(adapter.ID) {
+	if envName == "" && (mitmproxy.IsGitLabAdapter(adapter.ID) || mitmproxy.IsGiteaAdapter(adapter.ID)) {
 		envName = adapter.DefaultEnvName
 	}
 	if envName != "" {
@@ -256,6 +257,11 @@ func CreateRequest(ctx context.Context, pool *pgxpool.Pool, in CreateInput) (Cre
 			return CreateResult{}, err
 		}
 	}
+	if mitmproxy.IsGiteaAdapter(adapter.ID) {
+		if err := gitlabaccess.CheckGitea(ctx, q, in.WorkspaceID, in.BotID, targetOrigin); err != nil {
+			return CreateResult{}, err
+		}
+	}
 	if in.TrySavedGitLab && mitmproxy.IsGitLabAdapter(adapter.ID) {
 		hasSaved, err := hasSavedGitLabCredential(ctx, q, wsPG, botPG, adapter)
 		if err != nil {
@@ -263,6 +269,18 @@ func CreateRequest(ctx context.Context, pool *pgxpool.Pool, in CreateInput) (Cre
 		}
 		if hasSaved {
 			prompt := fmt.Sprintf("A saved GitLab credential is configured for %s at %s. Continue from the requested step with %s=%s. The egress proxy verifies and injects the credential. %s If authentication fails, request a replacement credential for this adapter and origin.", adapter.ID, targetOrigin, envName, placeholderVal, gitLabCLIHint(adapter.Host))
+			return CreateResult{SavedCredentialPrompt: prompt}, nil
+		}
+	}
+	if in.TrySavedGitea && mitmproxy.IsGiteaAdapter(adapter.ID) {
+		hasSaved, err := q.HasSavedGiteaCredential(ctx, db.HasSavedGiteaCredentialParams{
+			WorkspaceID: wsPG, BotID: botPG, AdapterID: adapter.ID, DomainMatch: adapter.Host,
+		})
+		if err != nil {
+			return CreateResult{}, err
+		}
+		if hasSaved {
+			prompt := fmt.Sprintf("A saved Gitea credential is configured for %s at %s. Continue from the requested step with %s=%s. The egress proxy verifies and injects the credential. %s If authentication fails, request a replacement credential for this adapter and origin.", adapter.ID, targetOrigin, envName, placeholderVal, giteaCLIHint(adapter.Host))
 			return CreateResult{SavedCredentialPrompt: prompt}, nil
 		}
 	}
@@ -436,6 +454,11 @@ func FulfillRequest(ctx context.Context, pool *pgxpool.Pool, ring *secrets.KeyRi
 			return FulfillResult{}, err
 		}
 	}
+	if mitmproxy.IsGiteaAdapter(adapter.ID) {
+		if err := gitlabaccess.CheckGitea(ctx, db.New(pool), in.WorkspaceID, uuid.UUID(preRow.BotID.Bytes), adapter.CanonicalOrigin()); err != nil {
+			return FulfillResult{}, err
+		}
+	}
 
 	// Verify bot egress allowlist does NOT implicitly expand on secret fulfillment.
 	egressRow, err := db.New(pool).GetEgressRuleByWorkspaceAndBot(ctx, db.GetEgressRuleByWorkspaceAndBotParams{
@@ -458,6 +481,7 @@ func FulfillRequest(ctx context.Context, pool *pgxpool.Pool, ring *secrets.KeyRi
 			DomainMatch: adapter.Host,
 			PathPrefix:  "",
 			HeaderName:  adapter.HeaderName,
+			AdapterID:   adapter.ID,
 		})
 		if cErr == nil {
 			if !in.ReplaceExisting {
@@ -476,6 +500,7 @@ func FulfillRequest(ctx context.Context, pool *pgxpool.Pool, ring *secrets.KeyRi
 			DomainMatch: adapter.Host,
 			PathPrefix:  "",
 			HeaderName:  adapter.HeaderName,
+			AdapterID:   adapter.ID,
 		})
 		if cErr == nil && !in.ReplaceExisting {
 			return FulfillResult{}, ErrSecretRuleConflict
@@ -530,6 +555,12 @@ func FulfillRequest(ctx context.Context, pool *pgxpool.Pool, ring *secrets.KeyRi
 			return FulfillResult{}, err
 		}
 	}
+	if mitmproxy.IsGiteaAdapter(adapter.ID) {
+		if err := gitlabaccess.CheckGitea(ctx, q, in.WorkspaceID, uuid.UUID(claimed.BotID.Bytes), adapter.CanonicalOrigin()); err != nil {
+			failureCode = "secret_request.access_removed"
+			return FulfillResult{}, err
+		}
+	}
 
 	switch in.Scope {
 	case ScopeEphemeral:
@@ -569,6 +600,7 @@ func FulfillRequest(ctx context.Context, pool *pgxpool.Pool, ring *secrets.KeyRi
 			DomainMatch: adapter.Host,
 			PathPrefix:  "",
 			HeaderName:  adapter.HeaderName,
+			AdapterID:   adapter.ID,
 		})
 		if cErr == nil {
 			if !in.ReplaceExisting {
@@ -635,6 +667,7 @@ func FulfillRequest(ctx context.Context, pool *pgxpool.Pool, ring *secrets.KeyRi
 			DomainMatch: adapter.Host,
 			PathPrefix:  "",
 			HeaderName:  adapter.HeaderName,
+			AdapterID:   adapter.ID,
 		})
 		if cErr == nil {
 			if !in.ReplaceExisting {
@@ -702,8 +735,14 @@ func FulfillRequest(ctx context.Context, pool *pgxpool.Pool, ring *secrets.KeyRi
 		if err = q.BindWorkspaceSecretAdapter(ctx, db.BindWorkspaceSecretAdapterParams{WorkspaceID: wsPG, ID: toPGUUID(grantID), AdapterID: adapter.ID}); err != nil {
 			return FulfillResult{}, err
 		}
-		if err = q.UnblockGitLabWorkspaceSecretForBot(ctx, db.UnblockGitLabWorkspaceSecretForBotParams{WorkspaceID: wsPG, BotID: claimed.BotID, SecretID: toPGUUID(grantID)}); err != nil {
-			return FulfillResult{}, err
+		if mitmproxy.IsGitLabAdapter(adapter.ID) {
+			if err = q.UnblockGitLabWorkspaceSecretForBot(ctx, db.UnblockGitLabWorkspaceSecretForBotParams{WorkspaceID: wsPG, BotID: claimed.BotID, SecretID: toPGUUID(grantID)}); err != nil {
+				return FulfillResult{}, err
+			}
+		} else if mitmproxy.IsGiteaAdapter(adapter.ID) {
+			if err = q.UnblockGiteaWorkspaceSecretForBot(ctx, db.UnblockGiteaWorkspaceSecretForBotParams{WorkspaceID: wsPG, BotID: claimed.BotID, SecretID: toPGUUID(grantID)}); err != nil {
+				return FulfillResult{}, err
+			}
 		}
 	}
 
@@ -760,6 +799,8 @@ func FulfillRequest(ctx context.Context, pool *pgxpool.Pool, ring *secrets.KeyRi
 	continuation := fmt.Sprintf("Secret provided for adapter %s (%s); hidden from AI. Scope: %s.", adapter.ID, adapter.Host, in.Scope)
 	if mitmproxy.IsGitLabAdapter(adapter.ID) {
 		continuation += " " + gitLabCLIHint(adapter.Host)
+	} else if mitmproxy.IsGiteaAdapter(adapter.ID) {
+		continuation += " " + giteaCLIHint(adapter.Host)
 	}
 	if completed.EnvPlaceholderName != "" && completed.PlaceholderValue != "" {
 		continuation += fmt.Sprintf(" Use environment placeholder %s=%s; the egress proxy injects the real credential outbound.", completed.EnvPlaceholderName, completed.PlaceholderValue)
@@ -1007,6 +1048,10 @@ func gitLabCLIHint(host string) string {
 	return fmt.Sprintf("Use GITLAB_HOST=%s and GITLAB_API_HOST=%s with HTTPS. Verify REST access with glab api user and Git HTTPS access with git ls-remote against the requested repository. Never run glab auth login with a real token.", host, host)
 }
 
+func giteaCLIHint(host string) string {
+	return fmt.Sprintf("Use GITEA_CLI_HOST=https://%s with HTTPS (or curl with Authorization: token $GITEA_TOKEN on /api/v1/). Verify REST access with gt api user and Git HTTPS access with git ls-remote against the requested repository. Never run gt auth login with a real token.", host)
+}
+
 func hostAllowedByEgressRow(row db.EgressRule, found bool, host string) bool {
 	if !found {
 		return false
@@ -1023,9 +1068,14 @@ func hostAllowedByEgressRow(row db.EgressRule, found bool, host string) bool {
 func formatAdapterSchemeSummary(a mitmproxy.HTTPSAdapter) string {
 	switch a.Scheme {
 	case mitmproxy.SchemeBasic:
-		return fmt.Sprintf("%s: Basic %s:<secret>", a.HeaderName, a.FixedUsername)
+		if a.FixedUsername != "" {
+			return fmt.Sprintf("%s: Basic %s:<secret>", a.HeaderName, a.FixedUsername)
+		}
+		return fmt.Sprintf("%s: Basic <username>:<secret>", a.HeaderName)
 	case mitmproxy.SchemeRaw:
 		return fmt.Sprintf("%s: <secret>", a.HeaderName)
+	case mitmproxy.SchemeToken:
+		return fmt.Sprintf("%s: token <secret>", a.HeaderName)
 	default:
 		return fmt.Sprintf("%s: Bearer <secret>", a.HeaderName)
 	}
@@ -1037,6 +1087,8 @@ func mapProxySchemeToDB(s mitmproxy.AuthScheme) string {
 		return "basic"
 	case mitmproxy.SchemeRaw:
 		return "header"
+	case mitmproxy.SchemeToken:
+		return "token"
 	default:
 		return "bearer"
 	}

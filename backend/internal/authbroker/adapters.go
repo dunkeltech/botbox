@@ -75,6 +75,19 @@ var reviewedLoginAdapters = map[string]LoginAdapter{
 		SubmitSelector:   "input[type='submit']",
 		SessionTTL:       DefaultBrokerSessionTTL,
 	},
+	"gitea_web": {
+		ID:               "gitea_web",
+		Label:            "Gitea Web Sign-In",
+		Origin:           "",
+		LoginPath:        "/user/login",
+		FormActionOrigin: "",
+		FormActionPath:   "/user/login",
+		AllowedRedirects: nil,
+		UsernameSelector: "input[name='user_name']",
+		PasswordSelector: "input[name='password']",
+		SubmitSelector:   "button[type='submit']",
+		SessionTTL:       DefaultBrokerSessionTTL,
+	},
 }
 
 // LookupLoginAdapter returns a reviewed browser login adapter by ID.
@@ -86,7 +99,7 @@ func LookupLoginAdapter(id string) (LoginAdapter, bool) {
 	return a, true
 }
 
-// ResolveLoginAdapter binds reviewed GitLab behavior to an exact HTTPS origin.
+// ResolveLoginAdapter binds reviewed GitLab or Gitea behavior to an exact HTTPS origin.
 // Authorization of a custom instance is a separate workspace and operator policy check.
 func ResolveLoginAdapter(id, rawOrigin string) (LoginAdapter, error) {
 	a, ok := LookupLoginAdapter(id)
@@ -94,6 +107,9 @@ func ResolveLoginAdapter(id, rawOrigin string) (LoginAdapter, error) {
 		return LoginAdapter{}, ErrAdapterNotFound
 	}
 	if strings.TrimSpace(rawOrigin) == "" {
+		if a.ID == "gitea_web" {
+			return LoginAdapter{}, ErrNavigationForbidden
+		}
 		return a, nil
 	}
 	origin, err := StrictLoginOrigin(rawOrigin)
@@ -103,7 +119,7 @@ func ResolveLoginAdapter(id, rawOrigin string) (LoginAdapter, error) {
 	if origin == a.Origin {
 		return a, nil
 	}
-	if a.ID != "gitlab_web" {
+	if a.ID != "gitlab_web" && a.ID != "gitea_web" {
 		return LoginAdapter{}, ErrNavigationForbidden
 	}
 	a.Origin = origin
@@ -181,7 +197,7 @@ func (a LoginAdapter) MatchesFormDestination(pageURL, rawAction string) bool {
 }
 
 var sensitiveTextPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)(cookie|set-cookie|authorization|bearer\s+[a-z0-9._-]+|session[_-]?id\s*[:=]\s*[^\s;]+)`),
+	regexp.MustCompile(`(?i)(cookie|set-cookie|authorization|bearer\s+[a-z0-9._-]+|token\s+[a-z0-9._-]+|session[_-]?id\s*[:=]\s*[^\s;]+)`),
 	regexp.MustCompile(`(?i)(gh[pousr]_[A-Za-z0-9_]{8,}|glpat-[A-Za-z0-9_-]{8,})`),
 }
 

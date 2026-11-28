@@ -177,6 +177,9 @@ function stubSettingsFetch(options?: {
       if (url === '/api/workspaces/ws-1/bots/bot-1/gitlab-instances') {
         return Promise.resolve(jsonResponse({ instances: [] }, 200));
       }
+      if (url === '/api/workspaces/ws-1/bots/bot-1/gitea-instances') {
+        return Promise.resolve(jsonResponse({ instances: [] }, 200));
+      }
       if (url === '/api/workspaces/ws-1/bots/bot-1/mcp') {
         return Promise.resolve(jsonResponse({ servers: [] }, 200));
       }

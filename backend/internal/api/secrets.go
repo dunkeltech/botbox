@@ -126,7 +126,7 @@ func validateSecretInput(
 	}
 
 	if !scheme.Valid() {
-		return validatedSecretInput{}, "authScheme must be bearer, header or basic"
+		return validatedSecretInput{}, "authScheme must be bearer, header, basic or token"
 	}
 
 	headerName := ""
@@ -139,7 +139,7 @@ func validateSecretInput(
 	}
 
 	switch scheme {
-	case api.SecretAuthSchemeBearer:
+	case api.SecretAuthSchemeBearer, api.SecretAuthSchemeToken:
 		if headerName == "" {
 			headerName = "Authorization"
 		}
@@ -1352,6 +1352,9 @@ func NewBotEgressProxyHandler(deps BotEgressProxyDeps) (*mitmproxy.Handler, erro
 			for host := range access.publicHosts {
 				snap.PublicHosts = append(snap.PublicHosts, host)
 			}
+			for host := range access.giteaHosts {
+				snap.GiteaPublicHosts = append(snap.GiteaPublicHosts, host)
+			}
 			return snap, nil
 		},
 		OnAudit: func(ev mitmproxy.AuditEvent) {
@@ -1471,6 +1474,8 @@ func mapDBAuthScheme(scheme string) mitmproxy.AuthScheme {
 		return mitmproxy.SchemeRaw
 	case string(api.SecretAuthSchemeBasic):
 		return mitmproxy.SchemeBasic
+	case "token":
+		return mitmproxy.SchemeToken
 	default:
 		return mitmproxy.SchemeBearer
 	}

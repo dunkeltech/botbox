@@ -821,7 +821,7 @@ func (e *CDPBrowsingEngine) OpenTarget(ctx context.Context, workspaceID, botID, 
 	contextParams := map[string]any{"disposeOnDetach": false}
 	var publicProxy *publicOriginProxy
 	committed := false
-	if isCustomGitLab(adapter) {
+	if isCustomGitLab(adapter) || isCustomGitea(adapter) {
 		publicProxy, err = newPublicOriginProxy(adapter.Origin)
 		if err != nil {
 			return TargetBinding{}, err
@@ -1027,9 +1027,24 @@ func (e *CDPBrowsingEngine) AtomicBindAndFill(ctx context.Context, sessionID uui
 	return FillOutcome{
 		Binding:      after,
 		Submitted:    true,
-		RequiresMFA:  after.Origin == adapter.Origin && after.PageURL == liveBeforeSubmit.PageURL,
+		RequiresMFA:  requiresMFA(adapter, liveBeforeSubmit, after),
 		LandedOrigin: after.Origin,
 	}, nil
+}
+
+func requiresMFA(adapter LoginAdapter, before, after TargetBinding) bool {
+	if after.Origin != adapter.Origin {
+		return false
+	}
+	if after.PageURL == before.PageURL {
+		return true
+	}
+	if adapter.ID == "gitea_web" {
+		if u, err := url.Parse(after.PageURL); err == nil {
+			return strings.HasPrefix(u.Path, "/user/two_factor") || strings.HasPrefix(u.Path, "/user/webauthn")
+		}
+	}
+	return false
 }
 
 // Navigate moves the isolated broker target only to URLs allowed by the LoginAdapter.
