@@ -60,7 +60,9 @@ scoped strictly by `workspace_id`.
    with bounded timeouts and body limits.
 4. **Live revocation:** Revoking a grant or deleting either bot cancels active relay
    and worker streams immediately via `StreamRegistry` and a NATS revocation event,
-   closing in-flight HTTP connections.
+   closing in-flight HTTP connections. When Docker closes the HTTP relay's input
+   pipe, the relay process exits and releases its loopback socket even if the
+   destination is still connected.
 
 ## Consequences
 

@@ -43,20 +43,36 @@ func loopbackRelayScript(port int) string {
 		// A request must not be able to choose the in-sandbox connect target.
 		panic("relay port is not a fixed sandbox port")
 	}
-	return buildLoopbackRelayScript(port)
+	return buildLoopbackRelayScript(port, false)
 }
 
 func approvedLoopbackRelayScript(port int) (string, error) {
 	if err := sandboxaccess.ValidatePort(port); err != nil {
 		return "", err
 	}
-	return buildLoopbackRelayScript(port), nil
+	return buildLoopbackRelayScript(port, true), nil
 }
 
-func buildLoopbackRelayScript(port int) string {
+func buildLoopbackRelayScript(port int, exitOnInputClose bool) string {
+	inputWatcher := ""
+	if exitOnInputClose {
+		// The HTTP transport closes the entire exec stream on cancellation.
+		// Watch its input pipe independently of blocked socket or stdout I/O.
+		inputWatcher = `
+import select
+
+def exit_on_input_close():
+    poller = select.poll()
+    poller.register(0, select.POLLHUP | select.POLLERR)
+    poller.poll()
+    os._exit(0)
+
+threading.Thread(target=exit_on_input_close, daemon=True).start()
+`
+	}
 	return `
 import os, socket, threading
-s = socket.create_connection(("127.0.0.1", ` + strconv.Itoa(port) + `))
+` + inputWatcher + `s = socket.create_connection(("127.0.0.1", ` + strconv.Itoa(port) + `))
 s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 def upload():
     try:

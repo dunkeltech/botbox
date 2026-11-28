@@ -12,12 +12,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/google/uuid"
 
 	"github.com/dunkeltech/botbox/backend/internal/compute"
 	agentv1 "github.com/dunkeltech/botbox/backend/internal/gen/proto/agent/v1"
@@ -432,6 +434,70 @@ func TestDialApprovedLoopbackPortValidationAndTunnel(t *testing.T) {
 	}
 	if !strings.Contains(string(body), "8080") || !strings.Contains(string(body), "127.0.0.1") {
 		t.Fatalf("unexpected loopback script body = %s", body)
+	}
+	if !strings.Contains(string(body), "exit_on_input_close") {
+		t.Fatal("approved HTTP tunnel must stop when its exec input closes")
+	}
+	for _, fixedRelay := range []string{agentRelayScript, websockifyRelayScript} {
+		if strings.Contains(fixedRelay, "exit_on_input_close") || !strings.Contains(fixedRelay, "socket.SHUT_WR") {
+			t.Fatal("fixed agent and desktop tunnels must retain their half-close behavior")
+		}
+	}
+}
+
+func TestApprovedLoopbackRelayExitsOnInputEOF(t *testing.T) {
+	if os.Getenv("BOTBOX_DOCKER_SMOKE") != "1" {
+		t.Skip("set BOTBOX_DOCKER_SMOKE=1 after building sandbox-image")
+	}
+	script, err := approvedLoopbackRelayScript(18080)
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := os.Getenv("BOTBOX_DOCKER_SMOKE_SANDBOX_IMAGE")
+	if image == "" {
+		image = "botbox/sandbox:dev"
+	}
+	// Keep the destination open so EOF on the attach input is the only event
+	// that can release the relay. Synchronize both directions before closing it.
+	const fixture = `
+import select, socket, subprocess, sys
+
+with socket.socket() as server:
+    server.settimeout(5)
+    server.bind(("127.0.0.1", 18080))
+    server.listen()
+    with subprocess.Popen([sys.executable, "-c", sys.argv[1]],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as relay:
+        try:
+            peer, _ = server.accept()
+            with peer:
+                peer.settimeout(5)
+                relay.stdin.write(b"a")
+                relay.stdin.flush()
+                assert peer.recv(1) == b"a", "relay did not forward input"
+                peer.sendall(b"b")
+                assert select.select([relay.stdout], [], [], 5)[0], "relay did not forward output"
+                assert relay.stdout.read(1) == b"b", "relay output was incorrect"
+                relay.stdin.close()
+                assert relay.wait(timeout=3) == 0, "relay did not exit cleanly"
+                assert peer.recv(1) == b"", "relay left the destination socket open"
+        finally:
+            if relay.poll() is None:
+                relay.kill()
+`
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+	container := "botbox-http-relay-test-" + uuid.NewString()
+	t.Cleanup(func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = exec.CommandContext(cleanup, "docker", "rm", "--force", container).Run() //nolint:gosec // test-owned container
+	})
+	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--pull=never", "--network", "none", //nolint:gosec // local test image and fixed fixture
+		"--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+		"--name", container, "--entrypoint", "/usr/bin/python3", image, "-c", fixture, script)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("HTTP relay EOF: %v\n%s", err, out)
 	}
 }
 
