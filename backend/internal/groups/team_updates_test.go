@@ -15,6 +15,7 @@ import (
 
 func TestTeamToolArguments(t *testing.T) {
 	turn := uuid.New()
+	destBot := uuid.New()
 	for _, tt := range []struct {
 		name, tool, args string
 		valid            bool
@@ -33,10 +34,12 @@ func TestTeamToolArguments(t *testing.T) {
 		{"foreign turn", TeamProgressTool, `{"text":"Fake progress","turn_id":"` + uuid.NewString() + `"}`, false},
 		{"trailing object", TeamProgressTool, `{"text":"done"}{}`, false},
 		{"unknown tool", "other_tool", `{"text":"done"}`, false},
-		{"valid sandbox access", SandboxAccessTool, `{"destination_bot":"Ferrit","port":8080,"reason":"Check local preview","turn_id":"` + turn.String() + `"}`, true},
-		{"sandbox access missing reason", SandboxAccessTool, `{"destination_bot":"Ferrit","port":8080}`, false},
-		{"sandbox access blank dest", SandboxAccessTool, `{"destination_bot":"  ","port":8080,"reason":"Check"}`, false},
-		{"sandbox access string port", SandboxAccessTool, `{"destination_bot":"Ferrit","port":"8080","reason":"Check"}`, false},
+		{"valid sandbox access", SandboxAccessTool, `{"destination_bot_id":"` + destBot.String() + `","port":8080,"reason":"Check local preview","turn_id":"` + turn.String() + `"}`, true},
+		{"sandbox access missing reason", SandboxAccessTool, `{"destination_bot_id":"` + destBot.String() + `","port":8080}`, false},
+		{"sandbox access name rejected", SandboxAccessTool, `{"destination_bot_id":"Ferrit","port":8080,"reason":"Check"}`, false},
+		{"sandbox access nil uuid rejected", SandboxAccessTool, `{"destination_bot_id":"` + uuid.Nil.String() + `","port":8080,"reason":"Check"}`, false},
+		{"sandbox access legacy destination_bot field rejected", SandboxAccessTool, `{"destination_bot":"` + destBot.String() + `","port":8080,"reason":"Check"}`, false},
+		{"sandbox access string port", SandboxAccessTool, `{"destination_bot_id":"` + destBot.String() + `","port":"8080","reason":"Check"}`, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := parseTeamToolArgs(tt.tool, json.RawMessage(tt.args), turn)
@@ -46,7 +49,7 @@ func TestTeamToolArguments(t *testing.T) {
 		})
 	}
 	for _, reserved := range []string{"5900", "6080", "9090", "9091", "9222", "0", "65536"} {
-		args := `{"destination_bot":"Ferrit","port":` + reserved + `,"reason":"Check"}`
+		args := `{"destination_bot_id":"` + destBot.String() + `","port":` + reserved + `,"reason":"Check"}`
 		if _, err := parseTeamToolArgs(SandboxAccessTool, json.RawMessage(args), turn); !errors.Is(err, ErrSandboxAccessPort) {
 			t.Fatalf("port %s error = %v, want ErrSandboxAccessPort", reserved, err)
 		}

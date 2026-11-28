@@ -138,52 +138,6 @@ func (q *Queries) DeleteSandboxHTTPGrant(ctx context.Context, arg DeleteSandboxH
 	return i, err
 }
 
-const findWorkspaceBotsByName = `-- name: FindWorkspaceBotsByName :many
-SELECT id, workspace_id, name, avatar_seed
-FROM bots
-WHERE workspace_id = $1
-  AND lower(name) = lower($2::text)
-ORDER BY created_at ASC
-LIMIT 2
-`
-
-type FindWorkspaceBotsByNameParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	Name        string      `json:"name"`
-}
-
-type FindWorkspaceBotsByNameRow struct {
-	ID          pgtype.UUID `json:"id"`
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	Name        string      `json:"name"`
-	AvatarSeed  string      `json:"avatar_seed"`
-}
-
-func (q *Queries) FindWorkspaceBotsByName(ctx context.Context, arg FindWorkspaceBotsByNameParams) ([]FindWorkspaceBotsByNameRow, error) {
-	rows, err := q.db.Query(ctx, findWorkspaceBotsByName, arg.WorkspaceID, arg.Name)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []FindWorkspaceBotsByNameRow
-	for rows.Next() {
-		var i FindWorkspaceBotsByNameRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.WorkspaceID,
-			&i.Name,
-			&i.AvatarSeed,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const getSandboxHTTPGrantByRoute = `-- name: GetSandboxHTTPGrantByRoute :one
 SELECT id, workspace_id, source_bot_id, destination_bot_id, destination_port, protocol, created_by, approval_id, created_at
 FROM sandbox_http_grants

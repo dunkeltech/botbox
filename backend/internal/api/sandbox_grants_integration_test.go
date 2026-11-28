@@ -651,7 +651,7 @@ func TestInChatSandboxHTTPApprovalGroupAndDM(t *testing.T) {
 	teamMCP := mcpproxy.TeamHandler(groups.TeamTools{Pool: h.pool}, ws, botA.Id)
 	callTeamMCP := func(turnID uuid.UUID, dest string, port int, reason string) string {
 		t.Helper()
-		rpcBody := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"request_sandbox_http_access","arguments":{"destination_bot":%q,"port":%d,"reason":%q,"turn_id":%q}}}`, dest, port, reason, turnID.String())
+		rpcBody := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"request_sandbox_http_access","arguments":{"destination_bot_id":%q,"port":%d,"reason":%q,"turn_id":%q}}}`, dest, port, reason, turnID.String())
 		req := httptest.NewRequest(http.MethodPost, "/team-mcp", bytes.NewBufferString(rpcBody))
 		rec := httptest.NewRecorder()
 		teamMCP.ServeHTTP(rec, req)
@@ -661,13 +661,13 @@ func TestInChatSandboxHTTPApprovalGroupAndDM(t *testing.T) {
 		return rec.Body.String()
 	}
 
-	// Bot A requests HTTP access to Ferrit :8080 inside group turn
-	res1 := callTeamMCP(groupTurnID, "Ferrit", 8080, "Run Playwright check on checkout preview")
+	// Bot A requests HTTP access to Ferrit :8080 by bot ID inside group turn
+	res1 := callTeamMCP(groupTurnID, botB.Id.String(), 8080, "Run Playwright check on checkout preview")
 	if !strings.Contains(res1, "pending_approval") {
 		t.Fatalf("expected pending_approval, got %s", res1)
 	}
 	// Duplicate call in same pending state deduplicates without stacking cards
-	res2 := callTeamMCP(groupTurnID, "Ferrit", 8080, "Run Playwright check on checkout preview")
+	res2 := callTeamMCP(groupTurnID, botB.Id.String(), 8080, "Run Playwright check on checkout preview")
 	if !strings.Contains(res2, `\"created\":false`) {
 		t.Fatalf("expected deduplicated approval, got %s", res2)
 	}
@@ -712,7 +712,7 @@ func TestInChatSandboxHTTPApprovalGroupAndDM(t *testing.T) {
 	if len(grants.Grants) != 1 || grants.Grants[0].DestinationPort != 8080 {
 		t.Fatalf("grants after approval = %+v", grants.Grants)
 	}
-	resAlready := callTeamMCP(groupTurnID, "Ferrit", 8080, "Run Playwright check on checkout preview")
+	resAlready := callTeamMCP(groupTurnID, botB.Id.String(), 8080, "Run Playwright check on checkout preview")
 	if !strings.Contains(resAlready, "already_granted") {
 		t.Fatalf("expected already_granted, got %s", resAlready)
 	}
@@ -788,17 +788,16 @@ func TestInChatSandboxHTTPApprovalGroupAndDM(t *testing.T) {
 		t.Fatalf("StartBotTurn DM: %v", err)
 	}
 
-	// Ambiguous case-insensitive destination name must fail without creating an approval;
-	// exact destination bot ID resolves unambiguously.
+	// Bot names are strictly rejected even when unique or duplicated; only destination_bot_id (UUID) is accepted.
 	_ = createSandboxTestBot(t, h, ws, owner.AccessToken, "ferrit", "ferrit-dup-003")
-	ambigRes := callTeamMCP(uuid.UUID(dmTurn.ID.Bytes), "Ferrit", 3000, "Inspect dev server")
-	if !strings.Contains(ambigRes, "multiple bots match that name") {
-		t.Fatalf("expected ambiguous destination error, got %s", ambigRes)
+	nameRejected := callTeamMCP(uuid.UUID(dmTurn.ID.Bytes), "Ferrit", 3000, "Inspect dev server")
+	if !strings.Contains(nameRejected, "invalid team tool arguments") {
+		t.Fatalf("expected invalid team tool arguments for bot name, got %s", nameRejected)
 	}
-	ambigInbox := h.request(http.MethodGet, base+"/approvals?status=pending", nil, owner.AccessToken, nil, false)
-	ambigInbox.decode(t, &appList)
+	nameInbox := h.request(http.MethodGet, base+"/approvals?status=pending", nil, owner.AccessToken, nil, false)
+	nameInbox.decode(t, &appList)
 	if len(appList.Approvals) != 0 {
-		t.Fatalf("ambiguous destination must not create approval, got %+v", appList.Approvals)
+		t.Fatalf("bot name target must not create approval, got %+v", appList.Approvals)
 	}
 
 	dmToolRes := callTeamMCP(uuid.UUID(dmTurn.ID.Bytes), botB.Id.String(), 3000, "Inspect dev server")

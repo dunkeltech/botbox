@@ -85,12 +85,4 @@ SELECT id, workspace_id, name, avatar_seed
 FROM bots
 WHERE workspace_id = $1 AND id = $2;
 
--- name: FindWorkspaceBotsByName :many
-SELECT id, workspace_id, name, avatar_seed
-FROM bots
-WHERE workspace_id = $1
-  AND lower(name) = lower(sqlc.arg(name)::text)
-ORDER BY created_at ASC
-LIMIT 2;
-
 -- SPDX-License-Identifier: AGPL-3.0-only

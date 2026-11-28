@@ -81,6 +81,11 @@ Code, identifiers, comments, commit messages, PRs, ADRs and docs are written in 
 - Follow `design/STYLEGUIDE.md` and use the tokens from `design/tokens.json`. Do not invent new colours or radii.
 - Accessibility: use real buttons, links and labels; text contrast ≥ 4.5:1; 44 px touch targets; visible focus; never colour alone for status.
 
+### 9. Reference bots by ID, never by name
+- Bot names are display labels only and are **not unique** within a workspace.
+- Whenever a bot is referenced in APIs, tool schemas, database queries, authorization checks, grants, events, routing, or internal protocols, always require and use `bot_id` (UUID, scoped by `workspace_id`) — **never** resolve or identify a bot by name.
+- Display the bot's name only for human-readable UI labels and chat copy, paired with its `bot_id` wherever an unambiguous target is needed (for example, in group rosters or prompts that instruct bots to call tools targeting another bot).
+
 ## Development
 
 ```bash
