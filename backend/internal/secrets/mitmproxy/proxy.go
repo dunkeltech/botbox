@@ -110,6 +110,9 @@ type Config struct {
 	OnAudit          func(AuditEvent)
 	AllowCustomPorts bool
 	Now              func() time.Time
+	// GitPushGate holds git-receive-pack requests on inspected connections
+	// until it allows them (ADR-0047). Nil forwards pushes unchecked.
+	GitPushGate GitPushGate
 }
 
 type pendingDial struct {
@@ -815,6 +818,16 @@ func (h *Handler) forwardMITMRequest(
 		}
 	} else {
 		stripBotboxPlaceholders(outReq.Header)
+	}
+
+	// Gate pushes whether or not a credential is injected: the client could
+	// carry its own, and the Git host may not protect the branch itself.
+	if h.cfg.GitPushGate != nil && isGitReceivePack(r) {
+		body, forward := h.gateGitPush(w, r, host)
+		if !forward {
+			return
+		}
+		outReq.Body = body
 	}
 
 	start := time.Now()

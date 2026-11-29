@@ -10,10 +10,8 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/dunkeltech/botbox/backend/internal/approvals"
 	"github.com/dunkeltech/botbox/backend/internal/authbroker"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
-	"github.com/dunkeltech/botbox/backend/internal/memory"
 	"github.com/dunkeltech/botbox/backend/internal/secretrequests"
 	"github.com/dunkeltech/botbox/backend/internal/secrets/mitmproxy"
 	"github.com/google/uuid"
@@ -81,13 +79,9 @@ func (s *turnEvents) emit(ctx context.Context, ev Event) error {
 					return err
 				}
 			}
+			// Protected pushes are held by the egress proxy, not matched in
+			// tool-call text (ADR-0047).
 			ev.Text = ev.ToolName + "\n" + string(ev.ToolInput)
-			// Memory entries describe policies, so approval scanning applies only to other tools.
-			if !memory.IsMemoryTool(ev.ToolName) {
-				if err := approvals.NoteTool(ctx, s.worker.Pool, s.turn, ev.Text, s.worker.Signal); err != nil {
-					return err
-				}
-			}
 		}
 		if err := s.persistTrace(ctx, ev, "bot", "tool", ev.Text); err != nil {
 			return err

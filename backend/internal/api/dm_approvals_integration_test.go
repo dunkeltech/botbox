@@ -295,7 +295,8 @@ func TestDirectMessageAskBeforeApprovals(t *testing.T) {
 	}
 	queue.jobs = queue.jobs[1:]
 
-	// 3) Verify push_protected and custom rules in DM + deny notice.
+	// 3) Verify custom rules in DM + deny notice. A push named in tool text
+	// opens no card: the egress proxy holds real pushes (ADR-0047).
 	toolInput = `{"command":"git push origin main"}`
 	replyText = "I am ready to delete the database now."
 	postDM("push and delete")
@@ -306,10 +307,9 @@ func TestDirectMessageAskBeforeApprovals(t *testing.T) {
 	}
 
 	pending = listApprovals(t, h, base, member.AccessToken, "pending")
-	pushCard := findApproval(t, pending, apigen.ApprovalKindPushProtected, "")
 	customCard := findApproval(t, pending, apigen.ApprovalKindCustom, "")
-	if pushCard.Branch == nil || *pushCard.Branch != "main" {
-		t.Fatalf("pushCard=%+v", pushCard)
+	if got := pushCards(pending, apigen.ApprovalStatusPending); len(got) != 0 {
+		t.Fatalf("tool text opened push cards: %+v", got)
 	}
 	if customCard.Label == nil || *customCard.Label != "delete the database" {
 		t.Fatalf("customCard=%+v", customCard)

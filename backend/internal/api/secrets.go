@@ -1245,6 +1245,9 @@ func NewBotEgressProxyHandler(deps BotEgressProxyDeps) (*mitmproxy.Handler, erro
 		Now:                nowFn,
 		PolicyFreshnessMax: deps.PolicyFreshnessMax,
 		OnPolicyAdopted:    deps.OnPolicyAdopted,
+		GitPushGate: func(ctx context.Context, push mitmproxy.GitPush) (mitmproxy.GitPushDecision, error) {
+			return approvals.GatePush(ctx, deps.Pool, deps.WorkspaceID, deps.BotID, push, deps.Notify)
+		},
 		DynamicPolicy: func(ctx context.Context) (mitmproxy.PolicySnapshot, error) {
 			snap := mitmproxy.PolicySnapshot{
 				Policy: mitmproxy.PolicyAllowlist,
