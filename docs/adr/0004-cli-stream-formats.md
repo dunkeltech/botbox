@@ -89,7 +89,48 @@ Keeping the stderr match was rejected because it misreads provider errors as
 tool denials. Taking failure from the exit code alone was rejected because
 agy exits 0 after a failed turn.
 
+### Codex MCP tool calls (2026-11-29)
+
+A Codex bot called `request_secret`. The tool answered "submitted", but no
+card appeared and the turn did not pause. The Codex parser only read
+`command_execution` and `agent_message` items and dropped every
+`mcp_tool_call` item. So the engine never saw a Codex MCP call, and the
+secret request card, which is created from the call event (ADR-0016), was
+never created. This was true with and without code mode. The other botbox
+tools (team, sandbox access, input requests, memory, broker) run their effect
+in the MCP server, so for them only the chat trace was missing.
+
+Codex 0.170 runs MCP tools inside its `exec` code-mode tool (JavaScript such
+as `await tools.mcp__botbox_desktop__request_secret({...})`). The session
+rollout shows the `exec` call, but `codex exec --json` never does. It reports
+one `mcp_tool_call` item for each call the script actually made, with the
+same fields as a direct call:
+
+- **Call.** `item.started` becomes `tool_call` with the item `id`, the name
+  `mcp__<server>__<tool>` (the same form as Claude and Pi, so the tool-name
+  checks apply unchanged) and `arguments` as the tool input. A completion
+  without a start still reports the call first. A repeated start for the same
+  ID is reported once.
+- **Result.** `item.completed` becomes `tool_result`. `status: "failed"` or an
+  `error` object marks an error, and the error message is the text. Only text
+  blocks of `result.content` are copied. Image data is skipped.
+- **Arguments.** They pass through as Codex sent them. A JSON string is not
+  decoded into an object, because the MCP server rejected that call.
+- **Invalid items.** An `mcp_tool_call` without `id`, `server` or `tool`, or
+  with content that is not a block list, is a format failure. Dropping it
+  could lose a secret request silently.
+- **Other item types.** Each item type decodes only its own fields, so a new
+  item type cannot abort the turn.
+
+Reading the `exec` script to find tool calls was rejected. The stream does
+not contain it, and the text cannot show whether a call ran: a call behind a
+false condition must not create a card. The fixtures
+`backend/internal/engine/testdata/codex_mcp_*.jsonl` were recorded from the
+pinned CLI against a fake Responses API.
+`images/sandbox/tests/codex_exec_mcp_contract.py` (`make test-sandbox-codex`)
+checks the same shape for each Codex update.
+
 ## Consequences
 
-- Adding or updating a CLI runner only touches `backend/internal/engine/stream.go` and its recorded fixtures in `backend/internal/engine/testdata/`.
+- Adding or updating a CLI runner only touches its parser in `backend/internal/engine/` (`stream.go`, `codex.go`, `agy.go`, `pi.go`) and its recorded fixtures in `backend/internal/engine/testdata/`.
 - Phase 5 can map `engine.Event` directly to chat streaming messages, approvals, and spend ledger accounting without vendor-specific logic.

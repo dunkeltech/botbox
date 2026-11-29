@@ -58,7 +58,8 @@ test-sandbox-cli:
 test-sandbox-codex:
 	@expected=$${CODEX_CLI_VERSION:-$$(sed -n 's/^ARG CODEX_CLI_VERSION=//p' images/sandbox/Dockerfile)}; \
 	test -n "$$expected" && \
-	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user bot --entrypoint python3 --mount "type=bind,src=$(CURDIR)/images/sandbox/tests/codex_subscription_contract.py,dst=/tmp/codex_subscription_contract.py,readonly" botbox/sandbox:dev /tmp/codex_subscription_contract.py "$$expected"
+	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user bot --entrypoint python3 --mount "type=bind,src=$(CURDIR)/images/sandbox/tests/codex_subscription_contract.py,dst=/tmp/codex_subscription_contract.py,readonly" botbox/sandbox:dev /tmp/codex_subscription_contract.py "$$expected" && \
+	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user bot --entrypoint python3 --mount "type=bind,src=$(CURDIR)/images/sandbox/tests/codex_exec_mcp_contract.py,dst=/tmp/codex_exec_mcp_contract.py,readonly" botbox/sandbox:dev /tmp/codex_exec_mcp_contract.py "$$expected"
 
 .PHONY: test-sandbox-pi
 test-sandbox-pi:

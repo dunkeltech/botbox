@@ -1,0 +1,8 @@
+{"type":"thread.started","thread_id":"01a227cc-e7f6-7000-b17e-72c9dc866c97"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_0","type":"command_execution","command":"/bin/bash -lc 'echo checking'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_0","type":"command_execution","command":"/bin/bash -lc 'echo checking'","aggregated_output":"checking\n","exit_code":0,"status":"completed"}}
+{"type":"item.started","item":{"id":"item_1","type":"mcp_tool_call","server":"botbox_desktop","tool":"request_secret","arguments":{"kind":"cli_egress","adapter_id":"gitea_api","target_origin":"https://gitea.example.org","env_placeholder_name":"GITEA_TOKEN","reason":"Verify Gitea API access with gt api user."},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"mcp_tool_call","server":"botbox_desktop","tool":"request_secret","arguments":{"kind":"cli_egress","adapter_id":"gitea_api","target_origin":"https://gitea.example.org","env_placeholder_name":"GITEA_TOKEN","reason":"Verify Gitea API access with gt api user."},"result":{"content":[{"type":"text","text":"Secret request submitted to chat. Waiting for human input."}],"structured_content":null},"error":null,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"Please submit the token in the secure prompt."}}
+{"type":"turn.completed","usage":{"input_tokens":16,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":6,"reasoning_output_tokens":0}}
