@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 )
 
@@ -152,7 +153,25 @@ func claudeBlockText(raw json.RawMessage) (string, error) {
 
 // ParseClaudeStream decodes NDJSON output from `claude -p --output-format stream-json`.
 func ParseClaudeStream(ctx context.Context, r io.Reader) ([]Event, error) {
-	return scanNDJSON(ctx, "claude", r, decodeClaudeLine)
+	return scanNDJSON(ctx, "claude", r, decodeClaudeLine, claudePayload)
+}
+
+var (
+	claudeImagePath       = []string{"message", "content", "[]", "source", "data"}
+	claudeResultImagePath = []string{"message", "content", "[]", "content", "[]", "source", "data"}
+)
+
+// claudePayload matches the strings in Claude records that decodeClaudeLine
+// never reads: base64 image and document data in message content, and all of
+// tool_use_result, Claude Code's structured copy of each tool result. Read
+// sends a photo of up to about 500 KB unchanged and puts it in both, so the
+// record is larger than maxStreamLineBytes (ADR-0004). Tool input and text
+// never match: the chat trace and secret request cards use them in full.
+func claudePayload(path []string, deep bool) bool {
+	if len(path) > 0 && path[0] == "tool_use_result" {
+		return true
+	}
+	return !deep && (slices.Equal(path, claudeImagePath) || slices.Equal(path, claudeResultImagePath))
 }
 
 func decodeClaudeLine(line []byte) ([]Event, error) {
@@ -279,12 +298,12 @@ func decodeClaudeLine(line []byte) ([]Event, error) {
 	return out, nil
 }
 
-func scanNDJSON(ctx context.Context, source string, r io.Reader, decode func([]byte) ([]Event, error)) ([]Event, error) {
+func scanNDJSON(ctx context.Context, source string, r io.Reader, decode func([]byte) ([]Event, error), payload payloadPaths) ([]Event, error) {
 	if r == nil {
 		return nil, fmt.Errorf("%s stream reader is nil", source)
 	}
 	var events []Event
-	err := consumeStreamLines(ctx, source, r, decode, func(event Event) error {
+	err := consumeStreamLines(ctx, source, r, decode, payload, func(event Event) error {
 		events = append(events, event)
 		return nil
 	})
@@ -299,6 +318,7 @@ func consumeStreamLines(
 	source string,
 	r io.Reader,
 	decode func([]byte) ([]Event, error),
+	payload payloadPaths,
 	emit func(Event) error,
 ) error {
 	reader := bufio.NewReaderSize(r, 64*1024)
@@ -307,9 +327,9 @@ func consumeStreamLines(
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("%s stream canceled: %w", source, err)
 		}
-		line, err := readBoundedLine(reader)
+		line, err := readRecord(reader, payload)
 		if err != nil && !errors.Is(err, io.EOF) {
-			if errors.Is(err, ErrLineTooLong) {
+			if errors.Is(err, ErrLineTooLong) || errors.Is(err, errInvalidString) {
 				err = WithFailureCode(FailureStreamFormat, err)
 			}
 			return fmt.Errorf("%s stream line %d: %w", source, record+1, err)

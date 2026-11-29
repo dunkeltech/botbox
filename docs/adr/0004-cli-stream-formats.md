@@ -130,6 +130,49 @@ pinned CLI against a fake Responses API.
 `images/sandbox/tests/codex_exec_mcp_contract.py` (`make test-sandbox-codex`)
 checks the same shape for each Codex update.
 
+### Claude image payloads (2026-11-29)
+
+After a host approval, a Claude Code bot resumed, downloaded a photo and
+opened it with Read. The turn failed with `engine.stream_format_invalid` at
+the tool result. Claude Code 2.1.323 writes that result as one stream-json
+record and puts the base64 image in it twice: in
+`message.content[].content[].source.data` and in `tool_use_result`, its
+structured copy of every tool result. A 457 KB photo made a 1.22 MB record,
+over the 1 MiB record cap, so the reader stopped with `ErrLineTooLong`.
+Claude Code sends images up to about 500 KB unchanged and re-encodes larger
+ones. The approval and `--resume` were not the cause. They only let the
+download through.
+
+The Claude reader now drops these payload strings while it reads a record
+(`backend/internal/engine/record.go`):
+
+- **Paths.** Every string below the top-level `tool_use_result`, and
+  `source.data` in `message.content[]` and `message.content[].content[]`.
+  The decoder reads none of them. They become `""`, and their bytes are never
+  held in memory.
+- **Cap.** The 1 MiB cap still applies to everything else: keys, numbers,
+  structure, text, tool input and tool result text. Tool input stays complete
+  because the chat trace and secret request cards (ADR-0016) read it.
+- **Validation.** Every string is checked for invalid escapes and control
+  characters, so the record is valid JSON exactly when the CLI output is. A
+  record that ends inside a string is still a format failure.
+- **Other CLIs.** Codex, agy and Pi keep the plain record cap.
+
+Raising the cap was rejected. PDF reads and MCP images can be much larger,
+and memory per turn would grow with them. Shortening every long string was
+rejected because it would cut tool input that secret request cards need.
+Skipping oversized records was rejected because it would silently lose tool
+results and accept garbage.
+
+The fixture `backend/internal/engine/testdata/claude_resume_image.jsonl.gz`
+is a resumed turn recorded from the pinned CLI against a fake Messages API.
+It is gzipped. The PNG uses stored deflate blocks with repeating pixels, so it
+stays large for Claude Code but small in git.
+`images/sandbox/tests/claude_resume_image_contract.py` (`make
+test-sandbox-cli`, now part of CI) checks the image paths for each Claude
+update. The agent still stops a turn after 8 MiB of CLI stdout, so a turn
+with about six such reads still fails.
+
 ## Consequences
 
 - Adding or updating a CLI runner only touches its parser in `backend/internal/engine/` (`stream.go`, `codex.go`, `agy.go`, `pi.go`) and its recorded fixtures in `backend/internal/engine/testdata/`.
