@@ -664,6 +664,7 @@ describe('turn failure recovery', () => {
       'engine.stream_format_invalid',
       "bot.Box could not read the bot's response",
     ],
+    ['engine.output_limit_exceeded', 'more output than one turn allows'],
     ['fixture-private-key', 'could not finish this turn'],
     ['__proto__', 'could not finish this turn'],
   ])('shows a safe recovery hint for %s', async (code, expected) => {

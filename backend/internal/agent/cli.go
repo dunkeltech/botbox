@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -193,7 +194,8 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	copyPipe := func(reader io.Reader, isStderr bool) {
+	var overLimit atomic.Bool
+	copyPipe := func(reader io.Reader, isStderr bool, limit int) {
 		defer wg.Done()
 		buffer := make([]byte, 32768)
 		total := 0
@@ -201,7 +203,10 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 			n, readErr := reader.Read(buffer)
 			if n > 0 {
 				total += n
-				if total > 8<<20 {
+				// Check before sending, so the API never receives more than
+				// limit bytes from an honest agent and can treat more as hostile.
+				if total > limit {
+					overLimit.Store(true)
 					cancel()
 					return
 				}
@@ -219,10 +224,15 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 		}
 	}
 	wg.Add(2)
-	go copyPipe(stdout, false)
-	go copyPipe(stderr, true)
+	go copyPipe(stdout, false, bots.MaxCLIStdoutBytes)
+	go copyPipe(stderr, true, bots.MaxCLIStderrBytes)
 	wg.Wait()
 	runErr := cmd.Wait()
+	if overLimit.Load() {
+		// A distinct code lets the worker report an output limit instead of
+		// a provider failure or a user stop.
+		return status.Error(codes.ResourceExhausted, "CLI output limit exceeded")
+	}
 	if ctx.Err() != nil {
 		return status.Error(codes.Canceled, "CLI turn interrupted")
 	}

@@ -170,8 +170,74 @@ It is gzipped. The PNG uses stored deflate blocks with repeating pixels, so it
 stays large for Claude Code but small in git.
 `images/sandbox/tests/claude_resume_image_contract.py` (`make
 test-sandbox-cli`, now part of CI) checks the image paths for each Claude
-update. The agent still stops a turn after 8 MiB of CLI stdout, so a turn
-with about six such reads still fails.
+update. The agent's 8 MiB output cap still stopped turns with about six
+such reads. The next section replaces it.
+
+### CLI output limits (2026-11-29)
+
+The agent stopped every CLI turn after 8 MiB of stdout or stderr and
+returned "CLI turn interrupted". The worker stored that as
+`engine.provider_failed`. Each Claude image Read is one 1.28 MB record, so a
+turn that opened about six photos was cut off. The worker no longer keeps
+those image bytes, but the agent still counted them.
+
+Two different things need a bound, and one byte count cannot cover both:
+
+- **Kept bytes.** Reply text, tool input and tool result text stay in worker
+  memory and are saved in the database. They should keep the old 8 MiB bound.
+- **Raw bytes.** The worker does not keep dropped payloads, but it still
+  receives and scans every byte. A dropped string has no size limit inside a
+  record, so only a raw limit bounds it.
+
+The agent runs as the `bot` user, the same user as the CLI and the bot's
+shell. A bot can stop the agent and serve its own, so the worker cannot rely
+on a limit that only the agent enforces.
+
+Decision:
+
+- **Record budget.** `engine.Stream` counts the stdout record bytes that reach
+  the decoder, after payloads are dropped. Over 8 MiB in one turn
+  (`maxTurnRecordBytes`), the turn stops. Codex, agy and Pi drop nothing, so
+  for them this is the old limit. Stderr is only drained and does not count.
+- **Raw limit.** 64 MiB of stdout and 8 MiB of stderr per turn
+  (`bots.MaxCLIStdoutBytes`, `bots.MaxCLIStderrBytes`). That is about 48 image
+  reads at the largest size Claude Code passes unchanged. The agent stops the
+  CLI process group before it sends a byte over the limit, and returns
+  `ResourceExhausted`. The worker counts the received bytes again and cancels
+  the call at the same limit, so a replaced agent cannot send more.
+- **Failure code.** Each of these stops fails the turn with
+  `engine.output_limit_exceeded`. The chat asks for smaller steps, for example
+  fewer images per message. The same stop no longer reads as a provider
+  failure.
+
+Cost: in tests, 64 MiB through the agent, gRPC and the record reader takes
+about 0.3 s. Memory stays bounded by the 1 MiB record cap and the 8 MiB
+record budget.
+
+Rejected options:
+
+- **Only a larger raw cap.** A turn could then keep 64 MiB of reply text and
+  tool output in memory and in the database.
+- **Rate limiting.** It does not bound the total, because a turn may run for
+  up to two hours. It slows the image bursts it should allow, and a runaway
+  CLI holds its worker slot until the timeout instead of failing at once.
+- **Filtering in the agent.** The agent would need the payload paths of every
+  CLI, so each CLI format change would need a new sandbox image. It would
+  save bandwidth, but the worker cannot trust the result and must parse and
+  bound the stream anyway.
+- **Only a kept-byte budget.** A bot could then send one endless dropped
+  string for the whole turn timeout.
+
+Tests use the recorded image fixture, repeated with new tool IDs
+(`enginetest.ClaudeImageReads`), and fake CLIs that only print files: eight
+image reads complete through the real agent, gRPC and the worker; endless
+image reads stop at the agent limit; endless reply text stops at the record
+budget; an agent that ignores the limit is stopped by the worker.
+
+Open: the metered LLM proxy rejects model requests over 8 MiB
+(`maxModelBodyBytes`). If Claude Code resends earlier images with each model
+request, one conversation can hold only about a dozen full-size images before
+the proxy rejects the request. This was not tested here.
 
 ## Consequences
 

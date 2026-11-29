@@ -166,7 +166,7 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 		}
 		slog.Warn("cli turn failed", "bot_id", s.BotID.String(), "err", cause)
 		switch engine.TurnFailureCode(runErr) {
-		case engine.FailureStreamFormat, engine.FailureAgyLoginRequired, engine.FailureCLIUnavailable:
+		case engine.FailureStreamFormat, engine.FailureOutputLimit, engine.FailureAgyLoginRequired, engine.FailureCLIUnavailable:
 			return runErr
 		}
 		return engine.WithFailureCode(engine.FailureProvider, runErr)

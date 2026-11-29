@@ -243,10 +243,13 @@ func TestClaudeSonnetPreflightAndPrivateCredentials(t *testing.T) {
 		t.Fatal("malformed stream accepted")
 	}
 	run(engine.FailureStreamFormat)
+	// An output limit must not read as a provider failure.
+	computer.runErr = engine.WithFailureCode(engine.FailureOutputLimit, engine.ErrOutputLimit)
+	run(engine.FailureOutputLimit)
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
 	err = runCLITurn(canceled, pool, q, ring, computer, session, func(engine.Event) error { return nil })
-	if !errors.Is(err, context.Canceled) || computer.calls != 4 {
+	if !errors.Is(err, context.Canceled) || computer.calls != 5 {
 		t.Fatal("canceled request reached CLI")
 	}
 }
