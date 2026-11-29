@@ -29,25 +29,74 @@ func TestContainsPhraseBoundaries(t *testing.T) {
 	}
 }
 
-func TestPushAndCustomMatchers(t *testing.T) {
-	raw := []byte(`[{"kind":"push_protected","label":""},{"kind":"push_protected","label":"release"},{"kind":"custom","label":"delete the database"},{"kind":"custom","label":""}]`)
-	push := pushMatchesFor(raw, "git\npush origin main")
-	if len(push) != 1 || push[0].Branch != "main" {
-		t.Fatalf("push=%+v", push)
-	}
-	release := pushMatchesFor(raw, "git\npush origin release")
-	if len(release) != 1 || release[0].Branch != "release" {
-		t.Fatalf("release=%+v", release)
-	}
-	if got := pushMatchesFor(raw, "status of main"); len(got) != 0 {
-		t.Fatalf("no push verb matched %+v", got)
-	}
+func TestCustomMatcher(t *testing.T) {
+	raw := []byte(`[{"kind":"push_protected","label":""},{"kind":"custom","label":"delete the database"},{"kind":"custom","label":""}]`)
 	custom := customMatchesText(raw, "Please delete the database tonight")
 	if len(custom) != 1 || custom[0].Label != "delete the database" {
 		t.Fatalf("custom=%+v", custom)
 	}
 	if got := customMatchesText(raw, "delete the datab"); len(got) != 0 {
 		t.Fatalf("partial custom %+v", got)
+	}
+	// Push rules are enforced by the proxy, so tool text never opens a card.
+	if got := customMatchesText(raw, "git push origin main"); len(got) != 0 {
+		t.Fatalf("push text matched %+v", got)
+	}
+}
+
+func TestProtectedBranches(t *testing.T) {
+	cases := []struct {
+		name  string
+		rules []string
+		ref   string
+		want  bool
+	}{
+		{name: "default main", rules: []string{`[{"kind":"push_protected"}]`}, ref: "refs/heads/main", want: true},
+		{name: "default master", rules: []string{`[{"kind":"push_protected","label":"  "}]`}, ref: "refs/heads/master", want: true},
+		{name: "default other", rules: []string{`[{"kind":"push_protected"}]`}, ref: "refs/heads/feature", want: false},
+		{name: "label replaces default", rules: []string{`[{"kind":"push_protected","label":"release"}]`}, ref: "refs/heads/main", want: false},
+		{name: "label", rules: []string{`[{"kind":"push_protected","label":"release"}]`}, ref: "refs/heads/release", want: true},
+		{name: "comma list", rules: []string{`[{"kind":"push_protected","label":"main, develop"}]`}, ref: "refs/heads/develop", want: true},
+		{name: "only commas", rules: []string{`[{"kind":"push_protected","label":" , "}]`}, ref: "refs/heads/main", want: true},
+		{name: "full ref label", rules: []string{`[{"kind":"push_protected","label":"refs/heads/prod"}]`}, ref: "refs/heads/prod", want: true},
+		{name: "case", rules: []string{`[{"kind":"push_protected"}]`}, ref: "refs/heads/Main", want: true},
+		{name: "case in prefix", rules: []string{`[{"kind":"push_protected"}]`}, ref: "refs/HEADS/main", want: true},
+		{name: "nested name", rules: []string{`[{"kind":"push_protected"}]`}, ref: "refs/heads/team/main", want: false},
+		{name: "tag", rules: []string{`[{"kind":"push_protected"}]`}, ref: "refs/tags/main", want: false},
+		{name: "agit review ref", rules: []string{`[{"kind":"push_protected"}]`}, ref: "refs/for/main", want: false},
+		{name: "other kinds", rules: []string{`[{"kind":"custom","label":"main"},{"kind":"new_host"}]`}, ref: "refs/heads/main", want: false},
+		{name: "no rules", rules: []string{`[]`}, ref: "refs/heads/main", want: false},
+		{name: "invalid json", rules: []string{`{`}, ref: "refs/heads/main", want: false},
+		{name: "union", rules: []string{`[]`, `{`, `[{"kind":"push_protected","label":"prod"}]`}, ref: "refs/heads/prod", want: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raws := make([][]byte, 0, len(tc.rules))
+			for _, rule := range tc.rules {
+				raws = append(raws, []byte(rule))
+			}
+			if _, got := protectedBranch(protectedBranches(raws...), tc.ref); got != tc.want {
+				t.Fatalf("protected=%v", got)
+			}
+		})
+	}
+}
+
+func TestPushCardContent(t *testing.T) {
+	old := "1111111111111111111111111111111111111111"
+	next := "2222222222222222222222222222222222222222"
+	zero := "0000000000000000000000000000000000000000"
+	for _, tc := range []struct {
+		old, next, want string
+	}{
+		{old, next, "Protected push · main\ngitea.example.org/team/app · 1111111 → 2222222"},
+		{zero, next, "Protected push · main\ngitea.example.org/team/app · new branch at 2222222"},
+		{old, zero, "Protected push · main\ngitea.example.org/team/app · delete at 1111111"},
+	} {
+		card := Card{Kind: kindPushProtected, Branch: "main", Repository: "gitea.example.org/team/app", OldOID: tc.old, NewOID: tc.next}
+		if got := cardContent(card); got != tc.want {
+			t.Fatalf("content=%q want %q", got, tc.want)
+		}
 	}
 }
 

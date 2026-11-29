@@ -37,7 +37,8 @@ const (
 var ErrSandboxApprovalTurnLimit = errors.New("sandbox HTTP approval limit reached for this turn")
 
 // Card is one ask-before request. TriggerMessageID is the user or bot text
-// the resumed turn reads. It is not the approval card itself.
+// the resumed turn reads. It is not the approval card itself. A push card
+// also names the exact ref update it allows (ADR-0047).
 type Card struct {
 	WorkspaceID      pgtype.UUID
 	ConversationID   pgtype.UUID
@@ -47,6 +48,11 @@ type Card struct {
 	Host             string
 	Branch           string
 	Label            string
+	Repository       string
+	Ref              string
+	OldOID           string
+	NewOID           string
+	TurnID           string
 }
 
 type askRule struct {
@@ -68,6 +74,10 @@ type cardPayload struct {
 	Protocol           string `json:"protocol,omitempty"`
 	InternalURL        string `json:"internalUrl,omitempty"`
 	Reason             string `json:"reason,omitempty"`
+	Repository         string `json:"repository,omitempty"`
+	Ref                string `json:"ref,omitempty"`
+	OldOID             string `json:"oldOid,omitempty"`
+	NewOID             string `json:"newOid,omitempty"`
 	TriggerMessageID   string `json:"triggerMessageId,omitempty"`
 	TurnID             string `json:"turnId,omitempty"`
 }
@@ -92,7 +102,12 @@ func Open(ctx context.Context, q *db.Queries, card Card) ([]uuid.UUID, error) {
 		Host:             card.Host,
 		Branch:           card.Branch,
 		Label:            card.Label,
+		Repository:       card.Repository,
+		Ref:              card.Ref,
+		OldOID:           card.OldOID,
+		NewOID:           card.NewOID,
 		TriggerMessageID: triggerID(card.TriggerMessageID),
+		TurnID:           card.TurnID,
 	})
 	if err != nil {
 		return nil, err
@@ -201,27 +216,6 @@ func NoteBlockedHost(ctx context.Context, pool *pgxpool.Pool, workspaceID, botID
 	return nil
 }
 
-// NoteTool records a push_protected card from a tool-call sentence. The card
-// is the gate: bot.Box does not push, and a write failure fails the turn.
-func NoteTool(ctx context.Context, pool *pgxpool.Pool, turn db.BotTurn, text string, signal notify.Signal) error {
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	ids, err := note(ctx, db.New(tx), turn, func(raw []byte) []Card {
-		return pushMatchesFor(raw, text)
-	})
-	if err != nil {
-		return err
-	}
-	if err = tx.Commit(ctx); err != nil {
-		return err
-	}
-	signal.Send(ctx, uuid.UUID(turn.WorkspaceID.Bytes), uuid.UUID(turn.ConversationID.Bytes), ids)
-	return nil
-}
-
 // NoteReply records a matching custom card in the reply's finalization
 // transaction so an approval pause takes effect before planning a handoff.
 func NoteReply(ctx context.Context, q *db.Queries, turn db.BotTurn, text string) ([]uuid.UUID, error) {
@@ -284,40 +278,6 @@ func askRulesForConversation(ctx context.Context, q *db.Queries, workspaceID, co
 	}
 }
 
-func pushMatchesFor(raw []byte, text string) []Card {
-	if !containsToken(text, "push") {
-		return nil
-	}
-	var rules []askRule
-	if err := json.Unmarshal(raw, &rules); err != nil {
-		return nil
-	}
-	var out []Card
-	for _, rule := range rules {
-		if rule.Kind != kindPushProtected {
-			continue
-		}
-		label := strings.TrimSpace(rule.Label)
-		branch := ""
-		if label == "" {
-			switch {
-			case containsToken(text, "main"):
-				branch = "main"
-			case containsToken(text, "master"):
-				branch = "master"
-			default:
-				continue
-			}
-		} else if containsToken(text, label) {
-			branch = label
-		} else {
-			continue
-		}
-		out = append(out, Card{Kind: kindPushProtected, Branch: branch})
-	}
-	return out
-}
-
 func customMatchesText(raw []byte, text string) []Card {
 	var rules []askRule
 	if err := json.Unmarshal(raw, &rules); err != nil {
@@ -352,7 +312,10 @@ func cardContent(card Card) string {
 	case kindNewHost:
 		return "Allow host " + card.Host
 	case kindPushProtected:
-		return "Protected push · " + card.Branch
+		if card.Repository == "" {
+			return "Protected push · " + card.Branch
+		}
+		return "Protected push · " + card.Branch + "\n" + card.Repository + " · " + pushChange(card)
 	case kindCustom:
 		return card.Label
 	case kindMCPTool:
@@ -691,11 +654,6 @@ func normalizeHost(raw string) (string, bool) {
 		return "", false
 	}
 	return host, true
-}
-
-// containsToken reports a whole word. "main" does not match "remaining".
-func containsToken(text, token string) bool {
-	return containsPhrase(text, token)
 }
 
 // containsPhrase is a case-insensitive match bounded by non-letters.

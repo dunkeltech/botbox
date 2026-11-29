@@ -375,7 +375,7 @@
       "de": "Deutsch (de)",
       "fr": "Français (fr)"
     },
-    "askBeforeHelp": "Require human approval in 1:1 direct messages before the bot accesses new hosts, pushes to protected branches, or sends matching replies.",
+    "askBeforeHelp": "Require human approval in 1:1 direct messages before the bot accesses new hosts, pushes to protected branches, or sends matching replies. bot.Box holds Git pushes over HTTPS that use its credentials; changes made through a Git host's API, such as merging a pull request, are not held, so protect the branch on the Git host too.",
     "tabs": {
       "ariaLabel": "Bot configuration sections",
       "general": "General",
@@ -1640,7 +1640,7 @@
     "askBeforeHint": "Require human approval before these actions run.",
     "askBeforeBotHint": "Applies to 1:1 direct messages with this bot.",
     "askBeforeReadOnly": "Only workspace owners, admins, or the bot owner can change this bot's rules.",
-    "askPushBranchLabel": "Protected branch (optional)",
+    "askPushBranchLabel": "Protected branches (optional, comma-separated)",
     "askPushBranchPlaceholder": "main, master (default)",
     "askCustomLabel": "Custom phrase",
     "askCustomPlaceholder": "e.g. delete the database",

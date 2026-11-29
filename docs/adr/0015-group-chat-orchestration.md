@@ -9,6 +9,8 @@
 keeps the answer policies for human messages.
 [ADR-0028](0028-stop-private-chat-turns.md) scopes group chat stop requests
 to one running turn and orders cancellation against reply routing.
+[ADR-0047](0047-protected-branch-push-gate.md) replaces the text match for
+`push_protected` with a gate in the egress proxy.
 
 ## Context
 
@@ -118,8 +120,11 @@ block via a `new_host` approval requires bot-management rights (`owner`,
 `admin`, or bot-owning `member`; otherwise `403`), and wildcard blocks never
 narrow or clear through approval (`409`, card remains pending).
 
-`push_protected` stores a card and does not push. Protected branches stay on
-the git host. The bot setup copy says so.
+`push_protected` is enforced by the egress proxy, which holds a
+`git-receive-pack` request to a protected branch until a human approves that
+exact ref update ([ADR-0047](0047-protected-branch-push-gate.md)). Text in a
+tool call no longer opens this card. The bot setup copy names what the gate
+does not cover.
 
 `raise_budget` for a bot or workspace stays on the Phase 4 path (`budget_id`
 set, `conversation_id` null). A group cap uses the same table with

@@ -101,17 +101,14 @@ func TestPhase6ApprovalDecisions(t *testing.T) {
 			t.Fatalf("sandbox team tool left a generic trace: %q", message.Content)
 		}
 	}
+	// The egress proxy holds the push itself (ADR-0047). Text that only names
+	// a push must not open a card that a human could approve for nothing.
 	toolName = "git"
 	tool = "push origin main"
 	postGroup(t, h, base, member.AccessToken, push.Id, "@Atlas publish")
 	drainTurns(t, worker, queue, 2)
-	pushCard := findApproval(t, listApprovals(t, h, base, member.AccessToken, "pending"), apigen.ApprovalKindPushProtected, "")
-	if pushCard.Branch == nil || *pushCard.Branch != "main" || bytes.Contains(mustListBody(t, h, base, member.AccessToken), []byte("triggerMessageId")) {
-		t.Fatalf("push card leaked or branch=%v", pushCard.Branch)
-	}
-	pushed := getGroup(t, h, base, member.AccessToken, push.Id)
-	if !pushed.Paused || pushed.PauseReason != "approval" || !historyHas(groupHistory(t, h, base, member.AccessToken, push.Id), "Protected push · main") {
-		t.Fatalf("push pause=%s", mustJSON(pushed))
+	if pushed := getGroup(t, h, base, member.AccessToken, push.Id); pushed.Paused || len(pushCards(listApprovals(t, h, base, member.AccessToken, ""), apigen.ApprovalStatusPending)) != 0 {
+		t.Fatalf("tool text opened a push card: %s", mustJSON(pushed))
 	}
 
 	tool, reply = "", "please ship the release"
