@@ -100,6 +100,11 @@ type CreateInput struct {
 	TrySavedGitea      bool
 	Broker             authbroker.Client
 	Now                time.Time
+	// PrecedingReply is the bot text of the current run that was written
+	// before the request. The engine keeps reply text in memory until the
+	// turn ends, so it is saved here, before the card and in the same
+	// transaction, to keep the transcript in the order the bot wrote it.
+	PrecedingReply string
 }
 
 // CreateResult holds a new request and card, or safe guidance to try a saved credential.
@@ -342,6 +347,9 @@ func CreateRequest(ctx context.Context, pool *pgxpool.Pool, in CreateInput) (Cre
 		return CreateResult{}, err
 	}
 
+	if err = savePrecedingReply(ctx, q, wsPG, convPG, botPG, in.PrecedingReply); err != nil {
+		return CreateResult{}, err
+	}
 	msgID := uuid.New()
 	msgRow, err := q.CreateChatMessage(ctx, db.CreateChatMessageParams{
 		ID:             toPGUUID(msgID),
@@ -1107,6 +1115,28 @@ func secretRuleName(adapterID string, reqID pgtype.UUID) string {
 		idStr = idStr[:8]
 	}
 	return fmt.Sprintf("%s-%s", adapterID, idStr)
+}
+
+// savePrecedingReply stores the bot text written before a secret request so it
+// gets a lower message position than the request card.
+func savePrecedingReply(ctx context.Context, q *db.Queries, ws, conv, bot pgtype.UUID, content string) error {
+	if strings.TrimSpace(content) == "" {
+		return nil
+	}
+	_, err := q.CreateChatMessage(ctx, db.CreateChatMessageParams{
+		ID:             toPGUUID(uuid.New()),
+		WorkspaceID:    ws,
+		ConversationID: conv,
+		SenderType:     "bot",
+		SenderBotID:    bot,
+		Kind:           "text",
+		Content:        content,
+		Metadata:       []byte("{}"),
+	})
+	if err != nil {
+		return fmt.Errorf("persist reply before secret request: %w", err)
+	}
+	return nil
 }
 
 func toPGUUID(id uuid.UUID) pgtype.UUID {

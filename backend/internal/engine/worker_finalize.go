@@ -49,10 +49,7 @@ func (w *Worker) finalizeTurn(ctx context.Context, q *db.Queries, events *turnEv
 	}
 	var reply db.Message
 	if events.text.Len() > 0 {
-		content := events.text.String()
-		if kind == "group" {
-			content, _, _, _ = orchestrator.ExtractControlDirectives(content)
-		}
+		content := visibleReply(kind, events.text.String())
 		reply, err = q.CreateChatMessage(finalCtx, db.CreateChatMessageParams{
 			ID: pgID(uuid.New()), WorkspaceID: turn.WorkspaceID, ConversationID: turn.ConversationID,
 			SenderType: "bot", SenderBotID: turn.BotID, Kind: "text", Content: content, Metadata: []byte("{}"),
@@ -102,6 +99,15 @@ func (w *Worker) finalizeTurn(ctx context.Context, q *db.Queries, events *turnEv
 		AsOf:        pgtype.Timestamptz{Time: w.now(), Valid: true},
 	})
 	return events.publish(finalCtx, *events.session, Event{Kind: EventKindStatus, Status: "idle"})
+}
+
+// visibleReply removes group control lines, which are routing instructions
+// for the orchestrator and must not appear in the stored chat text.
+func visibleReply(kind, content string) string {
+	if kind == "group" {
+		content, _, _, _ = orchestrator.ExtractControlDirectives(content)
+	}
+	return content
 }
 
 func (w *Worker) routeDMReply(ctx context.Context, turn db.BotTurn, content string) error {
