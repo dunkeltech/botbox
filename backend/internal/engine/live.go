@@ -33,11 +33,12 @@ func Stream(ctx context.Context, cli string, stdout, stderr io.ReadCloser, emit 
 	var decode func([]byte) ([]Event, error)
 	var pi piStream
 	var agy agyStream
+	var codex codexStream
 	switch cli {
 	case "claude":
 		decode = decodeClaudeLine
 	case "codex":
-		decode = decodeCodexLine
+		decode = codex.parseLine
 	case "pi":
 		// Keep Pi's state for the full turn to distinguish transient and terminal errors.
 		decode = pi.parseLine
