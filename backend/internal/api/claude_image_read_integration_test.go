@@ -22,6 +22,7 @@ import (
 // it with Read. Claude Code wrote the image twice into one 1.28 MB stream
 // record, and the turn failed with engine.stream_format_invalid. The stream
 // was recorded from the pinned CLI and replays through the production adapter.
+// The agent's old 8 MiB output cap then stopped turns with about six reads.
 func TestClaudeImageReadCompletesTurn(t *testing.T) {
 	zr, err := gzip.NewReader(strings.NewReader(readEngineFixture(t, "claude_resume_image.jsonl.gz")))
 	if err != nil {
@@ -35,6 +36,15 @@ func TestClaudeImageReadCompletesTurn(t *testing.T) {
 	if !bytes.Contains(fixture, []byte(pngBase64Magic)) {
 		t.Fatal("recorded fixture no longer carries the image")
 	}
+	eightReads, err := enginetest.ClaudeImageReads(fixture, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Records the decoder reads count against the 8 MiB turn budget. This
+	// padding sits between the Read and the final reply.
+	lines := bytes.SplitAfter(fixture, []byte("\n"))
+	padding := strings.Repeat(`{"type":"fixture_padding","pad":"`+strings.Repeat("a", 64<<10)+`"}`+"\n", 130)
+	overBudget := string(bytes.Join(lines[:10], nil)) + padding + string(bytes.Join(lines[10:], nil))
 
 	queue := &fakeTurnQueue{}
 	h := newTestHarness(t, nil, harnessOpts{turnQueue: queue, chatLimit: 500})
@@ -56,6 +66,9 @@ func TestClaudeImageReadCompletesTurn(t *testing.T) {
 		wantCode     string
 	}{
 		{"recorded image read", string(fixture), "completed", ""},
+		// About 10 MB of stdout. Image bytes do not count against the budget.
+		{"eight image reads", string(eightReads), "completed", ""},
+		{"records over the turn budget", overBudget, "failed", engine.FailureOutputLimit},
 		// A record cut off inside the image still fails closed.
 		{"truncated image record", string(fixture[:bytes.Index(fixture, []byte(`"data":"`))+100_000]), "failed", engine.FailureStreamFormat},
 	} {

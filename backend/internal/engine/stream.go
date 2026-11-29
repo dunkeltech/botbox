@@ -17,6 +17,13 @@ import (
 // maxStreamLineBytes caps individual NDJSON records so malformed output cannot exhaust memory.
 const maxStreamLineBytes = 1 << 20
 
+// maxTurnRecordBytes caps the record bytes one turn passes to its decoder.
+// Reply text, tool input and tool results come from these bytes and stay in
+// memory or in the database, so the cap is the earlier 8 MiB raw output cap.
+// Payloads that readRecord drops do not count. The raw output limit in
+// bots.MaxCLIStdoutBytes bounds them instead (ADR-0004).
+const maxTurnRecordBytes = 8 << 20
+
 // Normalized bot engine stream event kinds emitted by all CLI adapters.
 const (
 	EventKindMessage        EventKind = "message"
@@ -32,6 +39,9 @@ const (
 
 // ErrLineTooLong indicates a single NDJSON line exceeded maxStreamLineBytes.
 var ErrLineTooLong = errors.New("stream line exceeds maximum allowed size")
+
+// ErrOutputLimit indicates that a turn's CLI output exceeded a per-turn limit.
+var ErrOutputLimit = errors.New("CLI turn output exceeds maximum allowed size")
 
 // IsRequestSecretTool reports whether a normalized tool name targets the
 // zero-context secret request tool across CLI MCP servers.
@@ -322,7 +332,7 @@ func consumeStreamLines(
 	emit func(Event) error,
 ) error {
 	reader := bufio.NewReaderSize(r, 64*1024)
-	record := 0
+	record, kept := 0, 0
 	for {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("%s stream canceled: %w", source, err)
@@ -336,6 +346,9 @@ func consumeStreamLines(
 		}
 		if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 && decode != nil {
 			record++
+			if kept += len(trimmed); kept > maxTurnRecordBytes {
+				return fmt.Errorf("%s stream line %d: %w", source, record, WithFailureCode(FailureOutputLimit, ErrOutputLimit))
+			}
 			events, decodeErr := decode(trimmed)
 			if decodeErr != nil {
 				if !errors.Is(decodeErr, context.Canceled) {

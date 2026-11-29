@@ -7,9 +7,12 @@ import (
 	"errors"
 	"io"
 
+	"github.com/dunkeltech/botbox/backend/internal/bots"
 	"github.com/dunkeltech/botbox/backend/internal/compute"
 	"github.com/dunkeltech/botbox/backend/internal/engine"
 	agentv1 "github.com/dunkeltech/botbox/backend/internal/gen/proto/agent/v1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // RunCLI streams a sandbox CLI turn through the authenticated agent connection.
@@ -41,10 +44,15 @@ func (d *Driver) RunCLIWithSubscription(ctx context.Context, id compute.EnvID, c
 			_ = errWriter.CloseWithError(finalErr)
 			finished <- finalErr
 		}()
+		var stdoutBytes, stderrBytes int
 		for {
 			frame, recvErr := stream.Recv()
 			if recvErr != nil {
-				if !errors.Is(recvErr, io.EOF) {
+				switch {
+				case status.Code(recvErr) == codes.ResourceExhausted:
+					// The agent stopped the CLI at its output limit.
+					finalErr = engine.WithFailureCode(engine.FailureOutputLimit, recvErr)
+				case !errors.Is(recvErr, io.EOF):
 					finalErr = recvErr
 				}
 				return
@@ -55,9 +63,15 @@ func (d *Driver) RunCLIWithSubscription(ctx context.Context, id compute.EnvID, c
 				}
 				return
 			}
-			writer := outWriter
+			writer, received, limit := outWriter, &stdoutBytes, bots.MaxCLIStdoutBytes
 			if frame.Stderr {
-				writer = errWriter
+				writer, received, limit = errWriter, &stderrBytes, bots.MaxCLIStderrBytes
+			}
+			// The agent runs as the bot user, so a bot can replace it. Its
+			// limit is checked again here to keep the worker bounded (ADR-0004).
+			if *received += len(frame.Data); *received > limit {
+				finalErr = engine.WithFailureCode(engine.FailureOutputLimit, engine.ErrOutputLimit)
+				return
 			}
 			if _, e := writer.Write(frame.Data); e != nil {
 				finalErr = e

@@ -1337,6 +1337,7 @@
     "credentialsUnavailable": "The provider credential could not be loaded. Ask an administrator to check its domain, scope and encryption configuration.",
     "providerFailed": "The model provider could not complete the request. Check its credentials, model and availability.",
     "streamFormatInvalid": "bot.Box could not read the bot's response. Send another message to try again. If this continues, ask an administrator to check CLI compatibility.",
+    "outputLimitExceeded": "The bot produced more output than one turn allows, so bot.Box stopped it. Ask for smaller steps, for example fewer images or files per message.",
     "guardrailBlocked": "A workspace LLM proxy guardrail blocked content in this model turn.",
     "openCredentials": "Open provider credentials",
     "openAgySetup": "Open Antigravity setup",
