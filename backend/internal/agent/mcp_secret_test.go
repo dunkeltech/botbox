@@ -148,16 +148,22 @@ func TestMCPRequestSecretCustomGitLabOrigin(t *testing.T) {
 	h := agent.NewMCPHandler(nil)
 	h.BrokerEnabled = true
 	for _, tt := range []struct {
-		adapter, origin string
-		valid           bool
+		kind, adapter, origin string
+		valid                 bool
 	}{
-		{"gitlab_web", "https://gitlab.example.org", true},
-		{"gitlab_web", "https://gitlab.example.org:8443", false},
-		{"gitlab_web", "https://gitlab.example.org/path", false},
-		{"github_web", "https://gitlab.example.org", false},
+		{"browser_login", "gitlab_web", "https://gitlab.example.org", true},
+		{"browser_login", "gitlab_web", "https://gitlab.example.org:8443", false},
+		{"browser_login", "gitlab_web", "https://gitlab.example.org/path", false},
+		{"browser_login", "github_web", "https://gitlab.example.org", false},
+		{"browser_login", "gitea_web", "https://gitea.example.org", true},
+		{"browser_login", "gitea_web", "", false},
+		{"browser_login", "gitea_web", "http://gitea.example.org", false},
+		{"cli_egress", "gitea_api", "https://gitea.example.org", true},
+		{"cli_egress", "gitea_git", "https://gitea.example.org", true},
+		{"cli_egress", "gitea_api", "", false},
 	} {
-		t.Run(tt.adapter+tt.origin, func(t *testing.T) {
-			raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "request_secret", "arguments": map[string]any{"kind": "browser_login", "adapter_id": tt.adapter, "target_origin": tt.origin, "reason": "Review project"}}})
+		t.Run(tt.kind+tt.adapter+tt.origin, func(t *testing.T) {
+			raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "request_secret", "arguments": map[string]any{"kind": tt.kind, "adapter_id": tt.adapter, "target_origin": tt.origin, "reason": "Review project"}}})
 			resp, ok := h.HandleMessage(context.Background(), raw)
 			if !ok || (resp.Error == nil) != tt.valid {
 				t.Fatalf("valid=%v rpc=%+v", tt.valid, resp.Error)

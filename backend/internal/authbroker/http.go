@@ -36,6 +36,8 @@ func mapServiceError(err error) (int, string, string) {
 		return http.StatusConflict, "session_already_used", err.Error()
 	case errors.Is(err, ErrBindingMismatch):
 		return http.StatusConflict, "binding_mismatch", err.Error()
+	case errors.Is(err, ErrLoginTimeout):
+		return http.StatusGatewayTimeout, "login_timeout", ErrLoginTimeout.Error()
 	case errors.Is(err, ErrTakeoverActive):
 		return http.StatusLocked, "takeover_active", err.Error()
 	case errors.Is(err, ErrCaptureSuppressed):
@@ -65,6 +67,8 @@ func errorFromCode(code, msg string) error {
 		return ErrSessionAlreadyUsed
 	case "binding_mismatch":
 		return ErrBindingMismatch
+	case "login_timeout":
+		return ErrLoginTimeout
 	case "takeover_active":
 		return ErrTakeoverActive
 	case "capture_suppressed":

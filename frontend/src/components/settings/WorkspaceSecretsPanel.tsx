@@ -190,6 +190,9 @@ export function WorkspaceSecretsPanel({
     if (secret.authScheme === 'bearer') {
       return tSecrets('injectionBearer');
     }
+    if (secret.authScheme === 'token') {
+      return tSecrets('injectionToken');
+    }
     if (secret.authScheme === 'header') {
       return tSecrets('injectionHeader', { headerName: secret.headerName });
     }
@@ -433,6 +436,7 @@ export function WorkspaceSecretsPanel({
                 <option value="bearer">{tSecrets('schemeBearer')}</option>
                 <option value="header">{tSecrets('schemeHeader')}</option>
                 <option value="basic">{tSecrets('schemeBasic')}</option>
+                <option value="token">{tSecrets('schemeToken')}</option>
               </Select>
             </div>
 

@@ -28,6 +28,9 @@ vi.mock('@/components/bots/BotBuilderForm', () => ({
 vi.mock('@/components/settings/BotGitLabInstancesPanel', () => ({
   BotGitLabInstancesPanel: () => null,
 }));
+vi.mock('@/components/settings/BotGiteaInstancesPanel', () => ({
+  BotGiteaInstancesPanel: () => null,
+}));
 vi.mock('@/components/bots/BotMCPProxyPanel', () => ({
   BotMCPProxyPanel: () => null,
 }));

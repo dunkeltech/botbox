@@ -16,6 +16,8 @@ func TestFailureCodesNeverExposeDependencyCauses(t *testing.T) {
 	}{
 		{gitlabaccess.ErrNotRegistered, "secret_request.gitlab_not_registered"},
 		{gitlabaccess.ErrNotAssigned, "secret_request.gitlab_not_assigned"},
+		{gitlabaccess.ErrGiteaNotRegistered, "secret_request.gitea_not_registered"},
+		{gitlabaccess.ErrGiteaNotAssigned, "secret_request.gitea_not_assigned"},
 		{gitlabaccess.ErrHostBlocked, "secret_request.host_not_allowed"},
 		{ErrRateLimited, "secret_request.rate_limited"},
 		{ErrInvalidInput, "secret_request.invalid_input"},

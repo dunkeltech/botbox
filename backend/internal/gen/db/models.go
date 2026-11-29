@@ -53,6 +53,12 @@ type Bot struct {
 	AskBefore          []byte             `json:"ask_before"`
 }
 
+type BotGiteaInstance struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	BotID       pgtype.UUID `json:"bot_id"`
+	Origin      string      `json:"origin"`
+}
+
 type BotGitlabInstance struct {
 	WorkspaceID pgtype.UUID `json:"workspace_id"`
 	BotID       pgtype.UUID `json:"bot_id"`
@@ -312,6 +318,17 @@ type Environment struct {
 	StartedAt           pgtype.Timestamptz `json:"started_at"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 	LastActivityAt      pgtype.Timestamptz `json:"last_activity_at"`
+}
+
+type GiteaInstance struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Origin      string      `json:"origin"`
+	Name        string      `json:"name"`
+}
+
+type GiteaKnownOrigin struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Origin      string      `json:"origin"`
 }
 
 type GitlabInstance struct {
@@ -669,4 +686,5 @@ type WorkspaceSecret struct {
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 	AdapterID       string             `json:"adapter_id"`
 	AuthKind        string             `json:"auth_kind"`
+	GiteaBotID      pgtype.UUID        `json:"gitea_bot_id"`
 }

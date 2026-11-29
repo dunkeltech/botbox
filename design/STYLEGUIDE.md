@@ -380,9 +380,9 @@ The bot **Secrets & network** view (`#31`, Stitch screen `9134a93a74a544c4876436
 - **Pending enforcement** (`202 Accepted` while waiting on the running proxy) uses dashed `amber-line` / `amber-on-dark` (`Saved · proxy pending`) and never displays an `applied` badge (`mint-soft` / `green-600`) until proxy acknowledgement is confirmed.
 - **Conflicts & unknown state** (`409 policy_conflict`, Undo divergence, or failed reconciliation after an interrupted save) surface translated `amber-tint` alerts; failed reconciliation locks further policy writes behind an explicit **Reload policy** action until authoritative state reloads.
 
-### Self-hosted GitLab login destinations
+### Self-hosted GitLab and Gitea destinations
 
-Workspace settings show named GitLab instances with their complete canonical
+Workspace settings show named GitLab and Gitea instances with their complete canonical
 HTTPS origin in monospace. Owners and admins can add and remove instances; members
 and viewers see the destinations without mutation controls. Bot settings offer labeled, 44 px checkbox targets to assign zero or more registered
 instances. Explain that explicit assignment and bot egress permission are both required;
@@ -393,9 +393,9 @@ focus. Removal copy states that active sessions are revoked and re-adding requir
 a new login. Secret dialogs continue to display the complete destination origin;
 credentials never appear in instance settings or chat cards.
 
-### GitLab CLI credential recovery
+### GitLab and Gitea CLI credential recovery
 
-The existing GitLab instance and bot-assignment panels cover browser, REST API and
+The existing GitLab and Gitea instance and bot-assignment panels cover browser, REST API and
 Git HTTPS access. Removing access explains that sessions, token grants and pending
 requests are revoked. Secret cards show the exact canonical origin and adapter.
 Group secret and broker dialogs name the bot that sent the selected request.

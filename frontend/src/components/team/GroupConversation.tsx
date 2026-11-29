@@ -585,9 +585,12 @@ export function GroupConversation({
         onClose={secretControl.closeModal}
         onOpenTakeover={secretControl.openTakeover}
         onCompleted={async () => {
-          await client.invalidateQueries({
-            queryKey: ['group-messages', workspaceId, group.id],
-          });
+          await Promise.all([
+            client.invalidateQueries({
+              queryKey: ['group-messages', workspaceId, group.id],
+            }),
+            client.invalidateQueries({ queryKey: ['groups', workspaceId] }),
+          ]);
         }}
       />
 

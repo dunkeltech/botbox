@@ -160,15 +160,23 @@ WHERE workspace_id = $1
   AND lower(domain_match) = lower(sqlc.arg(domain_match)::text)
   AND path_prefix = sqlc.arg(path_prefix)::text
   AND lower(header_name) = lower(sqlc.arg(header_name)::text)
+  AND (adapter_id = '' OR adapter_id = sqlc.arg(adapter_id)::text)
 LIMIT 1;
 
 -- name: FindConflictingWorkspaceSecret :one
 SELECT id
 FROM workspace_secrets
 WHERE workspace_id = $1
-  AND lower(domain_match) = lower(sqlc.arg(domain_match)::text)
-  AND path_prefix = sqlc.arg(path_prefix)::text
-  AND lower(header_name) = lower(sqlc.arg(header_name)::text)
+  AND CASE WHEN sqlc.arg(adapter_id)::text IN ('gitea_api', 'gitea_git')
+       THEN gitea_bot_id = sqlc.arg(bot_id)::uuid
+            AND domain_match = sqlc.arg(domain_match)::text
+            AND adapter_id = sqlc.arg(adapter_id)::text
+       ELSE gitea_bot_id IS NULL
+            AND lower(domain_match) = lower(sqlc.arg(domain_match)::text)
+            AND path_prefix = sqlc.arg(path_prefix)::text
+            AND lower(header_name) = lower(sqlc.arg(header_name)::text)
+            AND (adapter_id = '' OR adapter_id = sqlc.arg(adapter_id)::text)
+      END
 LIMIT 1;
 
 -- name: CreateSecretLease :one
@@ -261,9 +269,12 @@ INSERT INTO workspace_secrets (
     wrapped_dek,
     encrypted_value,
     masked_preview,
-    created_by
+    created_by,
+    gitea_bot_id
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, sqlc.narg(gitea_bot_id))
+ON CONFLICT (workspace_id, gitea_bot_id, domain_match, adapter_id)
+    WHERE gitea_bot_id IS NOT NULL DO NOTHING
 RETURNING *;
 
 -- name: ListSecretRequestsForConversation :many

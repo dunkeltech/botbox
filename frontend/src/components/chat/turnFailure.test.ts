@@ -8,6 +8,9 @@ it('uses public recovery copy for failures and never returns unknown dependency 
   expect(turnFailureKey('engine.interrupted')).toBe('turnInterrupted');
   expect(turnFailureKey('engine.guardrail_blocked')).toBe('guardrailBlocked');
   expect(turnFailureKey('budget_exceeded')).toBe('budgetExceeded');
+  expect(turnFailureKey('secret_request.login_timeout')).toBe(
+    'secretLoginTimeout',
+  );
   for (const code of [
     '',
     'constructor',

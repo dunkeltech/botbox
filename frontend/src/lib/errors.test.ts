@@ -29,6 +29,14 @@ it('explains host-wide sandbox capacity exhaustion clearly', () => {
   expect(messages.errors[key]).toMatch(/capacity limit/);
 });
 
+it('explains that a browser login timeout requires a new sign-in', () => {
+  const key = resolveErrorKey(
+    new ApiClientError(504, 'secret_request.login_timeout', 'timed out'),
+  );
+  expect(key).toBe('secretRequestLoginTimeout');
+  expect(messages.errors[key]).toMatch(/start a new sign-in/);
+});
+
 it('falls back to the generic message for unknown codes and non-API failures', () => {
   expect(
     resolveErrorKey(new ApiClientError(503, 'environment.unknown_reason', 'x')),

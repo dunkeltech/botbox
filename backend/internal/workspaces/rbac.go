@@ -27,6 +27,8 @@ const (
 	ActionManageWorkspace Action = "manage_workspace"
 	// ActionManageGitLabInstances allows registering and removing trusted GitLab origins.
 	ActionManageGitLabInstances Action = "manage_gitlab_instances"
+	// ActionManageGiteaInstances allows registering and removing trusted Gitea origins.
+	ActionManageGiteaInstances Action = "manage_gitea_instances"
 	// ActionManageMCPServers allows registering, syncing, and removing workspace MCP servers.
 	ActionManageMCPServers Action = "manage_mcp_servers"
 	// ActionManageGuardrails allows configuring workspace LLM proxy guardrail policies and rules.
@@ -81,7 +83,7 @@ func Can(role Role, action Action, isBotOwner bool) bool {
 		return true
 	case ActionManageWorkspace:
 		return role == RoleOwner
-	case ActionManageMembers, ActionManageInvitations, ActionManageGitLabInstances, ActionManageMCPServers, ActionManageGuardrails, ActionManageSandboxGrants, ActionViewAuditLog:
+	case ActionManageMembers, ActionManageInvitations, ActionManageGitLabInstances, ActionManageGiteaInstances, ActionManageMCPServers, ActionManageGuardrails, ActionManageSandboxGrants, ActionViewAuditLog:
 		return role == RoleOwner || role == RoleAdmin
 	case ActionCreateBot, ActionFulfillSecretRequest:
 		return role == RoleOwner || role == RoleAdmin || role == RoleMember

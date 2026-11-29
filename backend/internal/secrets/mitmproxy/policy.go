@@ -38,6 +38,7 @@ type PolicySnapshot struct {
 	BlockedHosts       []string
 	Rules              []SecretRule
 	PublicHosts        []string
+	GiteaPublicHosts   []string
 	GitLabAllowedHosts []string
 }
 
@@ -46,6 +47,7 @@ func clonePolicySnapshot(snap PolicySnapshot) PolicySnapshot {
 		Policy:             snap.Policy,
 		Revision:           snap.Revision,
 		PublicHosts:        append([]string(nil), snap.PublicHosts...),
+		GiteaPublicHosts:   append([]string(nil), snap.GiteaPublicHosts...),
 		GitLabAllowedHosts: append([]string(nil), snap.GitLabAllowedHosts...),
 	}
 	if len(snap.AllowedHosts) > 0 {
@@ -241,7 +243,7 @@ func (h *Handler) firstHostRule(snap PolicySnapshot, host string) (SecretRule, b
 	var best SecretRule
 	bestScore := -1
 	for _, r := range snap.Rules {
-		if requiresPublic(snap, host) && !IsGitLabAdapter(r.AdapterID) {
+		if !isAllowedPublicAdapter(snap, host, r.AdapterID) {
 			continue
 		}
 		if !h.ruleActive(r) {
@@ -261,7 +263,11 @@ func (h *Handler) firstHostRule(snap PolicySnapshot, host string) (SecretRule, b
 		}
 	}
 	if bestScore < 0 && requiresPublic(snap, host) {
-		return SecretRule{AdapterID: "gitlab_api", DomainMatch: host, Port: "443"}, true
+		adapterID := "gitlab_api"
+		if hostInList(snap.GiteaPublicHosts, host) && !hostInList(snap.PublicHosts, host) {
+			adapterID = "gitea_api"
+		}
+		return SecretRule{AdapterID: adapterID, DomainMatch: host, Port: "443"}, true
 	}
 	return best, bestScore >= 0
 }
@@ -319,7 +325,7 @@ func (h *Handler) matchRuleForRequest(snap PolicySnapshot, host, port, method, c
 	var best SecretRule
 	bestScore := -1
 	for _, r := range snap.Rules {
-		if requiresPublic(snap, host) && !IsGitLabAdapter(r.AdapterID) {
+		if !isAllowedPublicAdapter(snap, host, r.AdapterID) {
 			continue
 		}
 		if r.DomainMatch == "" || !h.ruleActive(r) {
@@ -454,11 +460,25 @@ func (c *countingReadCloser) finish() {
 	})
 }
 
-func requiresPublic(snap PolicySnapshot, host string) bool {
-	for _, publicHost := range snap.PublicHosts {
-		if normalizeHostPattern(host) == normalizeHostPattern(publicHost) {
+func hostInList(list []string, host string) bool {
+	norm := normalizeHostPattern(host)
+	for _, entry := range list {
+		if norm == normalizeHostPattern(entry) {
 			return true
 		}
 	}
 	return false
+}
+
+func requiresPublic(snap PolicySnapshot, host string) bool {
+	return hostInList(snap.PublicHosts, host) || hostInList(snap.GiteaPublicHosts, host)
+}
+
+func isAllowedPublicAdapter(snap PolicySnapshot, host, adapterID string) bool {
+	inGitLab := hostInList(snap.PublicHosts, host)
+	inGitea := hostInList(snap.GiteaPublicHosts, host)
+	if !inGitLab && !inGitea {
+		return true
+	}
+	return (inGitLab && IsGitLabAdapter(adapterID)) || (inGitea && IsGiteaAdapter(adapterID))
 }

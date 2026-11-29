@@ -168,7 +168,7 @@ func TestGitPackResponseStillFailsClosed(t *testing.T) {
 func TestAdapterResponseLimits(t *testing.T) {
 	for _, adapter := range ListAdapters() {
 		wantLimit := int64(2 << 20)
-		if adapter.ID == "gitlab_git" {
+		if adapter.ID == "gitlab_git" || adapter.ID == "gitea_git" {
 			wantLimit = 64 << 20
 		}
 		if adapter.MaxResponseBytes != wantLimit {

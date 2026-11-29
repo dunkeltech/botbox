@@ -298,6 +298,75 @@ Restarting the API applies the database migration. The existing glab installatio
 in the bot's persistent home can be reused. Host integration tests use the glab
 package declared in `devenv.nix`; run `devenv shell -- make lint test`.
 
+## Self-hosted Gitea access
+
+Self-hosted Gitea installations use the same workspace registration, explicit bot
+assignment, isolated browser login, and proxy-mediated credential flows as
+self-hosted GitLab ([ADR-0046](../adr/0046-self-hosted-gitea-access.md)). No
+per-domain environment variable, IP address entry, or broker restart is needed.
+
+1. As a workspace owner or admin, open **Workspace settings → Integrations** and
+   register the instance under **Self-hosted Gitea** using its exact HTTPS origin
+   on port 443 (for example, `https://gitea.example.org`). Up to 20 origins may be
+   registered per workspace. Unlike GitLab, Gitea has no implicit SaaS default;
+   `https://gitea.com` can be registered explicitly if needed.
+2. Open each bot's **Integrations** settings, select its allowed Gitea instances
+   under **Gitea access**, and save. Assigning an instance does not expand the
+   bot's egress allowlist or override explicit blocks.
+3. Allow the Gitea hostname in that bot's **Secrets & network** egress policy.
+4. For browser access to private repositories, the bot calls `request_secret`
+   with `kind="browser_login"`, `adapter_id="gitea_web"`, and
+   `target_origin="https://gitea.example.org"`. The broker binds Chromium to
+   `/user/login` via a per-context public-DNS proxy (`<-loopback>`), supports
+   same-origin 2FA/WebAuthn takeover (`/user/two_factor`, `/user/webauthn`),
+   and exposes `broker_open`, `broker_read`, `broker_click`, and
+   `broker_screenshot`. If the site takes too long to respond after submission,
+   the broker closes the failed session and the bot can request a fresh sign-in.
+
+### gt, REST API, and Git HTTPS credentials
+
+API and Git HTTPS grants are requested and stored separately even on the same
+Gitea host:
+
+```json
+{
+  "kind": "cli_egress",
+  "adapter_id": "gitea_api",
+  "target_origin": "https://gitea.example.org",
+  "env_placeholder_name": "GITEA_TOKEN",
+  "reason": "Read Gitea issues and pull requests"
+}
+```
+
+- **`gitea_api`:** Defaults to `GITEA_TOKEN`. The egress proxy strips the
+  placeholder and injects `Authorization: token <secret>` only on `/api/v1/`
+  REST routes. Bots can use `gt` (`GITEA_CLI_HOST=https://gitea.example.org`
+  and `GITEA_TOKEN=botbox-placeholder-...`, e.g. `gt api user`) or `curl`
+  against `/api/v1/`. Never run `gt auth login` with a real token or store
+  tokens in files or command arguments.
+- **`gitea_git`:** Defaults to `GITEA_TOKEN` and injects `Authorization: Basic`
+  only on root-level smart-HTTP Git routes (`GET /<owner>/<repo>.git/info/refs`
+  and `POST /<owner>/<repo>.git/git-upload-pack` or `git-receive-pack`) with
+  the 64 MiB response limit. If a username is
+  entered in the approval dialog, the proxy sends `<username>:<token>`; if left
+  blank, it sends `<token>:x-oauth-basic`.
+
+Both storage scopes bind the credential to the requesting bot. Owners and admins
+can choose workspace storage to manage that bot's credential in workspace
+settings. Workspace-stored credentials created before bot binding require fresh
+approval.
+
+Removing a bot assignment revokes its `gitea_web` sessions and active leases,
+cancels pending requests, and deletes its saved credentials in both scopes.
+Removing a workspace instance applies the same revocation to every assigned bot.
+`gitea_known_origins` prevents legacy wildcard secrets from restoring access
+after removal. Re-adding access requires fresh approval.
+
+Private target IPs, custom CA roots, non-443 ports, subpath installations,
+cross-origin SSO, and SSH remain unsupported. Rebuild `make sandbox-image proxy-image`
+after updating the pinned `gt` binary or proxy rules; host integration tests use
+the `gt` package declared in `devenv.nix`.
+
 ## Inter-sandbox HTTP access
 
 Each bot computer stays on its own isolated internal Docker bridge ([ADR-0045](../adr/0045-inter-sandbox-http-grants.md)).

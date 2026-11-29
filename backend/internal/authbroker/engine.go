@@ -32,6 +32,8 @@ var (
 	ErrSessionAlreadyUsed = errors.New("broker session credentials already submitted")
 	// ErrBindingMismatch indicates the live page, frame, document, origin, or form changed before fill.
 	ErrBindingMismatch = errors.New("broker page binding mismatch")
+	// ErrLoginTimeout indicates the submitted login did not settle before the broker deadline.
+	ErrLoginTimeout = errors.New("browser login timed out")
 	// ErrNavigationForbidden indicates a bot or redirect attempted to leave adapter-approved HTTPS origins.
 	ErrNavigationForbidden = errors.New("broker navigation outside adapter origins")
 	// ErrActionForbidden indicates a blocked selector or sensitive read/inspect attempt.
@@ -736,23 +738,30 @@ func (e *CDPBrowsingEngine) getSession(sessionID uuid.UUID) (*cdpSessionState, e
 }
 
 func (e *CDPBrowsingEngine) inspectLive(ctx context.Context, c *cdpConn, sess *cdpSessionState) (TargetBinding, error) {
-	treeRaw, err := c.call(ctx, sess.CDPSessionID, "Page.getFrameTree", nil)
+	type frame struct {
+		ID       string `json:"id"`
+		LoaderID string `json:"loaderId"`
+		URL      string `json:"url"`
+	}
+	readFrame := func() (frame, error) {
+		treeRaw, err := c.call(ctx, sess.CDPSessionID, "Page.getFrameTree", nil)
+		if err != nil {
+			return frame{}, fmt.Errorf("%w: %v", ErrBindingMismatch, err)
+		}
+		var tree struct {
+			FrameTree struct {
+				Frame frame `json:"frame"`
+			} `json:"frameTree"`
+		}
+		if err := json.Unmarshal(treeRaw, &tree); err != nil {
+			return frame{}, ErrBindingMismatch
+		}
+		return tree.FrameTree.Frame, nil
+	}
+	f, err := readFrame()
 	if err != nil {
-		return TargetBinding{}, fmt.Errorf("%w: %v", ErrBindingMismatch, err)
+		return TargetBinding{}, err
 	}
-	var tree struct {
-		FrameTree struct {
-			Frame struct {
-				ID       string `json:"id"`
-				LoaderID string `json:"loaderId"`
-				URL      string `json:"url"`
-			} `json:"frame"`
-		} `json:"frameTree"`
-	}
-	if err := json.Unmarshal(treeRaw, &tree); err != nil {
-		return TargetBinding{}, ErrBindingMismatch
-	}
-	f := tree.FrameTree.Frame
 	u, err := url.Parse(f.URL)
 	if err != nil || !strings.EqualFold(u.Scheme, "https") {
 		return TargetBinding{}, ErrBindingMismatch
@@ -795,6 +804,12 @@ func (e *CDPBrowsingEngine) inspectLive(ctx context.Context, c *cdpConn, sess *c
 		return TargetBinding{}, ErrBindingMismatch
 	}
 
+	// A navigation between CDP calls can pair the previous URL with the new document token.
+	confirmed, err := readFrame()
+	if err != nil || confirmed != f {
+		return TargetBinding{}, ErrBindingMismatch
+	}
+
 	return TargetBinding{
 		TargetID:   sess.TargetID,
 		FrameID:    f.ID,
@@ -821,7 +836,7 @@ func (e *CDPBrowsingEngine) OpenTarget(ctx context.Context, workspaceID, botID, 
 	contextParams := map[string]any{"disposeOnDetach": false}
 	var publicProxy *publicOriginProxy
 	committed := false
-	if isCustomGitLab(adapter) {
+	if isCustomGitLab(adapter) || isCustomGitea(adapter) {
 		publicProxy, err = newPublicOriginProxy(adapter.Origin)
 		if err != nil {
 			return TargetBinding{}, err
@@ -954,27 +969,44 @@ func (e *CDPBrowsingEngine) AtomicBindAndFill(ctx context.Context, sessionID uui
 		return FillOutcome{}, ErrBindingMismatch
 	}
 
-	focusAndInsert := func(selector, val string) error {
+	findNode := func(selector string) (int, error) {
 		qRaw, qErr := c.call(ctx, sess.CDPSessionID, "DOM.querySelector", map[string]any{
 			"nodeId":   docRes.Root.NodeID,
 			"selector": selector,
 		})
 		if qErr != nil {
-			return ErrBindingMismatch
+			return 0, ErrBindingMismatch
 		}
 		var qRes struct {
 			NodeID int `json:"nodeId"`
 		}
 		if uErr := json.Unmarshal(qRaw, &qRes); uErr != nil || qRes.NodeID == 0 {
+			return 0, ErrBindingMismatch
+		}
+		return qRes.NodeID, nil
+	}
+	focusNode := func(nodeID int) error {
+		if _, fErr := c.call(ctx, sess.CDPSessionID, "DOM.focus", map[string]any{"nodeId": nodeID}); fErr != nil {
 			return ErrBindingMismatch
 		}
-		if _, fErr := c.call(ctx, sess.CDPSessionID, "DOM.focus", map[string]any{"nodeId": qRes.NodeID}); fErr != nil {
-			return ErrBindingMismatch
+		return nil
+	}
+	focusAndInsert := func(selector, val string) error {
+		nodeID, err := findNode(selector)
+		if err != nil {
+			return err
+		}
+		if err = focusNode(nodeID); err != nil {
+			return err
 		}
 		_, iErr := c.call(ctx, sess.CDPSessionID, "Input.insertText", map[string]any{"text": val})
 		return iErr
 	}
 
+	// Check that the form can be submitted before entering credentials.
+	if _, err := findNode(adapter.SubmitSelector); err != nil {
+		return FillOutcome{}, err
+	}
 	if username != "" && adapter.UsernameSelector != "" {
 		if err := focusAndInsert(adapter.UsernameSelector, username); err != nil {
 			return FillOutcome{}, err
@@ -995,41 +1027,72 @@ func (e *CDPBrowsingEngine) AtomicBindAndFill(ctx context.Context, sessionID uui
 	if err != nil || verifyBindingMatch(expected, liveBeforeSubmit, adapter) != nil {
 		return FillOutcome{}, ErrBindingMismatch
 	}
-	qRaw, err := c.call(ctx, sess.CDPSessionID, "DOM.querySelector", map[string]any{
-		"nodeId":   docRes.Root.NodeID,
-		"selector": adapter.SubmitSelector,
-	})
-	if err == nil {
-		var qRes struct {
-			NodeID int `json:"nodeId"`
-		}
-		if json.Unmarshal(qRaw, &qRes) == nil && qRes.NodeID != 0 {
-			_, _ = c.call(ctx, sess.CDPSessionID, "DOM.focus", map[string]any{"nodeId": qRes.NodeID})
-			_, _ = c.call(ctx, sess.CDPSessionID, "Input.dispatchKeyEvent", map[string]any{
-				"type": "keyDown",
-				"key":  "Enter",
-			})
-			_, _ = c.call(ctx, sess.CDPSessionID, "Input.dispatchKeyEvent", map[string]any{
-				"type": "keyUp",
-				"key":  "Enter",
-			})
-		}
+	submitNode, err := findNode(adapter.SubmitSelector)
+	if err != nil {
+		return FillOutcome{}, err
 	}
+	if err = focusNode(submitNode); err != nil {
+		return FillOutcome{}, err
+	}
+	if _, err = c.call(ctx, sess.CDPSessionID, "Input.dispatchKeyEvent", map[string]any{
+		"type": "keyDown", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "text": "\r",
+	}); err != nil {
+		return FillOutcome{}, ErrBindingMismatch
+	}
+	_, _ = c.call(ctx, sess.CDPSessionID, "Input.dispatchKeyEvent", map[string]any{
+		"type": "keyUp", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13,
+	})
 
 	e.mu.Lock()
 	sess.FillCount++
 	e.mu.Unlock()
 
-	after, _ := e.inspectLive(ctx, c, sess)
-	if after.Origin == "" {
-		after = liveBeforeSubmit
+	after, err := waitForSubmitLanding(ctx, liveBeforeSubmit, func(ctx context.Context) (TargetBinding, error) {
+		return e.inspectLive(ctx, c, sess)
+	})
+	if err != nil {
+		return FillOutcome{}, err
 	}
 	return FillOutcome{
 		Binding:      after,
 		Submitted:    true,
-		RequiresMFA:  after.Origin == adapter.Origin && after.PageURL == liveBeforeSubmit.PageURL,
+		RequiresMFA:  requiresMFA(adapter, liveBeforeSubmit, after),
 		LandedOrigin: after.Origin,
 	}, nil
+}
+
+func waitForSubmitLanding(ctx context.Context, before TargetBinding, inspect func(context.Context) (TargetBinding, error)) (TargetBinding, error) {
+	// Chromium can acknowledge the key event before the login POST commits.
+	ctx, cancel := context.WithTimeoutCause(ctx, 15*time.Second, ErrLoginTimeout)
+	defer cancel()
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		after, err := inspect(ctx)
+		if err == nil && (after.DocumentID != before.DocumentID || after.PageURL != before.PageURL) {
+			return after, nil
+		}
+		select {
+		case <-ctx.Done():
+			return TargetBinding{}, context.Cause(ctx)
+		case <-ticker.C:
+		}
+	}
+}
+
+func requiresMFA(adapter LoginAdapter, before, after TargetBinding) bool {
+	if after.Origin != adapter.Origin {
+		return false
+	}
+	if after.PageURL == before.PageURL {
+		return true
+	}
+	if adapter.ID == "gitea_web" {
+		if u, err := url.Parse(after.PageURL); err == nil {
+			return strings.HasPrefix(u.Path, "/user/two_factor") || strings.HasPrefix(u.Path, "/user/webauthn")
+		}
+	}
+	return false
 }
 
 // Navigate moves the isolated broker target only to URLs allowed by the LoginAdapter.

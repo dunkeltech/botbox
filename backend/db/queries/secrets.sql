@@ -149,6 +149,13 @@ FROM workspace_secrets
 WHERE workspace_id = $1
 ORDER BY created_at ASC, name ASC;
 
+-- name: ListWorkspaceSecretsForBot :many
+SELECT *
+FROM workspace_secrets
+WHERE workspace_id = $1
+  AND (adapter_id NOT IN ('gitea_api', 'gitea_git') OR gitea_bot_id = sqlc.arg(bot_id)::uuid)
+ORDER BY created_at ASC, name ASC;
+
 -- name: GetWorkspaceSecretByWorkspaceAndID :one
 SELECT *
 FROM workspace_secrets

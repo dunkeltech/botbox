@@ -234,6 +234,11 @@ func (s *server) mountRoutes(r chi.Router) {
 			r.Put("/bots/{botID}/gitlab-instances", s.handleSetBotGitLabInstances)
 			r.Post("/gitlab-instances", s.handleCreateGitLabInstance)
 			r.Delete("/gitlab-instances", s.handleDeleteGitLabInstance)
+			r.Get("/gitea-instances", s.handleListGiteaInstances)
+			r.Get("/bots/{botID}/gitea-instances", s.handleListBotGiteaInstances)
+			r.Put("/bots/{botID}/gitea-instances", s.handleSetBotGiteaInstances)
+			r.Post("/gitea-instances", s.handleCreateGiteaInstance)
+			r.Delete("/gitea-instances", s.handleDeleteGiteaInstance)
 
 			r.Get("/members", s.handleListMembers)
 			r.Patch("/members/{userID}", s.handleUpdateMemberRole)

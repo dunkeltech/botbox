@@ -87,6 +87,10 @@ COPY images/sandbox/releases/agy-linux-*.json /tmp/
 COPY images/sandbox/install-agy.py /tmp/install-agy.py
 RUN python3 /tmp/install-agy.py && rm /tmp/install-agy.py /tmp/agy-linux-*.json
 
+COPY images/sandbox/releases/gt-linux-*.json /tmp/
+COPY images/sandbox/install-gt.py /tmp/install-gt.py
+RUN python3 /tmp/install-gt.py && rm /tmp/install-gt.py /tmp/gt-linux-*.json
+
 # Set permissions during COPY; chmod in a later layer duplicates the agent binary.
 COPY --chmod=0755 --from=agent-builder /out/botbox-agent /usr/local/bin/botbox-agent
 COPY --chmod=0755 images/sandbox/entrypoint.sh /usr/local/bin/entrypoint.sh
@@ -108,7 +112,8 @@ RUN test -x /usr/local/bin/botbox-agent \
     && test -x /usr/local/bin/entrypoint.sh \
     && test -x /usr/local/bin/install-bot-ca.sh \
     && test -x /usr/local/bin/chromium-launch.sh \
-    && test -x /usr/local/bin/claude
+    && test -x /usr/local/bin/claude \
+    && test -x /usr/local/bin/gt
 
 USER bot
 WORKDIR /home/bot

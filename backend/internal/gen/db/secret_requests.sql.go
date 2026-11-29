@@ -623,10 +623,13 @@ INSERT INTO workspace_secrets (
     wrapped_dek,
     encrypted_value,
     masked_preview,
-    created_by
+    created_by,
+    gitea_bot_id
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-RETURNING id, workspace_id, name, domain_match, match_subdomains, path_prefix, auth_scheme, header_name, username, kek_id, wrapped_dek, encrypted_value, masked_preview, used_count, last_used_at, created_by, created_at, updated_at, adapter_id, auth_kind
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+ON CONFLICT (workspace_id, gitea_bot_id, domain_match, adapter_id)
+    WHERE gitea_bot_id IS NOT NULL DO NOTHING
+RETURNING id, workspace_id, name, domain_match, match_subdomains, path_prefix, auth_scheme, header_name, username, kek_id, wrapped_dek, encrypted_value, masked_preview, used_count, last_used_at, created_by, created_at, updated_at, adapter_id, auth_kind, gitea_bot_id
 `
 
 type CreateWorkspaceSecretWithAdapterParams struct {
@@ -645,6 +648,7 @@ type CreateWorkspaceSecretWithAdapterParams struct {
 	EncryptedValue  []byte      `json:"encrypted_value"`
 	MaskedPreview   string      `json:"masked_preview"`
 	CreatedBy       pgtype.UUID `json:"created_by"`
+	GiteaBotID      pgtype.UUID `json:"gitea_bot_id"`
 }
 
 func (q *Queries) CreateWorkspaceSecretWithAdapter(ctx context.Context, arg CreateWorkspaceSecretWithAdapterParams) (WorkspaceSecret, error) {
@@ -664,6 +668,7 @@ func (q *Queries) CreateWorkspaceSecretWithAdapter(ctx context.Context, arg Crea
 		arg.EncryptedValue,
 		arg.MaskedPreview,
 		arg.CreatedBy,
+		arg.GiteaBotID,
 	)
 	var i WorkspaceSecret
 	err := row.Scan(
@@ -687,6 +692,7 @@ func (q *Queries) CreateWorkspaceSecretWithAdapter(ctx context.Context, arg Crea
 		&i.UpdatedAt,
 		&i.AdapterID,
 		&i.AuthKind,
+		&i.GiteaBotID,
 	)
 	return i, err
 }
@@ -817,6 +823,7 @@ WHERE workspace_id = $1
   AND lower(domain_match) = lower($3::text)
   AND path_prefix = $4::text
   AND lower(header_name) = lower($5::text)
+  AND (adapter_id = '' OR adapter_id = $6::text)
 LIMIT 1
 `
 
@@ -826,6 +833,7 @@ type FindConflictingBotSecretParams struct {
 	DomainMatch string      `json:"domain_match"`
 	PathPrefix  string      `json:"path_prefix"`
 	HeaderName  string      `json:"header_name"`
+	AdapterID   string      `json:"adapter_id"`
 }
 
 func (q *Queries) FindConflictingBotSecret(ctx context.Context, arg FindConflictingBotSecretParams) (pgtype.UUID, error) {
@@ -835,6 +843,7 @@ func (q *Queries) FindConflictingBotSecret(ctx context.Context, arg FindConflict
 		arg.DomainMatch,
 		arg.PathPrefix,
 		arg.HeaderName,
+		arg.AdapterID,
 	)
 	var id pgtype.UUID
 	err := row.Scan(&id)
@@ -845,14 +854,23 @@ const findConflictingWorkspaceSecret = `-- name: FindConflictingWorkspaceSecret 
 SELECT id
 FROM workspace_secrets
 WHERE workspace_id = $1
-  AND lower(domain_match) = lower($2::text)
-  AND path_prefix = $3::text
-  AND lower(header_name) = lower($4::text)
+  AND CASE WHEN $2::text IN ('gitea_api', 'gitea_git')
+       THEN gitea_bot_id = $3::uuid
+            AND domain_match = $4::text
+            AND adapter_id = $2::text
+       ELSE gitea_bot_id IS NULL
+            AND lower(domain_match) = lower($4::text)
+            AND path_prefix = $5::text
+            AND lower(header_name) = lower($6::text)
+            AND (adapter_id = '' OR adapter_id = $2::text)
+      END
 LIMIT 1
 `
 
 type FindConflictingWorkspaceSecretParams struct {
 	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	AdapterID   string      `json:"adapter_id"`
+	BotID       pgtype.UUID `json:"bot_id"`
 	DomainMatch string      `json:"domain_match"`
 	PathPrefix  string      `json:"path_prefix"`
 	HeaderName  string      `json:"header_name"`
@@ -861,6 +879,8 @@ type FindConflictingWorkspaceSecretParams struct {
 func (q *Queries) FindConflictingWorkspaceSecret(ctx context.Context, arg FindConflictingWorkspaceSecretParams) (pgtype.UUID, error) {
 	row := q.db.QueryRow(ctx, findConflictingWorkspaceSecret,
 		arg.WorkspaceID,
+		arg.AdapterID,
+		arg.BotID,
 		arg.DomainMatch,
 		arg.PathPrefix,
 		arg.HeaderName,

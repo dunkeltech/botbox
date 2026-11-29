@@ -271,7 +271,7 @@ func (m *MCPHandler) mcpToolsList(ctx context.Context) []map[string]any {
 	if m.scopedCall != nil {
 		return m.scopedTools
 	}
-	adapterIDs := []string{"github_api", "gitlab_api", "gitlab_git", "npm_registry", "pypi_upload", "pypi_simple"}
+	adapterIDs := []string{"github_api", "gitlab_api", "gitlab_git", "gitea_api", "gitea_git", "npm_registry", "pypi_upload", "pypi_simple"}
 	requestSecretDesc := "Request a missing credential securely in chat without placing secrets into AI context. Only cli_egress with a reviewed adapter is currently supported; browser_login returns unsupported_capability."
 	if m.BrokerEnabled {
 		requestSecretDesc = "Request a missing credential securely in chat without placing secrets into AI context. Supports cli_egress (reviewed HTTPS adapters with env_placeholder_name) and browser_login (isolated external browser login adapters, without env_placeholder_name)."
@@ -288,7 +288,7 @@ func (m *MCPHandler) mcpToolsList(ctx context.Context) []map[string]any {
 				"kind":                 map[string]any{"type": "string", "enum": []string{"cli_egress", "browser_login"}},
 				"adapter_id":           map[string]any{"type": "string", "enum": adapterIDs},
 				"reason":               map[string]any{"type": "string"},
-				"target_origin":        map[string]any{"type": "string", "description": "For self-hosted GitLab browser_login or cli_egress, use the exact workspace-approved HTTPS origin assigned to this bot. Other providers retain fixed origins."},
+				"target_origin":        map[string]any{"type": "string", "description": "For self-hosted GitLab or Gitea browser_login or cli_egress, use the exact workspace-approved HTTPS origin assigned to this bot. Other providers retain fixed origins."},
 				"env_placeholder_name": map[string]any{"type": "string"},
 				"username_hint":        map[string]any{"type": "string"},
 			},

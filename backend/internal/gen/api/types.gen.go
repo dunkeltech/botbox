@@ -900,6 +900,7 @@ const (
 	SecretAuthSchemeBasic  SecretAuthScheme = "basic"
 	SecretAuthSchemeBearer SecretAuthScheme = "bearer"
 	SecretAuthSchemeHeader SecretAuthScheme = "header"
+	SecretAuthSchemeToken  SecretAuthScheme = "token"
 )
 
 // Valid indicates whether the value is a known member of the SecretAuthScheme enum.
@@ -910,6 +911,8 @@ func (e SecretAuthScheme) Valid() bool {
 	case SecretAuthSchemeBearer:
 		return true
 	case SecretAuthSchemeHeader:
+		return true
+	case SecretAuthSchemeToken:
 		return true
 	default:
 		return false
@@ -1344,6 +1347,11 @@ type Bot struct {
 
 // BotGitLabInstances defines model for BotGitLabInstances.
 type BotGitLabInstances struct {
+	Origins []string `json:"origins"`
+}
+
+// BotGiteaInstances defines model for BotGiteaInstances.
+type BotGiteaInstances struct {
 	Origins []string `json:"origins"`
 }
 
@@ -1854,10 +1862,12 @@ type FileListResponse struct {
 
 // FulfillSecretRequestBody defines model for FulfillSecretRequestBody.
 type FulfillSecretRequestBody struct {
-	ReplaceExisting *bool              `json:"replaceExisting,omitempty"`
-	Scope           SecretRequestScope `json:"scope"`
-	SecretValue     string             `json:"secretValue"`
-	Username        *string            `json:"username,omitempty"`
+	ReplaceExisting *bool `json:"replaceExisting,omitempty"`
+
+	// Scope For Gitea CLI requests, credentials saved with workspace_secret are usable only by the bot whose request was approved.
+	Scope       SecretRequestScope `json:"scope"`
+	SecretValue string             `json:"secretValue"`
+	Username    *string            `json:"username,omitempty"`
 }
 
 // GitLabInstance defines model for GitLabInstance.
@@ -1873,6 +1883,22 @@ type GitLabInstanceList struct {
 
 // GitLabInstanceOrigin defines model for GitLabInstanceOrigin.
 type GitLabInstanceOrigin struct {
+	Origin string `json:"origin"`
+}
+
+// GiteaInstance defines model for GiteaInstance.
+type GiteaInstance struct {
+	Name   string `json:"name"`
+	Origin string `json:"origin"`
+}
+
+// GiteaInstanceList defines model for GiteaInstanceList.
+type GiteaInstanceList struct {
+	Instances []GiteaInstance `json:"instances"`
+}
+
+// GiteaInstanceOrigin defines model for GiteaInstanceOrigin.
+type GiteaInstanceOrigin struct {
 	Origin string `json:"origin"`
 }
 
@@ -2228,7 +2254,9 @@ type SecretListResponse struct {
 
 // SecretMetadata defines model for SecretMetadata.
 type SecretMetadata struct {
-	AuthScheme      SecretAuthScheme    `json:"authScheme"`
+	AuthScheme SecretAuthScheme `json:"authScheme"`
+
+	// BotId Bot that owns this secret or is approved to use a workspace-stored Gitea credential.
 	BotId           *openapi_types.UUID `json:"botId"`
 	CreatedAt       time.Time           `json:"createdAt"`
 	DomainMatch     string              `json:"domainMatch"`
@@ -2255,7 +2283,7 @@ type SecretRequestResult struct {
 	SecretRequest SecretRequestSummary `json:"secretRequest"`
 }
 
-// SecretRequestScope defines model for SecretRequestScope.
+// SecretRequestScope For Gitea CLI requests, credentials saved with workspace_secret are usable only by the bot whose request was approved.
 type SecretRequestScope string
 
 // SecretRequestStatus defines model for SecretRequestStatus.
@@ -2800,6 +2828,9 @@ type UpdateBotEgressPolicyJSONRequestBody = UpdateEgressPolicyRequest
 // WriteBotFileJSONRequestBody defines body for WriteBotFile for application/json ContentType.
 type WriteBotFileJSONRequestBody = WriteFileContentRequest
 
+// SetBotGiteaInstancesJSONRequestBody defines body for SetBotGiteaInstances for application/json ContentType.
+type SetBotGiteaInstancesJSONRequestBody = BotGiteaInstances
+
 // SetBotGitLabInstancesJSONRequestBody defines body for SetBotGitLabInstances for application/json ContentType.
 type SetBotGitLabInstancesJSONRequestBody = BotGitLabInstances
 
@@ -2832,6 +2863,12 @@ type SetBudgetJSONRequestBody = SetBudgetRequest
 
 // SendChatMessageJSONRequestBody defines body for SendChatMessage for application/json ContentType.
 type SendChatMessageJSONRequestBody = SendChatMessageRequest
+
+// DeleteGiteaInstanceJSONRequestBody defines body for DeleteGiteaInstance for application/json ContentType.
+type DeleteGiteaInstanceJSONRequestBody = GiteaInstanceOrigin
+
+// CreateGiteaInstanceJSONRequestBody defines body for CreateGiteaInstance for application/json ContentType.
+type CreateGiteaInstanceJSONRequestBody = GiteaInstance
 
 // DeleteGitLabInstanceJSONRequestBody defines body for DeleteGitLabInstance for application/json ContentType.
 type DeleteGitLabInstanceJSONRequestBody = GitLabInstanceOrigin

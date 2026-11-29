@@ -264,7 +264,7 @@ export interface WriteFileContentRequest {
 
 export type SecretScope = 'bot' | 'workspace';
 
-export type SecretAuthScheme = 'bearer' | 'header' | 'basic';
+export type SecretAuthScheme = 'bearer' | 'header' | 'basic' | 'token';
 
 export interface SecretMetadata {
   id: string;

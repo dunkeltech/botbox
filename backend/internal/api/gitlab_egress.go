@@ -12,13 +12,21 @@ import (
 )
 
 type gitlabEgressAccess struct {
-	assigned       map[string]bool
+	assignedGitLab map[string]bool
+	assignedGitea  map[string]bool
 	blockedSecrets map[pgtype.UUID]bool
 	publicHosts    map[string]bool
+	giteaHosts     map[string]bool
 }
 
 func loadGitLabEgressAccess(ctx context.Context, q *db.Queries, ws, bot pgtype.UUID) (gitlabEgressAccess, error) {
-	access := gitlabEgressAccess{assigned: map[string]bool{}, blockedSecrets: map[pgtype.UUID]bool{}, publicHosts: map[string]bool{}}
+	access := gitlabEgressAccess{
+		assignedGitLab: map[string]bool{},
+		assignedGitea:  map[string]bool{},
+		blockedSecrets: map[pgtype.UUID]bool{},
+		publicHosts:    map[string]bool{},
+		giteaHosts:     map[string]bool{},
+	}
 	instances, err := q.ListKnownGitLabOrigins(ctx, ws)
 	if err != nil {
 		return access, err
@@ -29,12 +37,29 @@ func loadGitLabEgressAccess(ctx context.Context, q *db.Queries, ws, bot pgtype.U
 			access.publicHosts[host] = true
 		}
 	}
+	giteaKnown, err := q.ListKnownGiteaOrigins(ctx, ws)
+	if err != nil {
+		return access, err
+	}
+	for _, instance := range giteaKnown {
+		_, host, _, parseErr := mitmproxy.CanonicalHTTPSOrigin(instance)
+		if parseErr == nil {
+			access.giteaHosts[host] = true
+		}
+	}
 	assignments, err := q.ListBotGitLabInstances(ctx, db.ListBotGitLabInstancesParams{WorkspaceID: ws, BotID: bot})
 	if err != nil {
 		return access, err
 	}
 	for _, assignment := range assignments {
-		access.assigned[assignment.Origin] = true
+		access.assignedGitLab[assignment.Origin] = true
+	}
+	giteaAssignments, err := q.ListBotGiteaInstances(ctx, db.ListBotGiteaInstancesParams{WorkspaceID: ws, BotID: bot})
+	if err != nil {
+		return access, err
+	}
+	for _, assignment := range giteaAssignments {
+		access.assignedGitea[assignment.Origin] = true
 	}
 	blocked, err := q.ListBlockedGitLabWorkspaceSecretsForBot(ctx, db.ListBlockedGitLabWorkspaceSecretsForBotParams{WorkspaceID: ws, BotID: bot})
 	if err != nil {
@@ -47,7 +72,9 @@ func loadGitLabEgressAccess(ctx context.Context, q *db.Queries, ws, bot pgtype.U
 }
 
 func (a gitlabEgressAccess) bind(rule *mitmproxy.SecretRule) bool {
-	if !mitmproxy.IsGitLabAdapter(rule.AdapterID) {
+	isGitLab := mitmproxy.IsGitLabAdapter(rule.AdapterID)
+	isGitea := mitmproxy.IsGiteaAdapter(rule.AdapterID)
+	if !isGitLab && !isGitea {
 		return true
 	}
 	origin := "https://" + strings.TrimSpace(rule.DomainMatch) + ":443"
@@ -55,16 +82,24 @@ func (a gitlabEgressAccess) bind(rule *mitmproxy.SecretRule) bool {
 	if err != nil || rule.MatchSubdomains {
 		return false
 	}
-	if adapter.Host != "gitlab.com" {
+	if isGitLab && adapter.Host != "gitlab.com" {
 		a.publicHosts[adapter.Host] = true
-		if !a.assigned[adapter.CanonicalOrigin()] {
+		if !a.assignedGitLab[adapter.CanonicalOrigin()] {
+			return false
+		}
+	}
+	if isGitea {
+		a.giteaHosts[adapter.Host] = true
+		if !a.assignedGitea[adapter.CanonicalOrigin()] {
 			return false
 		}
 	}
 	// Persisted template fields never override a reviewed adapter's authentication behavior.
 	rule.HeaderName = adapter.HeaderName
 	rule.Scheme = adapter.Scheme
-	rule.Username = adapter.FixedUsername
+	if adapter.FixedUsername != "" {
+		rule.Username = adapter.FixedUsername
+	}
 	rule.Port = adapter.Port
 	return true
 }

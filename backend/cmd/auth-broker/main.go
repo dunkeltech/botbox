@@ -124,6 +124,9 @@ func run(logger *slog.Logger) error {
 		svc.SetGitLabPolicy(func(ctx context.Context, ws, bot, session uuid.UUID, origin string) error {
 			return authbroker.ValidateGitLabAccess(ctx, db.New(policyPool), ws, bot, session, origin)
 		})
+		svc.SetGiteaPolicy(func(ctx context.Context, ws, bot, session uuid.UUID, origin string) error {
+			return authbroker.ValidateGiteaAccess(ctx, db.New(policyPool), ws, bot, session, origin)
+		})
 	}
 	handler, err := authbroker.NewHTTPHandler(svc, token)
 	if err != nil {

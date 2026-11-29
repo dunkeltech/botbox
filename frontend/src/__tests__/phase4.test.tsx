@@ -646,6 +646,8 @@ describe('turn failure recovery', () => {
   it.each([
     ['secret_request.gitlab_not_registered', 'Workspace settings'],
     ['secret_request.gitlab_not_assigned', 'Bot settings'],
+    ['secret_request.gitea_not_registered', 'Workspace settings'],
+    ['secret_request.gitea_not_assigned', 'Bot settings'],
     ['secret_request.host_not_allowed', 'network settings'],
     ['secret_request.invalid_input', 'invalid adapter'],
     ['secret_request.rate_limited', 'request limit'],

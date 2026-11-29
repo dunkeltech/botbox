@@ -126,7 +126,7 @@ func validateSecretInput(
 	}
 
 	if !scheme.Valid() {
-		return validatedSecretInput{}, "authScheme must be bearer, header or basic"
+		return validatedSecretInput{}, "authScheme must be bearer, header, basic or token"
 	}
 
 	headerName := ""
@@ -139,7 +139,7 @@ func validateSecretInput(
 	}
 
 	switch scheme {
-	case api.SecretAuthSchemeBearer:
+	case api.SecretAuthSchemeBearer, api.SecretAuthSchemeToken:
 		if headerName == "" {
 			headerName = "Authorization"
 		}
@@ -349,6 +349,12 @@ func (s *server) handleUpdateWorkspaceSecret(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	if mitmproxy.IsGiteaAdapter(existing.AdapterID) &&
+		(existing.DomainMatch != parsed.domainMatch || existing.Name != parsed.name || parsed.matchSubdomains) {
+		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "use the Gitea approval flow to change the credential binding")
+		return
+	}
+
 	wsID := fromPGUUID(wsRow.ID)
 	kekID := existing.KekID
 	wrappedDEK := existing.WrappedDek
@@ -469,7 +475,7 @@ func (s *server) handleListBotSecrets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wsSecrets, err := s.queries.ListWorkspaceSecretsByWorkspace(r.Context(), wsRow.ID)
+	wsSecrets, err := s.queries.ListWorkspaceSecretsForBot(r.Context(), db.ListWorkspaceSecretsForBotParams{WorkspaceID: wsRow.ID, BotID: botRow.ID})
 	if err != nil {
 		s.logger.Error("list inherited workspace secrets", "err", err)
 		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to list secrets")
@@ -586,6 +592,12 @@ func (s *server) handleUpdateBotSecret(w http.ResponseWriter, r *http.Request) {
 	parsed, errMsg := validateSecretInput(req.Name, req.DomainMatch, req.MatchSubdomains, req.PathPrefix, req.AuthScheme, req.HeaderName, req.Username)
 	if errMsg != "" {
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", errMsg)
+		return
+	}
+
+	if mitmproxy.IsGiteaAdapter(existing.AdapterID) &&
+		(existing.DomainMatch != parsed.domainMatch || existing.Name != parsed.name || parsed.matchSubdomains) {
+		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "use the Gitea approval flow to change the credential binding")
 		return
 	}
 
@@ -1056,7 +1068,7 @@ func collectEffectiveSecretHostsWithQueries(ctx context.Context, q *db.Queries, 
 	if err != nil {
 		return nil, err
 	}
-	wsRows, err := q.ListWorkspaceSecretsByWorkspace(ctx, workspacePGID)
+	wsRows, err := q.ListWorkspaceSecretsForBot(ctx, db.ListWorkspaceSecretsForBotParams{WorkspaceID: workspacePGID, BotID: botPGID})
 	if err != nil {
 		return nil, err
 	}
@@ -1116,6 +1128,11 @@ func toAPIBotSecretMetadata(row db.BotSecret) api.SecretMetadata {
 }
 
 func toAPIWorkspaceSecretMetadata(row db.WorkspaceSecret) api.SecretMetadata {
+	var botID *openapi_types.UUID
+	if row.GiteaBotID.Valid {
+		id := openapi_types.UUID(fromPGUUID(row.GiteaBotID))
+		botID = &id
+	}
 	var lastUsedAt *time.Time
 	if row.LastUsedAt.Valid {
 		t := row.LastUsedAt.Time.UTC()
@@ -1124,7 +1141,7 @@ func toAPIWorkspaceSecretMetadata(row db.WorkspaceSecret) api.SecretMetadata {
 	return api.SecretMetadata{
 		Id:              fromPGUUID(row.ID),
 		WorkspaceId:     fromPGUUID(row.WorkspaceID),
-		BotId:           nil,
+		BotId:           botID,
 		Scope:           api.SecretScopeWorkspace,
 		Name:            row.Name,
 		DomainMatch:     row.DomainMatch,
@@ -1264,6 +1281,11 @@ func NewBotEgressProxyHandler(deps BotEgressProxyDeps) (*mitmproxy.Handler, erro
 				}
 			}
 
+			access, err := loadGitLabEgressAccess(ctx, queries, wsPG, botPG)
+			if err != nil {
+				return mitmproxy.PolicySnapshot{}, fmt.Errorf("load Git host access: %w", err)
+			}
+
 			botRows, err := queries.ListBotSecretsByWorkspaceAndBot(ctx, db.ListBotSecretsByWorkspaceAndBotParams{
 				WorkspaceID: wsPG,
 				BotID:       botPG,
@@ -1271,7 +1293,7 @@ func NewBotEgressProxyHandler(deps BotEgressProxyDeps) (*mitmproxy.Handler, erro
 			if err != nil {
 				return mitmproxy.PolicySnapshot{}, fmt.Errorf("load bot secrets: %w", err)
 			}
-			wsRows, err := queries.ListWorkspaceSecretsByWorkspace(ctx, wsPG)
+			wsRows, err := queries.ListWorkspaceSecretsForBot(ctx, db.ListWorkspaceSecretsForBotParams{WorkspaceID: wsPG, BotID: botPG})
 			if err != nil {
 				return mitmproxy.PolicySnapshot{}, fmt.Errorf("load workspace secrets: %w", err)
 			}
@@ -1282,11 +1304,6 @@ func NewBotEgressProxyHandler(deps BotEgressProxyDeps) (*mitmproxy.Handler, erro
 			})
 			if err != nil {
 				return mitmproxy.PolicySnapshot{}, fmt.Errorf("load active secret leases: %w", err)
-			}
-
-			access, err := loadGitLabEgressAccess(ctx, queries, wsPG, botPG)
-			if err != nil {
-				return mitmproxy.PolicySnapshot{}, fmt.Errorf("load GitLab access: %w", err)
 			}
 
 			rules := make([]mitmproxy.SecretRule, 0, len(botRows)+len(wsRows)+len(leaseRows))
@@ -1351,6 +1368,9 @@ func NewBotEgressProxyHandler(deps BotEgressProxyDeps) (*mitmproxy.Handler, erro
 			snap.Rules = rules
 			for host := range access.publicHosts {
 				snap.PublicHosts = append(snap.PublicHosts, host)
+			}
+			for host := range access.giteaHosts {
+				snap.GiteaPublicHosts = append(snap.GiteaPublicHosts, host)
 			}
 			return snap, nil
 		},
@@ -1471,6 +1491,8 @@ func mapDBAuthScheme(scheme string) mitmproxy.AuthScheme {
 		return mitmproxy.SchemeRaw
 	case string(api.SecretAuthSchemeBasic):
 		return mitmproxy.SchemeBasic
+	case "token":
+		return mitmproxy.SchemeToken
 	default:
 		return mitmproxy.SchemeBearer
 	}

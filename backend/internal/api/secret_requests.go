@@ -233,6 +233,10 @@ func (s *server) writeSecretRequestError(w http.ResponseWriter, err error) {
 		writeError(w, s.logger, http.StatusConflict, "secret_request.gitlab_not_registered", "register the GitLab instance in Workspace settings")
 	case errors.Is(err, gitlabaccess.ErrNotAssigned):
 		writeError(w, s.logger, http.StatusForbidden, "secret_request.gitlab_not_assigned", "assign the GitLab instance in Bot settings")
+	case errors.Is(err, gitlabaccess.ErrGiteaNotRegistered):
+		writeError(w, s.logger, http.StatusConflict, "secret_request.gitea_not_registered", "register the Gitea instance in Workspace settings")
+	case errors.Is(err, gitlabaccess.ErrGiteaNotAssigned):
+		writeError(w, s.logger, http.StatusForbidden, "secret_request.gitea_not_assigned", "assign the Gitea instance in Bot settings")
 	case errors.Is(err, gitlabaccess.ErrUnavailable):
 		writeError(w, s.logger, http.StatusServiceUnavailable, "secret_request.policy_unavailable", "credential policy unavailable")
 	case errors.Is(err, gitlabaccess.ErrHostBlocked):
@@ -249,6 +253,8 @@ func (s *server) writeSecretRequestError(w http.ResponseWriter, err error) {
 		writeError(w, s.logger, http.StatusConflict, "secret_request.rule_conflict", "an existing secret rule already exists for this adapter")
 	case errors.Is(err, secretrequests.ErrHostNotAllowed):
 		writeError(w, s.logger, http.StatusConflict, "secret_request.host_not_allowed", "destination host must be approved on the bot egress allowlist first")
+	case errors.Is(err, authbroker.ErrLoginTimeout):
+		writeError(w, s.logger, http.StatusGatewayTimeout, "secret_request.login_timeout", "browser login timed out waiting for the site")
 	case errors.Is(err, secretrequests.ErrConflict):
 		writeError(w, s.logger, http.StatusConflict, "secret_request.conflict", "secret request is no longer pending")
 	default:

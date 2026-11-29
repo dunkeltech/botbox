@@ -81,6 +81,32 @@ var reviewedHTTPSAdapters = map[string]HTTPSAdapter{
 		AllowBinaryPack:  true,
 		MaxResponseBytes: maxGitMediatedResponseBytes,
 	},
+	"gitea_api": {
+		ID:               "gitea_api",
+		Label:            "Gitea REST API",
+		Host:             "",
+		Port:             "443",
+		AllowedMethods:   []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"},
+		AllowedPaths:     []string{"/api/v1/"},
+		HeaderName:       "Authorization",
+		Scheme:           SchemeToken,
+		DefaultEnvName:   "GITEA_TOKEN",
+		AllowRedirects:   false,
+		MaxResponseBytes: defaultMaxMediatedResponseBytes,
+	},
+	"gitea_git": {
+		ID:               "gitea_git",
+		Label:            "Gitea Git over HTTPS",
+		Host:             "",
+		Port:             "443",
+		AllowedMethods:   []string{"GET", "POST"},
+		HeaderName:       "Authorization",
+		Scheme:           SchemeBasic,
+		DefaultEnvName:   "GITEA_TOKEN",
+		AllowRedirects:   false,
+		AllowBinaryPack:  true,
+		MaxResponseBytes: maxGitMediatedResponseBytes,
+	},
 	"npm_registry": {
 		ID:               "npm_registry",
 		Label:            "npm Registry",
@@ -158,6 +184,9 @@ func (a HTTPSAdapter) MatchesRequest(host, port, method, rawPath string) bool {
 	if !slices.Contains(a.AllowedMethods, upperMethod) {
 		return false
 	}
+	if a.ID == "gitea_git" {
+		return matchesGiteaGitRoute(upperMethod, rawPath)
+	}
 	clean := cleanRequestPath(rawPath)
 	if len(a.AllowedSuffixes) > 0 {
 		for _, suffix := range a.AllowedSuffixes {
@@ -176,6 +205,26 @@ func (a HTTPSAdapter) MatchesRequest(host, port, method, rawPath string) bool {
 		}
 	}
 	return false
+}
+
+func matchesGiteaGitRoute(method, rawPath string) bool {
+	// Only a root-level owner/repository pair can address Gitea Smart HTTP.
+	ownerRepo := strings.SplitN(strings.TrimPrefix(rawPath, "/"), "/", 3)
+	if len(ownerRepo) != 3 || !strings.HasPrefix(rawPath, "/") || rawPath != path.Clean(rawPath) {
+		return false
+	}
+	owner, repo, operation := ownerRepo[0], ownerRepo[1], ownerRepo[2]
+	if owner == "" || len(repo) <= len(".git") || !strings.HasSuffix(repo, ".git") {
+		return false
+	}
+	switch operation {
+	case "info/refs":
+		return method == "GET"
+	case "git-upload-pack", "git-receive-pack":
+		return method == "POST"
+	default:
+		return false
+	}
 }
 
 // CanonicalOrigin returns the canonical HTTPS origin string ("https://host:port").
@@ -320,7 +369,15 @@ func StrictHTTPSOrigin(raw string) (string, error) {
 // IsGitLabAdapter reports whether an adapter uses reviewed GitLab API or Git rules.
 func IsGitLabAdapter(id string) bool { return id == "gitlab_api" || id == "gitlab_git" }
 
-// ResolveAdapter binds reviewed GitLab behavior to an explicit HTTPS destination.
+// IsGiteaAdapter reports whether an adapter uses reviewed Gitea API or Git rules.
+func IsGiteaAdapter(id string) bool { return id == "gitea_api" || id == "gitea_git" }
+
+// IsCustomInstanceAdapter reports whether an adapter targets a workspace-registered public instance.
+func IsCustomInstanceAdapter(id, host string) bool {
+	return (IsGitLabAdapter(id) && normalizeHostPattern(host) != "gitlab.com") || IsGiteaAdapter(id)
+}
+
+// ResolveAdapter binds reviewed GitLab or Gitea behavior to an explicit HTTPS destination.
 // Callers must authorize custom origins independently; this function only validates shape.
 func ResolveAdapter(id, rawOrigin string) (HTTPSAdapter, error) {
 	a, ok := LookupAdapter(id)
@@ -328,16 +385,19 @@ func ResolveAdapter(id, rawOrigin string) (HTTPSAdapter, error) {
 		return HTTPSAdapter{}, errors.New("unsupported HTTPS adapter")
 	}
 	if strings.TrimSpace(rawOrigin) == "" {
+		if IsGiteaAdapter(a.ID) {
+			return HTTPSAdapter{}, errors.New("target_origin is required for Gitea")
+		}
 		return a, nil
 	}
 	origin, err := StrictHTTPSOrigin(rawOrigin)
 	if err != nil {
 		return HTTPSAdapter{}, err
 	}
-	if origin == a.CanonicalOrigin() {
+	if a.Host != "" && origin == a.CanonicalOrigin() {
 		return a, nil
 	}
-	if !IsGitLabAdapter(a.ID) {
+	if !IsGitLabAdapter(a.ID) && !IsGiteaAdapter(a.ID) {
 		return HTTPSAdapter{}, errors.New("target origin does not match adapter")
 	}
 	_, a.Host, a.Port, err = CanonicalHTTPSOrigin(origin)

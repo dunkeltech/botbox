@@ -160,6 +160,7 @@ func (s *turnEvents) requestSecret(ctx context.Context, ev Event) error {
 		EnvPlaceholderName: args.EnvPlaceholderName,
 		UsernameHint:       args.UsernameHint,
 		TrySavedGitLab:     !s.savedCredentialTried[savedAdapterID],
+		TrySavedGitea:      !s.savedCredentialTried[savedAdapterID],
 		Broker:             s.worker.AuthBroker,
 		Now:                s.worker.now(),
 	})

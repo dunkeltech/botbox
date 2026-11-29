@@ -98,6 +98,7 @@ type managedSession struct {
 type Service struct {
 	engine       BrowserEngine
 	gitlabPolicy GitLabPolicy
+	giteaPolicy  GitLabPolicy
 	now          func() time.Time
 
 	mu       sync.RWMutex
@@ -153,12 +154,22 @@ func (s *Service) lookup(workspaceID, sessionID uuid.UUID) (*managedSession, err
 	return ms, nil
 }
 
+func (s *Service) customPolicyFor(adapter LoginAdapter) (GitLabPolicy, bool) {
+	if isCustomGitLab(adapter) {
+		return s.gitlabPolicy, true
+	}
+	if isCustomGitea(adapter) {
+		return s.giteaPolicy, true
+	}
+	return nil, false
+}
+
 func (s *Service) checkActiveLocked(ctx context.Context, ms *managedSession) error {
 	if ms.status == StatusRevoked {
 		return ErrSessionNotFound
 	}
-	if isCustomGitLab(ms.adapter) {
-		if s.gitlabPolicy == nil || s.gitlabPolicy(ctx, ms.workspaceID, ms.botID, ms.id, ms.adapter.Origin) != nil {
+	if policy, custom := s.customPolicyFor(ms.adapter); custom {
+		if policy == nil || policy(ctx, ms.workspaceID, ms.botID, ms.id, ms.adapter.Origin) != nil {
 			ms.status = StatusRevoked
 			_ = s.engine.CloseSession(ctx, ms.id)
 			return ErrNavigationForbidden
@@ -182,7 +193,7 @@ func (s *Service) OpenSession(ctx context.Context, in OpenSessionInput) (Session
 	if err != nil {
 		return SessionInfo{}, err
 	}
-	if isCustomGitLab(adapter) && (s.gitlabPolicy == nil || s.gitlabPolicy(ctx, in.WorkspaceID, in.BotID, uuid.Nil, adapter.Origin) != nil) {
+	if policy, custom := s.customPolicyFor(adapter); custom && (policy == nil || policy(ctx, in.WorkspaceID, in.BotID, uuid.Nil, adapter.Origin) != nil) {
 		return SessionInfo{}, ErrNavigationForbidden
 	}
 	sessionID := in.SessionID

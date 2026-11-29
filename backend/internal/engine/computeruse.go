@@ -24,6 +24,9 @@ var (
 // GitLabCLIGuidance keeps glab token handling outside the sandbox, including resumed CLI sessions.
 const GitLabCLIGuidance = " For GitLab API or Git over HTTPS, use request_secret(kind=\"cli_egress\", adapter_id=\"gitlab_api\" or \"gitlab_git\", target_origin=the exact approved HTTPS origin, env_placeholder_name=\"GITLAB_TOKEN\", reason=...). Custom instances must be registered and assigned to this bot; egress permission is separate. When given a GITLAB_TOKEN placeholder, try it with GITLAB_HOST and GITLAB_API_HOST set to that instance and HTTPS protocols. Use glab api user to check REST authentication and git ls-remote to check Git HTTPS access. Request replacement only after an authentication failure. Never request real tokens in chat, run glab auth login with a real token, or put real tokens in files, arguments or environment variables. API/Git token requests do not require the browser broker."
 
+// GiteaCLIGuidance keeps gt/Gitea token handling outside the sandbox, including resumed CLI sessions.
+const GiteaCLIGuidance = " For Gitea API or Git over HTTPS, use request_secret(kind=\"cli_egress\", adapter_id=\"gitea_api\" or \"gitea_git\", target_origin=the exact approved HTTPS origin, env_placeholder_name=\"GITEA_TOKEN\", reason=...). Instances must be registered and assigned to this bot; egress permission is separate. When given a GITEA_TOKEN placeholder, try it with GITEA_CLI_HOST set to that instance origin (for gt) or Authorization: token $GITEA_TOKEN (for curl on /api/v1/). Use gt api user to check REST authentication and git ls-remote to check Git HTTPS access. Request replacement only after an authentication failure. Never request real tokens in chat, run gt auth login with a real token, or put real tokens in files, arguments or environment variables. API/Git token requests do not require the browser broker."
+
 // DesktopGuidance is appended to API and CLI prompts to prefer direct tools and refresh after human use.
 const DesktopGuidance = "Desktop tools are available: screenshot, pointer, keyboard, and browser tools (navigate, click_selector, fill, read_text). Prefer shell commands and browser tools over pixel clicks. To fetch external websites or APIs, use shell tools (such as curl) or the desktop browser tools so requests go through the egress proxy. The desktop is 1280 by 800; coordinates on a downscaled screenshot are scaled back to that desktop. After a human uses the desktop, take a fresh screenshot before acting."
 
@@ -31,9 +34,9 @@ const DesktopGuidance = "Desktop tools are available: screenshot, pointer, keybo
 // authentication broker is active on the control plane.
 func DesktopGuidanceFor(brokerEnabled bool) string {
 	if !brokerEnabled {
-		return DesktopGuidance + GitLabCLIGuidance
+		return DesktopGuidance + GitLabCLIGuidance + GiteaCLIGuidance
 	}
-	return DesktopGuidance + GitLabCLIGuidance + " For website logins on reviewed adapters (odoo_staging, gitlab_web, github_web), never enter credentials into the sandbox browser; call request_secret(kind=\"browser_login\", adapter_id=..., reason=...) and then use broker_open, broker_read, broker_click, and broker_screenshot with the returned broker_session_id."
+	return DesktopGuidance + GitLabCLIGuidance + GiteaCLIGuidance + " For website logins on reviewed adapters (odoo_staging, gitlab_web, github_web, gitea_web), never enter credentials into the sandbox browser; call request_secret(kind=\"browser_login\", adapter_id=..., reason=...) and then use broker_open, broker_read, broker_click, and broker_screenshot with the returned broker_session_id."
 }
 
 // HandbackNote is the system note sent when a person returns the desktop to the bot.

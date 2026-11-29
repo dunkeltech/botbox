@@ -702,6 +702,9 @@ describe('Workspace Settings IA & routes', () => {
       if (url === '/api/workspaces/ws-1/gitlab-instances') {
         return jsonResponse({ instances: [] }, 200);
       }
+      if (url === '/api/workspaces/ws-1/gitea-instances') {
+        return jsonResponse({ instances: [] }, 200);
+      }
       return jsonResponse({}, 404);
     });
 
@@ -712,6 +715,9 @@ describe('Workspace Settings IA & routes', () => {
     ).toBeInTheDocument();
     expect(
       await screen.findByText(enMessages.gitlabInstances.title),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText(enMessages.giteaInstances.title),
     ).toBeInTheDocument();
   });
 });

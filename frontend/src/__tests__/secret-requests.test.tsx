@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -141,6 +142,24 @@ describe('SecretRequestCard and SecretRequestModal', () => {
       name: /Save as workspace secret/i,
     });
     expect(wsRadioOwner.disabled).toBe(false);
+  });
+
+  it('labels Gitea workspace storage as limited to the requesting bot', () => {
+    wrap(
+      <SecretRequestModal
+        workspaceId="ws-1"
+        botName="Atlas"
+        role="owner"
+        summary={{ ...baseSummary, adapterId: 'gitea_api' }}
+        onClose={vi.fn()}
+        onCompleted={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole('radio', {
+        name: /Save as workspace secret.*for Atlas only/i,
+      }),
+    ).toBeEnabled();
   });
 
   it('submits write-only secret, clears field, and surfaces conflict replace option on 409', async () => {
@@ -313,6 +332,84 @@ describe('SecretRequestCard and SecretRequestModal', () => {
     });
     expect(onCompleted).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes the chat and closes off actions for a timed-out broker session', async () => {
+    const summary: SecretRequestSummary = {
+      ...baseSummary,
+      kind: 'browser_login',
+      adapterId: 'gitea_web',
+      brokerEnabled: true,
+      brokerSessionId: 'sess-timeout',
+    };
+    const onClose = vi.fn();
+    const onOpenTakeover = vi.fn();
+    const refresh = Promise.withResolvers<void>();
+    const onCompleted = vi.fn().mockReturnValue(refresh.promise);
+    request.mockRejectedValueOnce(
+      new ApiClientError(504, 'secret_request.login_timeout', 'timed out'),
+    );
+    const modal = (active: SecretRequestSummary) => (
+      <SecretRequestModal
+        workspaceId="ws-1"
+        botName="Atlas"
+        role="member"
+        summary={active}
+        onClose={onClose}
+        onOpenTakeover={onOpenTakeover}
+        onCompleted={onCompleted}
+      />
+    );
+    const { rerender } = wrap(modal(summary));
+    const input = screen.getByLabelText<HTMLInputElement>(
+      /Secret or API token value/i,
+    );
+    input.focus();
+    fireEvent.change(input, { target: { value: 'fixture-password' } });
+    fireEvent.click(
+      screen.getByRole('button', { name: /Submit to broker & log in/i }),
+    );
+
+    await screen.findByText(/start a new sign-in/i);
+    expect(onCompleted).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onOpenTakeover).not.toHaveBeenCalled();
+    expect(input.value).toBe('');
+    expect(screen.queryByLabelText(/Secret or API token value/i)).toBeNull();
+    for (const name of [
+      /Switch to human broker takeover/i,
+      /Submit to broker & log in/i,
+      /Deny/i,
+    ]) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
+    const closeButtons = screen.getAllByRole('button', {
+      name: 'Close secret dialog',
+    });
+    expect(closeButtons).toHaveLength(2);
+    closeButtons.forEach((button) => expect(button).toBeEnabled());
+    expect(closeButtons[0]).toHaveFocus();
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: 'Escape',
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    await act(() => {
+      refresh.reject(new Error('refresh failed'));
+      return Promise.resolve();
+    });
+
+    rerender(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        {modal({
+          ...summary,
+          secretRequestId: 'req-new',
+          brokerSessionId: 'sess-new',
+        })}
+      </NextIntlClientProvider>,
+    );
+    expect(screen.queryByText(/start a new sign-in/i)).toBeNull();
+    expect(screen.getByLabelText(/Secret or API token value/i)).toBeEnabled();
   });
 
   it('runs human-only BrokerTakeoverModal frame, input, and completion flow', async () => {
