@@ -77,7 +77,7 @@ func gitLabInstanceOps() gitInstanceOps {
 		removeBotInstance: func(ctx context.Context, q *db.Queries, ws, bot pgtype.UUID, origin string) error {
 			return q.RemoveBotGitLabInstance(ctx, db.RemoveBotGitLabInstanceParams{WorkspaceID: ws, BotID: bot, Origin: origin})
 		},
-		blockWorkspaceSecretsForBot: func(ctx context.Context, q *db.Queries, ws, bot pgtype.UUID, host string) error {
+		revokeBotWorkspaceCreds: func(ctx context.Context, q *db.Queries, ws, bot pgtype.UUID, host string) error {
 			return q.BlockGitLabWorkspaceSecretsForBot(ctx, db.BlockGitLabWorkspaceSecretsForBotParams{WorkspaceID: ws, BotID: bot, DomainMatch: host})
 		},
 		deleteBotCreds: func(ctx context.Context, q *db.Queries, ws, bot pgtype.UUID, host string) error {

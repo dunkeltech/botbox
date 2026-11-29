@@ -26,6 +26,7 @@ import (
 	"github.com/dunkeltech/botbox/backend/internal/engine"
 	apigen "github.com/dunkeltech/botbox/backend/internal/gen/api"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
+	"github.com/dunkeltech/botbox/backend/internal/secrets"
 	"github.com/dunkeltech/botbox/backend/internal/secrets/mitmproxy"
 	"github.com/google/uuid"
 )
@@ -150,6 +151,7 @@ func TestSelfHostedGiteaCLIGrantsAndRevocation(t *testing.T) {
 	}
 
 	group := askGroup(t, h, base, owner.AccessToken, "Gitea CLI", atlas.Id, false, 20, []any{}, []any{groupBot(atlas.Id, "lead")})
+	botName := "Atlas"
 	adapterID := "gitea_api"
 	var tryAgain bool
 	var savedCredentialPrompt string
@@ -174,7 +176,7 @@ func TestSelfHostedGiteaCLIGrantsAndRevocation(t *testing.T) {
 	}
 	start := func() {
 		t.Helper()
-		postGroup(t, h, base, owner.AccessToken, group.Id, "@Atlas configure Gitea")
+		postGroup(t, h, base, owner.AccessToken, group.Id, "@"+botName+" configure Gitea")
 		drainTurns(t, worker, queue, 2)
 	}
 	start()
@@ -484,7 +486,7 @@ func TestSelfHostedGiteaCLIGrantsAndRevocation(t *testing.T) {
 	must(http.MethodPost, base+"/secret-requests/"+replacement.SecretRequestId.String()+"/deny", nil, 200)
 	drainTurns(t, worker, queue, 2)
 
-	// Workspace inheritance + per-bot exclusion surviving re-assignment.
+	// Workspace storage is bound to the approved bot and requires fresh approval after reassignment.
 	assignments(atlas.Id, []string{})
 	if err = proxy.RevalidatePassthrough(ctx); err != nil {
 		t.Fatal(err)
@@ -493,18 +495,65 @@ func TestSelfHostedGiteaCLIGrantsAndRevocation(t *testing.T) {
 	callAPI(client, "/api/v1/user", placeholder, false)
 	drainTurns(t, worker, queue, 2)
 
+	// Pre-binding workspace secrets must never supply or block a new grant.
+	legacyID := uuid.New()
+	legacy, err := h.keyRing.Encrypt([]byte(realAPIToken), secrets.SecretAAD(ws, "workspace", legacyID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = h.queries.CreateWorkspaceSecretWithAdapter(ctx, db.CreateWorkspaceSecretWithAdapterParams{
+		ID: pgUUID(legacyID), WorkspaceID: pgUUID(ws), Name: "legacy gitea", DomainMatch: "gitea.example.org",
+		AdapterID: "gitea_api", AuthScheme: "token", HeaderName: "Authorization",
+		KekID: legacy.KeyID, WrappedDek: legacy.WrappedDEK, EncryptedValue: legacy.Ciphertext, MaskedPreview: "••••••••",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	callAPI(client, "/api/v1/user", placeholder, false)
+
 	wsGrant := requestWith("workspace_secret", "", realAPIToken, false)
 	callAPI(client, "/api/v1/user", *wsGrant.PlaceholderValue, true)
-	callAPI(other, "/api/v1/user", placeholder, true)
+	callAPI(other, "/api/v1/user", placeholder, false)
+	result := h.request(http.MethodGet, base+"/bots/"+atlas.Id.String()+"/secrets", nil, owner.AccessToken, nil, false)
+	var atlasSecrets apigen.SecretListResponse
+	result.decode(t, &atlasSecrets)
+	if result.status != http.StatusOK || len(atlasSecrets.Secrets) != 1 || atlasSecrets.Secrets[0].BotId == nil || *atlasSecrets.Secrets[0].BotId != atlas.Id {
+		t.Fatalf("expected only Atlas's approved workspace credential: %d %s", result.status, result.body)
+	}
+	metadata := atlasSecrets.Secrets[0]
+	must(http.MethodPut, base+"/secrets/"+metadata.Id.String(), map[string]any{
+		"name": metadata.Name, "domainMatch": "other.example.org", "authScheme": "token",
+	}, http.StatusBadRequest)
+	must(http.MethodPut, base+"/secrets/"+metadata.Id.String(), map[string]any{
+		"name": metadata.Name, "domainMatch": metadata.DomainMatch, "authScheme": "token",
+		"pathPrefix": "/api/v1/", "headerName": "X-Custom-Auth",
+	}, http.StatusOK)
+	drainTurns(t, worker, queue, 2)
+	replacementGrant := requestWith("workspace_secret", "", realAPIToken, true)
+	callAPI(client, "/api/v1/user", *replacementGrant.PlaceholderValue, true)
+	replaced, err := h.queries.GetWorkspaceSecretByWorkspaceAndID(ctx, db.GetWorkspaceSecretByWorkspaceAndIDParams{
+		WorkspaceID: pgUUID(ws), ID: pgUUID(metadata.Id),
+	})
+	if err != nil || replaced.PathPrefix != "" || replaced.HeaderName != "Authorization" || replaced.GiteaBotID != pgUUID(atlas.Id) {
+		t.Fatalf("replacement did not restore the reviewed settings on the existing grant: %v", err)
+	}
+	drainTurns(t, worker, queue, 2)
+	atlasGroup := group
+	group = askGroup(t, h, base, owner.AccessToken, "Mia Gitea CLI", mia.Id, false, 20, []any{}, []any{groupBot(mia.Id, "lead")})
+	botName = "Mia"
+	miaGrant := requestWith("workspace_secret", "", realAPIToken, false)
+	callAPI(other, "/api/v1/user", *miaGrant.PlaceholderValue, true)
+	drainTurns(t, worker, queue, 2)
+	group = atlasGroup
+	botName = "Atlas"
 	assignments(atlas.Id, []string{})
 	if err = proxy.RevalidatePassthrough(ctx); err != nil {
 		t.Fatal(err)
 	}
 	assignments(atlas.Id, []string{origin})
 	callAPI(client, "/api/v1/user", placeholder, false)
-	callAPI(other, "/api/v1/user", placeholder, true)
+	callAPI(other, "/api/v1/user", *miaGrant.PlaceholderValue, true)
 	drainTurns(t, worker, queue, 2)
-	fresh := requestWith("workspace_secret", "", realAPIToken, true)
+	fresh := requestWith("workspace_secret", "", realAPIToken, false)
 	callAPI(client, "/api/v1/user", *fresh.PlaceholderValue, true)
 	drainTurns(t, worker, queue, 2)
 

@@ -57,14 +57,9 @@ WHERE workspace_id = $1 AND bot_id = $2 AND target_origin = $3 AND kind IN ('bro
     AND adapter_id IN ('gitea_web','gitea_api','gitea_git') AND status IN ('pending', 'fulfilling')
 RETURNING *;
 
--- name: BlockGiteaWorkspaceSecretsForBot :exec
-INSERT INTO gitea_workspace_secret_blocks(workspace_id, bot_id, secret_id)
-SELECT s.workspace_id, sqlc.arg(bot_id)::uuid, s.id FROM workspace_secrets s
-WHERE s.workspace_id = $1 AND s.domain_match = $2 AND s.adapter_id IN ('gitea_api', 'gitea_git')
-ON CONFLICT DO NOTHING;
-
--- name: ListBlockedGiteaWorkspaceSecretsForBot :many
-SELECT secret_id FROM gitea_workspace_secret_blocks WHERE workspace_id = $1 AND bot_id = $2;
+-- name: DeleteBotGiteaWorkspaceCredentials :exec
+DELETE FROM workspace_secrets
+WHERE workspace_id = $1 AND gitea_bot_id = $2 AND domain_match = $3;
 
 -- name: HasSavedGiteaCredential :one
 SELECT EXISTS (
@@ -75,16 +70,10 @@ SELECT EXISTS (
     UNION ALL
     SELECT 1 FROM workspace_secrets s
     WHERE s.workspace_id = sqlc.arg(workspace_id)::uuid
+      AND s.gitea_bot_id = sqlc.arg(bot_id)::uuid
       AND s.adapter_id = sqlc.arg(adapter_id)::varchar AND s.domain_match = sqlc.arg(domain_match)::varchar
       AND NOT s.match_subdomains AND s.path_prefix IN ('', '/')
-      AND NOT EXISTS (
-          SELECT 1 FROM gitea_workspace_secret_blocks b
-          WHERE b.workspace_id = s.workspace_id AND b.bot_id = sqlc.arg(bot_id)::uuid AND b.secret_id = s.id
-      )
 );
-
--- name: UnblockGiteaWorkspaceSecretForBot :exec
-DELETE FROM gitea_workspace_secret_blocks WHERE workspace_id = $1 AND bot_id = $2 AND secret_id = $3;
 
 -- name: DeleteBotGiteaCredentials :exec
 DELETE FROM bot_secrets WHERE workspace_id = $1 AND bot_id = $2 AND domain_match = $3 AND adapter_id IN ('gitea_api', 'gitea_git');

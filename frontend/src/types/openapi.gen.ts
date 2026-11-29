@@ -1807,7 +1807,10 @@ export interface components {
       | 'expired'
       | 'cancelled'
       | 'failed';
-    /** @enum {string} */
+    /**
+     * @description For Gitea CLI requests, credentials saved with workspace_secret are usable only by the bot whose request was approved.
+     * @enum {string}
+     */
     SecretRequestScope: 'ephemeral' | 'bot_secret' | 'workspace_secret';
     SecretRequestSummary: {
       /** Format: uuid */
@@ -2376,7 +2379,10 @@ export interface components {
       id: string;
       /** Format: uuid */
       workspaceId: string;
-      /** Format: uuid */
+      /**
+       * Format: uuid
+       * @description Bot that owns this secret or is approved to use a workspace-stored Gitea credential.
+       */
       botId: string | null;
       scope: components['schemas']['SecretScope'];
       name: string;
@@ -4997,6 +5003,13 @@ export interface operations {
       };
       /** @description Turn queue or encryption dependency unavailable */
       503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Browser login timed out waiting for the site. The bot can request a fresh login session. */
+      504: {
         headers: {
           [name: string]: unknown;
         };

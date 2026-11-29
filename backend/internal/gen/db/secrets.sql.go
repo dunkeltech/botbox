@@ -215,7 +215,7 @@ INSERT INTO workspace_secrets (
     created_by
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING id, workspace_id, name, domain_match, match_subdomains, path_prefix, auth_scheme, header_name, username, kek_id, wrapped_dek, encrypted_value, masked_preview, used_count, last_used_at, created_by, created_at, updated_at, adapter_id, auth_kind
+RETURNING id, workspace_id, name, domain_match, match_subdomains, path_prefix, auth_scheme, header_name, username, kek_id, wrapped_dek, encrypted_value, masked_preview, used_count, last_used_at, created_by, created_at, updated_at, adapter_id, auth_kind, gitea_bot_id
 `
 
 type CreateWorkspaceSecretParams struct {
@@ -274,6 +274,7 @@ func (q *Queries) CreateWorkspaceSecret(ctx context.Context, arg CreateWorkspace
 		&i.UpdatedAt,
 		&i.AdapterID,
 		&i.AuthKind,
+		&i.GiteaBotID,
 	)
 	return i, err
 }
@@ -488,7 +489,7 @@ func (q *Queries) GetEgressRuleByWorkspaceAndBot(ctx context.Context, arg GetEgr
 }
 
 const getWorkspaceOpenAIPlanSecret = `-- name: GetWorkspaceOpenAIPlanSecret :one
-SELECT id, workspace_id, name, domain_match, match_subdomains, path_prefix, auth_scheme, header_name, username, kek_id, wrapped_dek, encrypted_value, masked_preview, used_count, last_used_at, created_by, created_at, updated_at, adapter_id, auth_kind
+SELECT id, workspace_id, name, domain_match, match_subdomains, path_prefix, auth_scheme, header_name, username, kek_id, wrapped_dek, encrypted_value, masked_preview, used_count, last_used_at, created_by, created_at, updated_at, adapter_id, auth_kind, gitea_bot_id
 FROM workspace_secrets
 WHERE workspace_id = $1 AND name = 'llm-openai' AND auth_kind IN ('openai_plan', 'openai_plan_reconnect')
 `
@@ -517,12 +518,13 @@ func (q *Queries) GetWorkspaceOpenAIPlanSecret(ctx context.Context, workspaceID 
 		&i.UpdatedAt,
 		&i.AdapterID,
 		&i.AuthKind,
+		&i.GiteaBotID,
 	)
 	return i, err
 }
 
 const getWorkspaceSecretByWorkspaceAndID = `-- name: GetWorkspaceSecretByWorkspaceAndID :one
-SELECT id, workspace_id, name, domain_match, match_subdomains, path_prefix, auth_scheme, header_name, username, kek_id, wrapped_dek, encrypted_value, masked_preview, used_count, last_used_at, created_by, created_at, updated_at, adapter_id, auth_kind
+SELECT id, workspace_id, name, domain_match, match_subdomains, path_prefix, auth_scheme, header_name, username, kek_id, wrapped_dek, encrypted_value, masked_preview, used_count, last_used_at, created_by, created_at, updated_at, adapter_id, auth_kind, gitea_bot_id
 FROM workspace_secrets
 WHERE workspace_id = $1 AND id = $2
 `
@@ -556,12 +558,13 @@ func (q *Queries) GetWorkspaceSecretByWorkspaceAndID(ctx context.Context, arg Ge
 		&i.UpdatedAt,
 		&i.AdapterID,
 		&i.AuthKind,
+		&i.GiteaBotID,
 	)
 	return i, err
 }
 
 const getWorkspaceSecretByWorkspaceAndName = `-- name: GetWorkspaceSecretByWorkspaceAndName :one
-SELECT id, workspace_id, name, domain_match, match_subdomains, path_prefix, auth_scheme, header_name, username, kek_id, wrapped_dek, encrypted_value, masked_preview, used_count, last_used_at, created_by, created_at, updated_at, adapter_id, auth_kind
+SELECT id, workspace_id, name, domain_match, match_subdomains, path_prefix, auth_scheme, header_name, username, kek_id, wrapped_dek, encrypted_value, masked_preview, used_count, last_used_at, created_by, created_at, updated_at, adapter_id, auth_kind, gitea_bot_id
 FROM workspace_secrets
 WHERE workspace_id = $1 AND name = $2
 `
@@ -595,6 +598,7 @@ func (q *Queries) GetWorkspaceSecretByWorkspaceAndName(ctx context.Context, arg 
 		&i.UpdatedAt,
 		&i.AdapterID,
 		&i.AuthKind,
+		&i.GiteaBotID,
 	)
 	return i, err
 }
@@ -714,7 +718,7 @@ func (q *Queries) ListEgressLogsByWorkspaceAndBot(ctx context.Context, arg ListE
 }
 
 const listWorkspaceSecretsByWorkspace = `-- name: ListWorkspaceSecretsByWorkspace :many
-SELECT id, workspace_id, name, domain_match, match_subdomains, path_prefix, auth_scheme, header_name, username, kek_id, wrapped_dek, encrypted_value, masked_preview, used_count, last_used_at, created_by, created_at, updated_at, adapter_id, auth_kind
+SELECT id, workspace_id, name, domain_match, match_subdomains, path_prefix, auth_scheme, header_name, username, kek_id, wrapped_dek, encrypted_value, masked_preview, used_count, last_used_at, created_by, created_at, updated_at, adapter_id, auth_kind, gitea_bot_id
 FROM workspace_secrets
 WHERE workspace_id = $1
 ORDER BY created_at ASC, name ASC
@@ -750,6 +754,62 @@ func (q *Queries) ListWorkspaceSecretsByWorkspace(ctx context.Context, workspace
 			&i.UpdatedAt,
 			&i.AdapterID,
 			&i.AuthKind,
+			&i.GiteaBotID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWorkspaceSecretsForBot = `-- name: ListWorkspaceSecretsForBot :many
+SELECT id, workspace_id, name, domain_match, match_subdomains, path_prefix, auth_scheme, header_name, username, kek_id, wrapped_dek, encrypted_value, masked_preview, used_count, last_used_at, created_by, created_at, updated_at, adapter_id, auth_kind, gitea_bot_id
+FROM workspace_secrets
+WHERE workspace_id = $1
+  AND (adapter_id NOT IN ('gitea_api', 'gitea_git') OR gitea_bot_id = $2::uuid)
+ORDER BY created_at ASC, name ASC
+`
+
+type ListWorkspaceSecretsForBotParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	BotID       pgtype.UUID `json:"bot_id"`
+}
+
+func (q *Queries) ListWorkspaceSecretsForBot(ctx context.Context, arg ListWorkspaceSecretsForBotParams) ([]WorkspaceSecret, error) {
+	rows, err := q.db.Query(ctx, listWorkspaceSecretsForBot, arg.WorkspaceID, arg.BotID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WorkspaceSecret
+	for rows.Next() {
+		var i WorkspaceSecret
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.Name,
+			&i.DomainMatch,
+			&i.MatchSubdomains,
+			&i.PathPrefix,
+			&i.AuthScheme,
+			&i.HeaderName,
+			&i.Username,
+			&i.KekID,
+			&i.WrappedDek,
+			&i.EncryptedValue,
+			&i.MaskedPreview,
+			&i.UsedCount,
+			&i.LastUsedAt,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.AdapterID,
+			&i.AuthKind,
+			&i.GiteaBotID,
 		); err != nil {
 			return nil, err
 		}
@@ -820,7 +880,7 @@ func (q *Queries) LockBotSecretByWorkspaceBotAndID(ctx context.Context, arg Lock
 }
 
 const lockWorkspaceSecretByWorkspaceAndID = `-- name: LockWorkspaceSecretByWorkspaceAndID :one
-SELECT id, workspace_id, name, domain_match, match_subdomains, path_prefix, auth_scheme, header_name, username, kek_id, wrapped_dek, encrypted_value, masked_preview, used_count, last_used_at, created_by, created_at, updated_at, adapter_id, auth_kind
+SELECT id, workspace_id, name, domain_match, match_subdomains, path_prefix, auth_scheme, header_name, username, kek_id, wrapped_dek, encrypted_value, masked_preview, used_count, last_used_at, created_by, created_at, updated_at, adapter_id, auth_kind, gitea_bot_id
 FROM workspace_secrets
 WHERE workspace_id = $1 AND id = $2
 FOR UPDATE
@@ -855,6 +915,7 @@ func (q *Queries) LockWorkspaceSecretByWorkspaceAndID(ctx context.Context, arg L
 		&i.UpdatedAt,
 		&i.AdapterID,
 		&i.AuthKind,
+		&i.GiteaBotID,
 	)
 	return i, err
 }
@@ -1061,7 +1122,7 @@ SET name = $3,
     masked_preview = $13,
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2
-RETURNING id, workspace_id, name, domain_match, match_subdomains, path_prefix, auth_scheme, header_name, username, kek_id, wrapped_dek, encrypted_value, masked_preview, used_count, last_used_at, created_by, created_at, updated_at, adapter_id, auth_kind
+RETURNING id, workspace_id, name, domain_match, match_subdomains, path_prefix, auth_scheme, header_name, username, kek_id, wrapped_dek, encrypted_value, masked_preview, used_count, last_used_at, created_by, created_at, updated_at, adapter_id, auth_kind, gitea_bot_id
 `
 
 type UpdateWorkspaceSecretByWorkspaceAndIDParams struct {
@@ -1118,6 +1179,7 @@ func (q *Queries) UpdateWorkspaceSecretByWorkspaceAndID(ctx context.Context, arg
 		&i.UpdatedAt,
 		&i.AdapterID,
 		&i.AuthKind,
+		&i.GiteaBotID,
 	)
 	return i, err
 }
@@ -1276,7 +1338,7 @@ ON CONFLICT (workspace_id, name) DO UPDATE SET
     encrypted_value = EXCLUDED.encrypted_value,
     masked_preview = EXCLUDED.masked_preview,
     updated_at = now()
-RETURNING id, workspace_id, name, domain_match, match_subdomains, path_prefix, auth_scheme, header_name, username, kek_id, wrapped_dek, encrypted_value, masked_preview, used_count, last_used_at, created_by, created_at, updated_at, adapter_id, auth_kind
+RETURNING id, workspace_id, name, domain_match, match_subdomains, path_prefix, auth_scheme, header_name, username, kek_id, wrapped_dek, encrypted_value, masked_preview, used_count, last_used_at, created_by, created_at, updated_at, adapter_id, auth_kind, gitea_bot_id
 `
 
 type UpsertCodexPlanWorkspaceSecretParams struct {
@@ -1321,6 +1383,7 @@ func (q *Queries) UpsertCodexPlanWorkspaceSecret(ctx context.Context, arg Upsert
 		&i.UpdatedAt,
 		&i.AdapterID,
 		&i.AuthKind,
+		&i.GiteaBotID,
 	)
 	return i, err
 }

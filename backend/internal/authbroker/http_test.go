@@ -12,6 +12,13 @@ import (
 	"github.com/google/uuid"
 )
 
+func TestLoginTimeoutHTTPStatus(t *testing.T) {
+	status, code, message := mapServiceError(ErrLoginTimeout)
+	if status != http.StatusGatewayTimeout || errorFromCode(code, message) != ErrLoginTimeout {
+		t.Fatalf("login timeout mapped to %d %s: %s", status, code, message)
+	}
+}
+
 func TestHTTPHandlerAuthAndRoundtrip(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

@@ -497,6 +497,7 @@ func FulfillRequest(ctx context.Context, pool *pgxpool.Pool, ring *secrets.KeyRi
 	case ScopeWorkspaceSecret:
 		_, cErr := db.New(pool).FindConflictingWorkspaceSecret(ctx, db.FindConflictingWorkspaceSecretParams{
 			WorkspaceID: wsPG,
+			BotID:       preRow.BotID,
 			DomainMatch: adapter.Host,
 			PathPrefix:  "",
 			HeaderName:  adapter.HeaderName,
@@ -664,6 +665,7 @@ func FulfillRequest(ctx context.Context, pool *pgxpool.Pool, ring *secrets.KeyRi
 	case ScopeWorkspaceSecret:
 		existingID, cErr := q.FindConflictingWorkspaceSecret(ctx, db.FindConflictingWorkspaceSecretParams{
 			WorkspaceID: wsPG,
+			BotID:       claimed.BotID,
 			DomainMatch: adapter.Host,
 			PathPrefix:  "",
 			HeaderName:  adapter.HeaderName,
@@ -701,6 +703,10 @@ func FulfillRequest(ctx context.Context, pool *pgxpool.Pool, ring *secrets.KeyRi
 				return FulfillResult{}, err
 			}
 		} else if errors.Is(cErr, pgx.ErrNoRows) {
+			var giteaBotID pgtype.UUID
+			if mitmproxy.IsGiteaAdapter(adapter.ID) {
+				giteaBotID = claimed.BotID
+			}
 			if _, err = q.CreateWorkspaceSecretWithAdapter(ctx, db.CreateWorkspaceSecretWithAdapterParams{
 				ID:              toPGUUID(grantID),
 				WorkspaceID:     wsPG,
@@ -717,7 +723,12 @@ func FulfillRequest(ctx context.Context, pool *pgxpool.Pool, ring *secrets.KeyRi
 				EncryptedValue:  ct.Ciphertext,
 				MaskedPreview:   "••••••••",
 				CreatedBy:       actorPG,
+				GiteaBotID:      giteaBotID,
 			}); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					failureCode = "secret_request.conflict"
+					return FulfillResult{}, ErrSecretRuleConflict
+				}
 				failureCode = "secret_request.secret_insert_failed"
 				return FulfillResult{}, err
 			}
@@ -737,10 +748,6 @@ func FulfillRequest(ctx context.Context, pool *pgxpool.Pool, ring *secrets.KeyRi
 		}
 		if mitmproxy.IsGitLabAdapter(adapter.ID) {
 			if err = q.UnblockGitLabWorkspaceSecretForBot(ctx, db.UnblockGitLabWorkspaceSecretForBotParams{WorkspaceID: wsPG, BotID: claimed.BotID, SecretID: toPGUUID(grantID)}); err != nil {
-				return FulfillResult{}, err
-			}
-		} else if mitmproxy.IsGiteaAdapter(adapter.ID) {
-			if err = q.UnblockGiteaWorkspaceSecretForBot(ctx, db.UnblockGiteaWorkspaceSecretForBotParams{WorkspaceID: wsPG, BotID: claimed.BotID, SecretID: toPGUUID(grantID)}); err != nil {
 				return FulfillResult{}, err
 			}
 		}

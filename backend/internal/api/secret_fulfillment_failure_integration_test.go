@@ -20,12 +20,16 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-type cancelAfterSecretSubmit struct {
+type controlledSecretSubmitter struct {
 	authbroker.Client
 	cancel context.CancelFunc
+	err    error
 }
 
-func (b *cancelAfterSecretSubmit) SubmitCredentials(ctx context.Context, in authbroker.SubmitCredentialsInput) (authbroker.SubmitCredentialsResult, error) {
+func (b *controlledSecretSubmitter) SubmitCredentials(ctx context.Context, in authbroker.SubmitCredentialsInput) (authbroker.SubmitCredentialsResult, error) {
+	if b.err != nil {
+		return authbroker.SubmitCredentialsResult{}, b.err
+	}
 	result, err := b.Client.SubmitCredentials(ctx, in)
 	if err == nil && b.cancel != nil {
 		b.cancel()
@@ -35,22 +39,27 @@ func (b *cancelAfterSecretSubmit) SubmitCredentials(ctx context.Context, in auth
 
 func TestSecretFulfillmentRollsBackAndClosesClaim(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		kind       apigen.SecretRequestKind
-		call       string
-		cancel     bool
-		keepPaused bool
+		name         string
+		kind         apigen.SecretRequestKind
+		call         string
+		cancel       bool
+		keepPaused   bool
+		loginTimeout bool
 	}{
-		{"cli_egress", apigen.CliEgress, `{"kind":"cli_egress","adapter_id":"github_api","reason":"Read releases","env_placeholder_name":"GH_TOKEN"}`, false, false},
-		{"browser_login", apigen.BrowserLogin, `{"kind":"browser_login","adapter_id":"gitlab_web","reason":"Sign in to GitLab"}`, false, false},
-		{"browser_client_canceled", apigen.BrowserLogin, `{"kind":"browser_login","adapter_id":"gitlab_web","reason":"Sign in to GitLab"}`, true, false},
-		{"another_request_is_pending", apigen.CliEgress, `{"kind":"cli_egress","adapter_id":"github_api","reason":"Read releases","env_placeholder_name":"GH_TOKEN"}`, false, true},
+		{"cli_egress", apigen.CliEgress, `{"kind":"cli_egress","adapter_id":"github_api","reason":"Read releases","env_placeholder_name":"GH_TOKEN"}`, false, false, false},
+		{"browser_login", apigen.BrowserLogin, `{"kind":"browser_login","adapter_id":"gitlab_web","reason":"Sign in to GitLab"}`, false, false, false},
+		{"browser_client_canceled", apigen.BrowserLogin, `{"kind":"browser_login","adapter_id":"gitlab_web","reason":"Sign in to GitLab"}`, true, false, false},
+		{"browser_login_timeout", apigen.BrowserLogin, `{"kind":"browser_login","adapter_id":"gitlab_web","reason":"Sign in to GitLab"}`, false, false, true},
+		{"another_request_is_pending", apigen.CliEgress, `{"kind":"cli_egress","adapter_id":"github_api","reason":"Read releases","env_placeholder_name":"GH_TOKEN"}`, false, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
 			queue := &fakeTurnQueue{}
 			broker := authbroker.NewService(authbroker.NewMemoryBrowserEngine())
-			submitter := &cancelAfterSecretSubmit{Client: broker}
+			submitter := &controlledSecretSubmitter{Client: broker}
+			if tc.loginTimeout {
+				submitter.err = authbroker.ErrLoginTimeout
+			}
 			h := newTestHarness(t, nil, harnessOpts{turnQueue: queue, authBroker: submitter})
 			broker.SetNow(h.clock.Now)
 			owner, _ := h.completeSetup("owner@example.com", "CorrectHorse123!", "Owner", "Workspace", "workspace")
@@ -116,7 +125,7 @@ func TestSecretFulfillmentRollsBackAndClosesClaim(t *testing.T) {
 			}
 
 			// Reject the final card write after the request and any grant have changed in the transaction.
-			if !tc.cancel {
+			if !tc.cancel && !tc.loginTimeout {
 				if _, err := h.pool.Exec(ctx, `
 				CREATE FUNCTION reject_fulfilled_card() RETURNS trigger LANGUAGE plpgsql AS $$
 				BEGIN
@@ -160,8 +169,15 @@ func TestSecretFulfillmentRollsBackAndClosesClaim(t *testing.T) {
 				reply := h.request(http.MethodPost, path, body, owner.AccessToken, nil, true)
 				status, responseBody = reply.status, string(reply.body)
 			}
-			if status != http.StatusServiceUnavailable {
-				t.Fatalf("fulfillment status = %d, want 503", status)
+			wantStatus := http.StatusServiceUnavailable
+			if tc.loginTimeout {
+				wantStatus = http.StatusGatewayTimeout
+				if !strings.Contains(responseBody, `"code":"secret_request.login_timeout"`) {
+					t.Fatalf("expected a specific login timeout response: %s", responseBody)
+				}
+			}
+			if status != wantStatus {
+				t.Fatalf("fulfillment status = %d, want %d", status, wantStatus)
 			}
 			if strings.Contains(responseBody, credential) || strings.Contains(h.logs.String(), credential) {
 				t.Fatal("credential was exposed on failure")
@@ -169,6 +185,9 @@ func TestSecretFulfillmentRollsBackAndClosesClaim(t *testing.T) {
 			row, err := h.queries.GetSecretRequest(ctx, db.GetSecretRequestParams{WorkspaceID: pgUUID(ws), ID: pgUUID(summary.SecretRequestId)})
 			if err != nil || row.Status != secretrequests.StatusFailed {
 				t.Fatalf("request status = %q, error = %v, want failed", row.Status, err)
+			}
+			if tc.loginTimeout && row.ErrorCode != "secret_request.login_timeout" {
+				t.Fatalf("stored failure code = %q, want login timeout", row.ErrorCode)
 			}
 
 			after := groupHistory(t, h, base, owner.AccessToken, group.Id)

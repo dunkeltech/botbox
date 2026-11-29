@@ -26,24 +26,6 @@ func (q *Queries) AssignBotGiteaInstance(ctx context.Context, arg AssignBotGitea
 	return err
 }
 
-const blockGiteaWorkspaceSecretsForBot = `-- name: BlockGiteaWorkspaceSecretsForBot :exec
-INSERT INTO gitea_workspace_secret_blocks(workspace_id, bot_id, secret_id)
-SELECT s.workspace_id, $3::uuid, s.id FROM workspace_secrets s
-WHERE s.workspace_id = $1 AND s.domain_match = $2 AND s.adapter_id IN ('gitea_api', 'gitea_git')
-ON CONFLICT DO NOTHING
-`
-
-type BlockGiteaWorkspaceSecretsForBotParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	DomainMatch string      `json:"domain_match"`
-	BotID       pgtype.UUID `json:"bot_id"`
-}
-
-func (q *Queries) BlockGiteaWorkspaceSecretsForBot(ctx context.Context, arg BlockGiteaWorkspaceSecretsForBotParams) error {
-	_, err := q.db.Exec(ctx, blockGiteaWorkspaceSecretsForBot, arg.WorkspaceID, arg.DomainMatch, arg.BotID)
-	return err
-}
-
 const cancelBotGiteaInstanceRequests = `-- name: CancelBotGiteaInstanceRequests :many
 UPDATE secret_requests SET status = 'cancelled', error_code = 'instance_removed', operation_id = NULL, updated_at = now()
 WHERE workspace_id = $1 AND bot_id = $2 AND target_origin = $3 AND kind IN ('browser_login','cli_egress')
@@ -202,6 +184,22 @@ func (q *Queries) DeleteBotGiteaCredentials(ctx context.Context, arg DeleteBotGi
 	return err
 }
 
+const deleteBotGiteaWorkspaceCredentials = `-- name: DeleteBotGiteaWorkspaceCredentials :exec
+DELETE FROM workspace_secrets
+WHERE workspace_id = $1 AND gitea_bot_id = $2 AND domain_match = $3
+`
+
+type DeleteBotGiteaWorkspaceCredentialsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	GiteaBotID  pgtype.UUID `json:"gitea_bot_id"`
+	DomainMatch string      `json:"domain_match"`
+}
+
+func (q *Queries) DeleteBotGiteaWorkspaceCredentials(ctx context.Context, arg DeleteBotGiteaWorkspaceCredentialsParams) error {
+	_, err := q.db.Exec(ctx, deleteBotGiteaWorkspaceCredentials, arg.WorkspaceID, arg.GiteaBotID, arg.DomainMatch)
+	return err
+}
+
 const deleteGiteaInstance = `-- name: DeleteGiteaInstance :execrows
 DELETE FROM gitea_instances WHERE workspace_id = $1 AND origin = $2
 `
@@ -272,12 +270,9 @@ SELECT EXISTS (
     UNION ALL
     SELECT 1 FROM workspace_secrets s
     WHERE s.workspace_id = $1::uuid
+      AND s.gitea_bot_id = $2::uuid
       AND s.adapter_id = $3::varchar AND s.domain_match = $4::varchar
       AND NOT s.match_subdomains AND s.path_prefix IN ('', '/')
-      AND NOT EXISTS (
-          SELECT 1 FROM gitea_workspace_secret_blocks b
-          WHERE b.workspace_id = s.workspace_id AND b.bot_id = $2::uuid AND b.secret_id = s.id
-      )
 )
 `
 
@@ -298,35 +293,6 @@ func (q *Queries) HasSavedGiteaCredential(ctx context.Context, arg HasSavedGitea
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
-}
-
-const listBlockedGiteaWorkspaceSecretsForBot = `-- name: ListBlockedGiteaWorkspaceSecretsForBot :many
-SELECT secret_id FROM gitea_workspace_secret_blocks WHERE workspace_id = $1 AND bot_id = $2
-`
-
-type ListBlockedGiteaWorkspaceSecretsForBotParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	BotID       pgtype.UUID `json:"bot_id"`
-}
-
-func (q *Queries) ListBlockedGiteaWorkspaceSecretsForBot(ctx context.Context, arg ListBlockedGiteaWorkspaceSecretsForBotParams) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, listBlockedGiteaWorkspaceSecretsForBot, arg.WorkspaceID, arg.BotID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []pgtype.UUID
-	for rows.Next() {
-		var secret_id pgtype.UUID
-		if err := rows.Scan(&secret_id); err != nil {
-			return nil, err
-		}
-		items = append(items, secret_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listBotGiteaInstances = `-- name: ListBotGiteaInstances :many
@@ -589,20 +555,5 @@ type RevokeInstanceGiteaLeasesParams struct {
 
 func (q *Queries) RevokeInstanceGiteaLeases(ctx context.Context, arg RevokeInstanceGiteaLeasesParams) error {
 	_, err := q.db.Exec(ctx, revokeInstanceGiteaLeases, arg.WorkspaceID, arg.DomainMatch)
-	return err
-}
-
-const unblockGiteaWorkspaceSecretForBot = `-- name: UnblockGiteaWorkspaceSecretForBot :exec
-DELETE FROM gitea_workspace_secret_blocks WHERE workspace_id = $1 AND bot_id = $2 AND secret_id = $3
-`
-
-type UnblockGiteaWorkspaceSecretForBotParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	BotID       pgtype.UUID `json:"bot_id"`
-	SecretID    pgtype.UUID `json:"secret_id"`
-}
-
-func (q *Queries) UnblockGiteaWorkspaceSecretForBot(ctx context.Context, arg UnblockGiteaWorkspaceSecretForBotParams) error {
-	_, err := q.db.Exec(ctx, unblockGiteaWorkspaceSecretForBot, arg.WorkspaceID, arg.BotID, arg.SecretID)
 	return err
 }

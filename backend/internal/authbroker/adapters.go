@@ -85,7 +85,7 @@ var reviewedLoginAdapters = map[string]LoginAdapter{
 		AllowedRedirects: nil,
 		UsernameSelector: "input[name='user_name']",
 		PasswordSelector: "input[name='password']",
-		SubmitSelector:   "button[type='submit']",
+		SubmitSelector:   "form:has(input[name='password']) :is(button[type='submit'], button:not([type]))",
 		SessionTTL:       DefaultBrokerSessionTTL,
 	},
 }

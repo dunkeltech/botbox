@@ -68,13 +68,6 @@ func loadGitLabEgressAccess(ctx context.Context, q *db.Queries, ws, bot pgtype.U
 	for _, id := range blocked {
 		access.blockedSecrets[id] = true
 	}
-	giteaBlocked, err := q.ListBlockedGiteaWorkspaceSecretsForBot(ctx, db.ListBlockedGiteaWorkspaceSecretsForBotParams{WorkspaceID: ws, BotID: bot})
-	if err != nil {
-		return access, err
-	}
-	for _, id := range giteaBlocked {
-		access.blockedSecrets[id] = true
-	}
 	return access, nil
 }
 

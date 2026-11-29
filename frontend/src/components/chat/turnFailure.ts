@@ -7,6 +7,7 @@ const turnFailureKeys: Record<string, string> = {
   'secret_request.gitea_not_assigned': 'secretGiteaNotAssigned',
   'secret_request.host_not_allowed': 'secretHostNotAllowed',
   'secret_request.invalid_input': 'secretInvalidInput',
+  'secret_request.login_timeout': 'secretLoginTimeout',
   'secret_request.rate_limited': 'secretRateLimited',
   'secret_request.policy_unavailable': 'secretPolicyUnavailable',
   'secret_request.unsupported_capability': 'secretCapabilityUnavailable',

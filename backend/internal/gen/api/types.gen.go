@@ -1862,10 +1862,12 @@ type FileListResponse struct {
 
 // FulfillSecretRequestBody defines model for FulfillSecretRequestBody.
 type FulfillSecretRequestBody struct {
-	ReplaceExisting *bool              `json:"replaceExisting,omitempty"`
-	Scope           SecretRequestScope `json:"scope"`
-	SecretValue     string             `json:"secretValue"`
-	Username        *string            `json:"username,omitempty"`
+	ReplaceExisting *bool `json:"replaceExisting,omitempty"`
+
+	// Scope For Gitea CLI requests, credentials saved with workspace_secret are usable only by the bot whose request was approved.
+	Scope       SecretRequestScope `json:"scope"`
+	SecretValue string             `json:"secretValue"`
+	Username    *string            `json:"username,omitempty"`
 }
 
 // GitLabInstance defines model for GitLabInstance.
@@ -2252,7 +2254,9 @@ type SecretListResponse struct {
 
 // SecretMetadata defines model for SecretMetadata.
 type SecretMetadata struct {
-	AuthScheme      SecretAuthScheme    `json:"authScheme"`
+	AuthScheme SecretAuthScheme `json:"authScheme"`
+
+	// BotId Bot that owns this secret or is approved to use a workspace-stored Gitea credential.
 	BotId           *openapi_types.UUID `json:"botId"`
 	CreatedAt       time.Time           `json:"createdAt"`
 	DomainMatch     string              `json:"domainMatch"`
@@ -2279,7 +2283,7 @@ type SecretRequestResult struct {
 	SecretRequest SecretRequestSummary `json:"secretRequest"`
 }
 
-// SecretRequestScope defines model for SecretRequestScope.
+// SecretRequestScope For Gitea CLI requests, credentials saved with workspace_secret are usable only by the bot whose request was approved.
 type SecretRequestScope string
 
 // SecretRequestStatus defines model for SecretRequestStatus.

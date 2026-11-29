@@ -50,6 +50,7 @@ export function SecretRequestModal({
   const userInputId = useId();
   const replaceInputId = useId();
   const secretInputRef = useRef<HTMLInputElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   const [secretValue, setSecretValue] = useState('');
   const [username, setUsername] = useState('');
@@ -62,7 +63,8 @@ export function SecretRequestModal({
   const [errorKey, setErrorKey] = useState<ErrorTranslationKey | null>(null);
 
   const canWorkspaceScope = role === 'owner' || role === 'admin';
-  const canDecide = role !== 'viewer';
+  const loginTimedOut = errorKey === 'secretRequestLoginTimeout';
+  const canDecide = role !== 'viewer' && !loginTimedOut;
 
   function clearSensitiveFields() {
     setSecretValue('');
@@ -88,11 +90,17 @@ export function SecretRequestModal({
     };
   }, [summary]);
 
+  useEffect(() => {
+    if (loginTimedOut && !submitting) closeButtonRef.current?.focus();
+  }, [loginTimedOut, submitting]);
+
   if (!summary) return null;
 
   const isBrowser = summary.kind === 'browser_login';
   const isBrowserBroker = isBrowser && Boolean(summary.brokerEnabled);
   const isUnsupported = isBrowser && !summary.brokerEnabled;
+  const isGitea =
+    summary.adapterId === 'gitea_api' || summary.adapterId === 'gitea_git';
 
   function handleClose() {
     clearSensitiveFields();
@@ -109,7 +117,15 @@ export function SecretRequestModal({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!summary || isUnsupported || !canDecide || !secretValue.trim()) return;
+    if (
+      !summary ||
+      isUnsupported ||
+      !canDecide ||
+      submitting ||
+      !secretValue.trim()
+    ) {
+      return;
+    }
     setSubmitting(true);
     setErrorKey(null);
     try {
@@ -138,6 +154,16 @@ export function SecretRequestModal({
       }
       onClose();
     } catch (err) {
+      const key = resolveErrorKey(err);
+      setErrorKey(key);
+      if (key === 'secretRequestLoginTimeout') {
+        clearSensitiveFields();
+        // Refresh independently so a slow transcript fetch cannot prevent dismissal.
+        void Promise.resolve()
+          .then(onCompleted)
+          .catch(() => {});
+        return;
+      }
       if (
         err instanceof ApiClientError &&
         err.code === 'secret_request.rule_conflict'
@@ -150,7 +176,6 @@ export function SecretRequestModal({
       if (secretInputRef.current) {
         secretInputRef.current.value = '';
       }
-      setErrorKey(resolveErrorKey(err));
     } finally {
       setSubmitting(false);
     }
@@ -202,6 +227,7 @@ export function SecretRequestModal({
             </h2>
           </div>
           <button
+            ref={closeButtonRef}
             type="button"
             aria-label={t('secretModalClose')}
             onClick={handleClose}
@@ -266,7 +292,7 @@ export function SecretRequestModal({
             </div>
           </div>
 
-          {isUnsupported ? (
+          {loginTimedOut ? null : isUnsupported ? (
             <Alert tone="warning" className="mt-4">
               {t('secretBrowserUnsupported')}
             </Alert>
@@ -367,9 +393,13 @@ export function SecretRequestModal({
                       {
                         value: 'workspace_secret' as const,
                         title: t('secretModalScopeWorkspace'),
-                        desc: canWorkspaceScope
-                          ? t('secretModalScopeWorkspaceDesc')
-                          : t('secretModalWorkspaceRestricted'),
+                        desc: !canWorkspaceScope
+                          ? t('secretModalWorkspaceRestricted')
+                          : isGitea
+                            ? t('secretModalScopeGiteaWorkspaceDesc', {
+                                name: botName,
+                              })
+                            : t('secretModalScopeWorkspaceDesc'),
                         disabled: !canWorkspaceScope,
                       },
                     ]
@@ -465,11 +495,11 @@ export function SecretRequestModal({
               >
                 {t('secretModalDeny')}
               </Button>
-            ) : (
+            ) : role === 'viewer' ? (
               <span className="text-[12px] font-bold text-muted">
                 {t('secretViewerHint')}
               </span>
-            )}
+            ) : null}
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
@@ -478,7 +508,7 @@ export function SecretRequestModal({
                 onClick={handleClose}
                 className="min-h-[44px]"
               >
-                {t('secretModalCancel')}
+                {t(loginTimedOut ? 'secretModalClose' : 'secretModalCancel')}
               </Button>
               {isBrowserBroker && onOpenTakeover && canDecide ? (
                 <Button

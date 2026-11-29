@@ -320,7 +320,8 @@ per-domain environment variable, IP address entry, or broker restart is needed.
    `/user/login` via a per-context public-DNS proxy (`<-loopback>`), supports
    same-origin 2FA/WebAuthn takeover (`/user/two_factor`, `/user/webauthn`),
    and exposes `broker_open`, `broker_read`, `broker_click`, and
-   `broker_screenshot`.
+   `broker_screenshot`. If the site takes too long to respond after submission,
+   the broker closes the failed session and the bot can request a fresh sign-in.
 
 ### gt, REST API, and Git HTTPS credentials
 
@@ -344,17 +345,22 @@ Gitea host:
   against `/api/v1/`. Never run `gt auth login` with a real token or store
   tokens in files or command arguments.
 - **`gitea_git`:** Defaults to `GITEA_TOKEN` and injects `Authorization: Basic`
-  only on smart-HTTP Git routes (`.git/info/refs`, `.git/git-upload-pack`,
-  `.git/git-receive-pack`) with the 64 MiB response limit. If a username is
+  only on root-level smart-HTTP Git routes (`GET /<owner>/<repo>.git/info/refs`
+  and `POST /<owner>/<repo>.git/git-upload-pack` or `git-receive-pack`) with
+  the 64 MiB response limit. If a username is
   entered in the approval dialog, the proxy sends `<username>:<token>`; if left
   blank, it sends `<token>:x-oauth-basic`.
 
-Removing a bot assignment revokes its `gitea_web` sessions, deletes its saved
-bot credentials, revokes active Gitea leases, cancels pending requests, and
-records per-bot exclusions for inherited workspace secrets. Removing a workspace
-instance revokes all assigned bots' sessions, leases, requests, and saved
-credentials in both scopes; `gitea_known_origins` blocks legacy wildcard secrets
-from restoring access after removal. Re-adding access requires fresh approval.
+Both storage scopes bind the credential to the requesting bot. Owners and admins
+can choose workspace storage to manage that bot's credential in workspace
+settings. Workspace-stored credentials created before bot binding require fresh
+approval.
+
+Removing a bot assignment revokes its `gitea_web` sessions and active leases,
+cancels pending requests, and deletes its saved credentials in both scopes.
+Removing a workspace instance applies the same revocation to every assigned bot.
+`gitea_known_origins` prevents legacy wildcard secrets from restoring access
+after removal. Re-adding access requires fresh approval.
 
 Private target IPs, custom CA roots, non-443 ports, subpath installations,
 cross-origin SSO, and SSH remain unsupported. Rebuild `make sandbox-image proxy-image`

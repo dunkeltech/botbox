@@ -253,6 +253,8 @@ func (s *server) writeSecretRequestError(w http.ResponseWriter, err error) {
 		writeError(w, s.logger, http.StatusConflict, "secret_request.rule_conflict", "an existing secret rule already exists for this adapter")
 	case errors.Is(err, secretrequests.ErrHostNotAllowed):
 		writeError(w, s.logger, http.StatusConflict, "secret_request.host_not_allowed", "destination host must be approved on the bot egress allowlist first")
+	case errors.Is(err, authbroker.ErrLoginTimeout):
+		writeError(w, s.logger, http.StatusGatewayTimeout, "secret_request.login_timeout", "browser login timed out waiting for the site")
 	case errors.Is(err, secretrequests.ErrConflict):
 		writeError(w, s.logger, http.StatusConflict, "secret_request.conflict", "secret request is no longer pending")
 	default:

@@ -326,6 +326,9 @@ func fulfillBrowserLoginRequest(
 	if err != nil {
 		failureCode = "secret_request.broker_error"
 		switch {
+		case errors.Is(err, authbroker.ErrLoginTimeout):
+			failureCode = "secret_request.login_timeout"
+			return FulfillResult{}, authbroker.ErrLoginTimeout
 		case errors.Is(err, authbroker.ErrBindingMismatch):
 			failureCode = "secret_request.binding_mismatch"
 		case errors.Is(err, authbroker.ErrSessionExpired):

@@ -691,6 +691,7 @@ paths:
         '409': {description: Request already decided, expired, host not allowlisted, or conflicting secret rule}
         '422': {description: Unsupported secret request capability (such as browser_login before isolated broker)}
         '503': {description: Turn queue or encryption dependency unavailable}
+        '504': {description: Browser login timed out waiting for the site. The bot can request a fresh login session.}
   /api/workspaces/{workspaceID}/secret-requests/{requestID}/deny:
     parameters:
       - {name: workspaceID, in: path, required: true, schema: {type: string, format: uuid}}
@@ -3516,6 +3517,7 @@ components:
     SecretRequestScope:
       type: string
       enum: [ephemeral, bot_secret, workspace_secret]
+      description: For Gitea CLI requests, credentials saved with workspace_secret are usable only by the bot whose request was approved.
     SecretRequestSummary:
       type: object
       required: [secretRequestId, kind, status, adapterId, targetOrigin, reason]
@@ -4495,6 +4497,7 @@ components:
           format: uuid
           nullable: true
           x-omitempty: false
+          description: Bot that owns this secret or is approved to use a workspace-stored Gitea credential.
         scope:
           $ref: '#/components/schemas/SecretScope'
         name:

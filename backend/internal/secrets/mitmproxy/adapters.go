@@ -100,7 +100,6 @@ var reviewedHTTPSAdapters = map[string]HTTPSAdapter{
 		Host:             "",
 		Port:             "443",
 		AllowedMethods:   []string{"GET", "POST"},
-		AllowedSuffixes:  []string{".git/info/refs", ".git/git-upload-pack", ".git/git-receive-pack"},
 		HeaderName:       "Authorization",
 		Scheme:           SchemeBasic,
 		DefaultEnvName:   "GITEA_TOKEN",
@@ -185,6 +184,9 @@ func (a HTTPSAdapter) MatchesRequest(host, port, method, rawPath string) bool {
 	if !slices.Contains(a.AllowedMethods, upperMethod) {
 		return false
 	}
+	if a.ID == "gitea_git" {
+		return matchesGiteaGitRoute(upperMethod, rawPath)
+	}
 	clean := cleanRequestPath(rawPath)
 	if len(a.AllowedSuffixes) > 0 {
 		for _, suffix := range a.AllowedSuffixes {
@@ -203,6 +205,26 @@ func (a HTTPSAdapter) MatchesRequest(host, port, method, rawPath string) bool {
 		}
 	}
 	return false
+}
+
+func matchesGiteaGitRoute(method, rawPath string) bool {
+	// Only a root-level owner/repository pair can address Gitea Smart HTTP.
+	ownerRepo := strings.SplitN(strings.TrimPrefix(rawPath, "/"), "/", 3)
+	if len(ownerRepo) != 3 || !strings.HasPrefix(rawPath, "/") || rawPath != path.Clean(rawPath) {
+		return false
+	}
+	owner, repo, operation := ownerRepo[0], ownerRepo[1], ownerRepo[2]
+	if owner == "" || len(repo) <= len(".git") || !strings.HasSuffix(repo, ".git") {
+		return false
+	}
+	switch operation {
+	case "info/refs":
+		return method == "GET"
+	case "git-upload-pack", "git-receive-pack":
+		return method == "POST"
+	default:
+		return false
+	}
 }
 
 // CanonicalOrigin returns the canonical HTTPS origin string ("https://host:port").

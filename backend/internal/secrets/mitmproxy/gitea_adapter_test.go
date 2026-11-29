@@ -87,6 +87,31 @@ func TestGiteaAdapterEncodedPaths(t *testing.T) {
 	}
 }
 
+func TestGiteaGitAdapterMatchesOnlySmartHTTPRoutes(t *testing.T) {
+	adapter, err := ResolveAdapter("gitea_git", "https://gitea.example.org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		method, path string
+		want         bool
+	}{
+		{http.MethodGet, "/team/repo.git/info/refs", true},
+		{http.MethodPost, "/team/repo.git/git-upload-pack", true},
+		{http.MethodPost, "/team/repo.git/git-receive-pack", true},
+		{http.MethodGet, "/team/repo.git/git-upload-pack", false},
+		{http.MethodPost, "/team/repo.git/info/refs", false},
+		{http.MethodGet, "/team/.git/info/refs", false},
+		{http.MethodGet, "/team/nested/repo.git/info/refs", false},
+		{http.MethodGet, "/api/v1/repos/team/repo/contents/fixture.git/info/refs", false},
+		{http.MethodGet, "/team/nested%2Frepo.git/info/refs", false},
+	} {
+		if got := adapter.MatchesEscapedRequest(adapter.Host, "443", tt.method, tt.path); got != tt.want {
+			t.Errorf("%s %s: matched=%v, want %v", tt.method, tt.path, got, tt.want)
+		}
+	}
+}
+
 func TestGiteaAuthFormattingAndScrubbing(t *testing.T) {
 	const token = "gitea-pat-secret-value-12345"
 	apiAd, err := ResolveAdapter("gitea_api", "https://gitea.example.org")

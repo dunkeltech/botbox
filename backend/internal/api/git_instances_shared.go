@@ -50,7 +50,7 @@ type gitInstanceOps struct {
 	listBotInstances             func(context.Context, *db.Queries, pgtype.UUID, pgtype.UUID) ([]gitInstanceRecord, error)
 	assignBotInstance            func(context.Context, *db.Queries, pgtype.UUID, pgtype.UUID, string) error
 	removeBotInstance            func(context.Context, *db.Queries, pgtype.UUID, pgtype.UUID, string) error
-	blockWorkspaceSecretsForBot  func(context.Context, *db.Queries, pgtype.UUID, pgtype.UUID, string) error
+	revokeBotWorkspaceCreds      func(context.Context, *db.Queries, pgtype.UUID, pgtype.UUID, string) error
 	deleteBotCreds               func(context.Context, *db.Queries, pgtype.UUID, pgtype.UUID, string) error
 	revokeBotLeases              func(context.Context, *db.Queries, pgtype.UUID, pgtype.UUID, string) error
 	revokeBotSessions            func(context.Context, *db.Queries, pgtype.UUID, pgtype.UUID, string) ([]pgtype.UUID, error)
@@ -285,7 +285,7 @@ func (s *server) handleSetBotGitInstances(w http.ResponseWriter, r *http.Request
 			return
 		}
 		_, host, _, _ := mitmproxy.CanonicalHTTPSOrigin(row.Origin)
-		if err = ops.blockWorkspaceSecretsForBot(r.Context(), q, ws.ID, bot.ID, host); err != nil {
+		if err = ops.revokeBotWorkspaceCreds(r.Context(), q, ws.ID, bot.ID, host); err != nil {
 			s.chatFailure(w)
 			return
 		}

@@ -48,6 +48,7 @@ export type ErrorTranslationKey =
   | 'secretRequestUnsupportedCapability'
   | 'secretRequestNotFound'
   | 'secretRequestConflict'
+  | 'secretRequestLoginTimeout'
   | 'secretRequestRuleConflict'
   | 'secretRequestHostNotAllowed'
   | 'secretGitLabNotRegistered'
@@ -121,6 +122,7 @@ const ERROR_CODE_TO_KEY: Record<string, ErrorTranslationKey> = {
   'secret_request.unsupported_capability': 'secretRequestUnsupportedCapability',
   'secret_request.not_found': 'secretRequestNotFound',
   'secret_request.conflict': 'secretRequestConflict',
+  'secret_request.login_timeout': 'secretRequestLoginTimeout',
   'secret_request.rule_conflict': 'secretRequestRuleConflict',
   'secret_request.host_not_allowed': 'secretRequestHostNotAllowed',
   'secret_request.gitlab_not_registered': 'secretGitLabNotRegistered',

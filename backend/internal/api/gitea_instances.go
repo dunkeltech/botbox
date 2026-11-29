@@ -76,8 +76,8 @@ func giteaInstanceOps() gitInstanceOps {
 		removeBotInstance: func(ctx context.Context, q *db.Queries, ws, bot pgtype.UUID, origin string) error {
 			return q.RemoveBotGiteaInstance(ctx, db.RemoveBotGiteaInstanceParams{WorkspaceID: ws, BotID: bot, Origin: origin})
 		},
-		blockWorkspaceSecretsForBot: func(ctx context.Context, q *db.Queries, ws, bot pgtype.UUID, host string) error {
-			return q.BlockGiteaWorkspaceSecretsForBot(ctx, db.BlockGiteaWorkspaceSecretsForBotParams{WorkspaceID: ws, BotID: bot, DomainMatch: host})
+		revokeBotWorkspaceCreds: func(ctx context.Context, q *db.Queries, ws, bot pgtype.UUID, host string) error {
+			return q.DeleteBotGiteaWorkspaceCredentials(ctx, db.DeleteBotGiteaWorkspaceCredentialsParams{WorkspaceID: ws, GiteaBotID: bot, DomainMatch: host})
 		},
 		deleteBotCreds: func(ctx context.Context, q *db.Queries, ws, bot pgtype.UUID, host string) error {
 			return q.DeleteBotGiteaCredentials(ctx, db.DeleteBotGiteaCredentialsParams{WorkspaceID: ws, BotID: bot, DomainMatch: host})

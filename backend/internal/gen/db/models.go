@@ -331,12 +331,6 @@ type GiteaKnownOrigin struct {
 	Origin      string      `json:"origin"`
 }
 
-type GiteaWorkspaceSecretBlock struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	BotID       pgtype.UUID `json:"bot_id"`
-	SecretID    pgtype.UUID `json:"secret_id"`
-}
-
 type GitlabInstance struct {
 	WorkspaceID pgtype.UUID `json:"workspace_id"`
 	Origin      string      `json:"origin"`
@@ -692,4 +686,5 @@ type WorkspaceSecret struct {
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 	AdapterID       string             `json:"adapter_id"`
 	AuthKind        string             `json:"auth_kind"`
+	GiteaBotID      pgtype.UUID        `json:"gitea_bot_id"`
 }
