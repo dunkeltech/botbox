@@ -14,7 +14,7 @@ import (
 // ParseCodexStream decodes NDJSON output from `codex exec --json`.
 func ParseCodexStream(ctx context.Context, r io.Reader) ([]Event, error) {
 	var codex codexStream
-	return scanNDJSON(ctx, "codex", r, codex.parseLine)
+	return scanNDJSON(ctx, "codex", r, codex.parseLine, nil)
 }
 
 // codexStream keeps the MCP calls of one turn that were already reported.

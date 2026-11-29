@@ -31,12 +31,13 @@ func Stream(ctx context.Context, cli string, stdout, stderr io.ReadCloser, emit 
 		return errors.New("stdout and event sink are required")
 	}
 	var decode func([]byte) ([]Event, error)
+	var payload payloadPaths
 	var pi piStream
 	var agy agyStream
 	var codex codexStream
 	switch cli {
 	case "claude":
-		decode = decodeClaudeLine
+		decode, payload = decodeClaudeLine, claudePayload
 	case "codex":
 		decode = codex.parseLine
 	case "pi":
@@ -61,19 +62,19 @@ func Stream(ctx context.Context, cli string, stdout, stderr io.ReadCloser, emit 
 		return emit(ev)
 	}
 	done := make(chan struct{}, 2)
-	run := func(source string, r io.Reader, decodeLine func([]byte) ([]Event, error)) {
-		if err := consumeStreamLines(ctx, source, r, decodeLine, publish); err != nil {
+	run := func(source string, r io.Reader, decodeLine func([]byte) ([]Event, error), payload payloadPaths) {
+		if err := consumeStreamLines(ctx, source, r, decodeLine, payload, publish); err != nil {
 			cancel(err)
 		}
 		done <- struct{}{}
 	}
-	go run(cli, stdout, decode)
+	go run(cli, stdout, decode, payload)
 	count := 1
 	if stderr != nil {
 		count++
 		// Stderr is only drained. agy reports soft denials in its result record,
 		// and its stderr can quote upstream error bodies (ADR-0040).
-		go run(cli+" stderr", stderr, nil)
+		go run(cli+" stderr", stderr, nil, nil)
 	}
 	for range count {
 		<-done

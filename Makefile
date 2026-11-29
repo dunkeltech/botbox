@@ -53,6 +53,7 @@ proxy-image:
 .PHONY: test-sandbox-cli
 test-sandbox-cli:
 	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user bot --entrypoint python3 --mount "type=bind,src=$(CURDIR)/images/sandbox/tests/claude_subscription_contract.py,dst=/tmp/claude_subscription_contract.py,readonly" botbox/sandbox:dev /tmp/claude_subscription_contract.py
+	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user bot --entrypoint python3 --mount "type=bind,src=$(CURDIR)/images/sandbox/tests/claude_resume_image_contract.py,dst=/tmp/claude_resume_image_contract.py,readonly" botbox/sandbox:dev /tmp/claude_resume_image_contract.py
 
 .PHONY: test-sandbox-codex
 test-sandbox-codex:

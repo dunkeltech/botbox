@@ -58,7 +58,7 @@ type agyResult struct {
 // recorded result reports an error, like the live stream does.
 func ParseAgyStream(ctx context.Context, stdout io.Reader) ([]Event, error) {
 	var agy agyStream
-	events, err := scanNDJSON(ctx, "agy", stdout, agy.parseLine)
+	events, err := scanNDJSON(ctx, "agy", stdout, agy.parseLine, nil)
 	if err != nil {
 		return nil, err
 	}
