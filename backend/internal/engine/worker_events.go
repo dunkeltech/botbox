@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync/atomic"
 
@@ -147,6 +148,14 @@ func (s *turnEvents) requestSecret(ctx context.Context, ev Event) error {
 		return nil
 	}
 
+	var preceding string
+	if s.text.Len() > 0 {
+		kind, err := s.queries.GetConversationType(ctx, db.GetConversationTypeParams{WorkspaceID: s.turn.WorkspaceID, ID: s.turn.ConversationID})
+		if err != nil {
+			return fmt.Errorf("load conversation type for secret request: %w", err)
+		}
+		preceding = visibleReply(kind, s.text.String())
+	}
 	res, err := secretrequests.CreateRequest(ctx, s.worker.Pool, secretrequests.CreateInput{
 		WorkspaceID:        s.session.WorkspaceID,
 		BotID:              s.session.BotID,
@@ -163,6 +172,7 @@ func (s *turnEvents) requestSecret(ctx context.Context, ev Event) error {
 		TrySavedGitea:      !s.savedCredentialTried[savedAdapterID],
 		Broker:             s.worker.AuthBroker,
 		Now:                s.worker.now(),
+		PrecedingReply:     preceding,
 	})
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
@@ -184,6 +194,10 @@ func (s *turnEvents) requestSecret(ctx context.Context, ev Event) error {
 		s.savedCredentialPrompt = res.SavedCredentialPrompt
 		return errUseSavedCredential
 	}
+	// The text is stored before the card now, so finalizeTurn must not store
+	// it again. The delta flag stays so a later snapshot of the same text is
+	// still ignored.
+	s.text.Reset()
 	s.waitingSecret = true
 	_ = s.publish(ctx, *s.session, Event{Kind: EventKindCard, Text: res.Card.Reason, Metadata: res.Message.Metadata})
 	return ErrTurnWaitingSecret

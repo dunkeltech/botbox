@@ -177,6 +177,9 @@ func createBrowserLoginRequest(ctx context.Context, pool *pgxpool.Pool, in Creat
 		return CreateResult{}, err
 	}
 
+	if err = savePrecedingReply(ctx, q, wsPG, convPG, botPG, in.PrecedingReply); err != nil {
+		return CreateResult{}, err
+	}
 	msgID := uuid.New()
 	msgRow, err := q.CreateChatMessage(ctx, db.CreateChatMessageParams{
 		ID:             toPGUUID(msgID),
