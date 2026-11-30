@@ -94,6 +94,7 @@ function makeBotServerPolicy(
     endpointUrl: 'https://mcp.linear.app/mcp',
     authScheme: 'bearer',
     hasSecret: true,
+    hasBotSecret: false,
     enabled: true,
     defaultPolicy: 'deny',
     revision: 3,
@@ -334,6 +335,118 @@ describe('MCPServersPanel', () => {
 });
 
 describe('BotMCPProxyPanel', () => {
+  it('sets and clears a write-only bot token and omits it from policy-only saves', async () => {
+    let policy = makeBotServerPolicy();
+    const putBodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'PUT') {
+          const body = parseJsonBody(init);
+          putBodies.push(body);
+          policy = {
+            ...policy,
+            revision: policy.revision + 1,
+            hasBotSecret:
+              body.secretValue === undefined
+                ? policy.hasBotSecret
+                : body.secretValue !== '',
+          };
+          return Promise.resolve(jsonResponse(policy));
+        }
+        return Promise.resolve(
+          jsonResponse(
+            requestUrl(input).endsWith('/logs')
+              ? { logs: [] }
+              : { servers: [policy] },
+          ),
+        );
+      }),
+    );
+
+    const token = 'write-only-token-value';
+    const panel = (canManage: boolean) => (
+      <BotMCPProxyPanel
+        workspaceId="ws-1"
+        botId="bot-1"
+        botName="Atlas"
+        canManage={canManage}
+      />
+    );
+    const { rerender } = renderIntl(panel(true));
+    const input = await screen.findByLabelText('Bot token (optional)');
+    expect(input).toHaveAttribute('type', 'password');
+    expect(input).toHaveValue('');
+    expect(
+      screen.getByText('This bot inherits the workspace token.'),
+    ).toBeVisible();
+
+    const save = () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Save MCP policy' }));
+    fireEvent.change(input, { target: { value: '  short  ' } });
+    expect(
+      screen.getByText(
+        'Enter at least 8 characters, excluding surrounding whitespace.',
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Save MCP policy' }),
+    ).toBeDisabled();
+    expect(putBodies).toHaveLength(0);
+    fireEvent.change(input, { target: { value: token } });
+    save();
+    expect(
+      await screen.findByText('This bot uses its own token.'),
+    ).toBeVisible();
+    expect(input).toHaveValue('');
+    expect(putBodies[0]).toMatchObject({
+      secretValue: token,
+      expectedRevision: 3,
+    });
+
+    rerender(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        {panel(false)}
+      </NextIntlClientProvider>,
+    );
+    expect(
+      screen.queryByLabelText('Bot token (optional)'),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText('This bot uses its own token.')).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: 'Use workspace token' }),
+    ).not.toBeInTheDocument();
+    rerender(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        {panel(true)}
+      </NextIntlClientProvider>,
+    );
+
+    save();
+    await screen.findByText('MCP command policy saved.');
+    expect(putBodies[1]).not.toHaveProperty('secretValue');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Use workspace token' }),
+    );
+    expect(
+      screen.getByText('Save the MCP policy to restore the workspace token.'),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep bot token' }));
+    expect(screen.getByText('This bot uses its own token.')).toBeVisible();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Use workspace token' }),
+    );
+    save();
+    expect(
+      await screen.findByText('This bot inherits the workspace token.'),
+    ).toBeVisible();
+    expect(putBodies[2]).toMatchObject({
+      secretValue: '',
+      expectedRevision: 5,
+    });
+  });
+
   it('supports filtering, 3-state policy updates, saving with expectedRevision, and 409 conflict reload', async () => {
     const initialPolicy = makeBotServerPolicy();
     const updatedPolicy = makeBotServerPolicy({

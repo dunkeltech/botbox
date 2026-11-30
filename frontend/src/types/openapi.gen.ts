@@ -2552,7 +2552,10 @@ export interface components {
       serverName: string;
       endpointUrl: string;
       authScheme: components['schemas']['MCPAuthScheme'];
+      /** @description The workspace MCP server has a credential. */
       hasSecret: boolean;
+      /** @description This bot has its own credential for the MCP server. */
+      hasBotSecret: boolean;
       enabled: boolean;
       defaultPolicy: components['schemas']['MCPToolPolicyMode'];
       /** Format: int64 */
@@ -2582,6 +2585,8 @@ export interface components {
       };
       /** Format: int64 */
       expectedRevision?: number;
+      /** @description Replaces the bot credential using the server's authentication scheme. An empty string clears the bot credential and restores workspace inheritance. Omit to keep the current credential. A non-empty value requires an authenticated MCP server and at least 8 characters excluding surrounding whitespace. */
+      secretValue?: string;
     };
     /** @enum {string} */
     MCPCallLogAction:

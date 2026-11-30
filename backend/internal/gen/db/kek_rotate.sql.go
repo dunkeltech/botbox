@@ -11,6 +11,50 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const listBotMCPCredentialsForKEKRotation = `-- name: ListBotMCPCredentialsForKEKRotation :many
+SELECT workspace_id, bot_id, server_id, kek_id, wrapped_dek, encrypted_value
+FROM bot_mcp_assignments
+WHERE encrypted_value IS NOT NULL AND kek_id <> $1
+ORDER BY workspace_id ASC, bot_id ASC, server_id ASC
+FOR UPDATE
+`
+
+type ListBotMCPCredentialsForKEKRotationRow struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	BotID          pgtype.UUID `json:"bot_id"`
+	ServerID       pgtype.UUID `json:"server_id"`
+	KekID          string      `json:"kek_id"`
+	WrappedDek     []byte      `json:"wrapped_dek"`
+	EncryptedValue []byte      `json:"encrypted_value"`
+}
+
+func (q *Queries) ListBotMCPCredentialsForKEKRotation(ctx context.Context, kekID string) ([]ListBotMCPCredentialsForKEKRotationRow, error) {
+	rows, err := q.db.Query(ctx, listBotMCPCredentialsForKEKRotation, kekID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBotMCPCredentialsForKEKRotationRow
+	for rows.Next() {
+		var i ListBotMCPCredentialsForKEKRotationRow
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.BotID,
+			&i.ServerID,
+			&i.KekID,
+			&i.WrappedDek,
+			&i.EncryptedValue,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listBotSecretsForKEKRotation = `-- name: ListBotSecretsForKEKRotation :many
 SELECT id, workspace_id, kek_id, wrapped_dek, encrypted_value
 FROM bot_secrets
@@ -225,6 +269,31 @@ func (q *Queries) ListWorkspaceSecretsForKEKRotation(ctx context.Context, kekID 
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateBotMCPCredentialWrappedDEK = `-- name: UpdateBotMCPCredentialWrappedDEK :exec
+UPDATE bot_mcp_assignments
+SET kek_id = $4, wrapped_dek = $5
+WHERE workspace_id = $1 AND bot_id = $2 AND server_id = $3
+`
+
+type UpdateBotMCPCredentialWrappedDEKParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	BotID       pgtype.UUID `json:"bot_id"`
+	ServerID    pgtype.UUID `json:"server_id"`
+	KekID       string      `json:"kek_id"`
+	WrappedDek  []byte      `json:"wrapped_dek"`
+}
+
+func (q *Queries) UpdateBotMCPCredentialWrappedDEK(ctx context.Context, arg UpdateBotMCPCredentialWrappedDEKParams) error {
+	_, err := q.db.Exec(ctx, updateBotMCPCredentialWrappedDEK,
+		arg.WorkspaceID,
+		arg.BotID,
+		arg.ServerID,
+		arg.KekID,
+		arg.WrappedDek,
+	)
+	return err
 }
 
 const updateBotSecretWrappedDEK = `-- name: UpdateBotSecretWrappedDEK :exec

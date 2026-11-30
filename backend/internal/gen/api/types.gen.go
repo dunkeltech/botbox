@@ -1369,20 +1369,25 @@ type BotMCPConfigResponse struct {
 
 // BotMCPServerPolicy defines model for BotMCPServerPolicy.
 type BotMCPServerPolicy struct {
-	AcknowledgedRevision int64                        `json:"acknowledgedRevision"`
-	AuthScheme           MCPAuthScheme                `json:"authScheme"`
-	DefaultPolicy        MCPToolPolicyMode            `json:"defaultPolicy"`
-	Enabled              bool                         `json:"enabled"`
-	EndpointUrl          string                       `json:"endpointUrl"`
-	EnforcementStatus    EgressEnforcementStatus      `json:"enforcementStatus"`
-	HasSecret            bool                         `json:"hasSecret"`
-	Revision             int64                        `json:"revision"`
-	ServerId             openapi_types.UUID           `json:"serverId"`
-	ServerName           string                       `json:"serverName"`
-	ServerSlug           string                       `json:"serverSlug"`
-	ToolPolicies         map[string]MCPToolPolicyMode `json:"toolPolicies"`
-	Tools                []MCPServerTool              `json:"tools"`
-	UpdatedAt            time.Time                    `json:"updatedAt"`
+	AcknowledgedRevision int64                   `json:"acknowledgedRevision"`
+	AuthScheme           MCPAuthScheme           `json:"authScheme"`
+	DefaultPolicy        MCPToolPolicyMode       `json:"defaultPolicy"`
+	Enabled              bool                    `json:"enabled"`
+	EndpointUrl          string                  `json:"endpointUrl"`
+	EnforcementStatus    EgressEnforcementStatus `json:"enforcementStatus"`
+
+	// HasBotSecret This bot has its own credential for the MCP server.
+	HasBotSecret bool `json:"hasBotSecret"`
+
+	// HasSecret The workspace MCP server has a credential.
+	HasSecret    bool                         `json:"hasSecret"`
+	Revision     int64                        `json:"revision"`
+	ServerId     openapi_types.UUID           `json:"serverId"`
+	ServerName   string                       `json:"serverName"`
+	ServerSlug   string                       `json:"serverSlug"`
+	ToolPolicies map[string]MCPToolPolicyMode `json:"toolPolicies"`
+	Tools        []MCPServerTool              `json:"tools"`
+	UpdatedAt    time.Time                    `json:"updatedAt"`
 }
 
 // BotMemory defines model for BotMemory.
@@ -2445,10 +2450,13 @@ type UnresolvedSubscriptionUsage struct {
 
 // UpdateBotMCPServerPolicyRequest defines model for UpdateBotMCPServerPolicyRequest.
 type UpdateBotMCPServerPolicyRequest struct {
-	DefaultPolicy    *MCPToolPolicyMode            `json:"defaultPolicy,omitempty"`
-	Enabled          bool                          `json:"enabled"`
-	ExpectedRevision *int64                        `json:"expectedRevision,omitempty"`
-	ToolPolicies     *map[string]MCPToolPolicyMode `json:"toolPolicies,omitempty"`
+	DefaultPolicy    *MCPToolPolicyMode `json:"defaultPolicy,omitempty"`
+	Enabled          bool               `json:"enabled"`
+	ExpectedRevision *int64             `json:"expectedRevision,omitempty"`
+
+	// SecretValue Replaces the bot credential using the server's authentication scheme. An empty string clears the bot credential and restores workspace inheritance. Omit to keep the current credential. A non-empty value requires an authenticated MCP server and at least 8 characters excluding surrounding whitespace.
+	SecretValue  *string                       `json:"secretValue,omitempty"`
+	ToolPolicies *map[string]MCPToolPolicyMode `json:"toolPolicies,omitempty"`
 }
 
 // UpdateBotMemoryPolicyRequest defines model for UpdateBotMemoryPolicyRequest.

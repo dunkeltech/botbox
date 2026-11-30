@@ -4881,6 +4881,7 @@ components:
         - endpointUrl
         - authScheme
         - hasSecret
+        - hasBotSecret
         - enabled
         - defaultPolicy
         - revision
@@ -4903,6 +4904,10 @@ components:
           $ref: '#/components/schemas/MCPAuthScheme'
         hasSecret:
           type: boolean
+          description: The workspace MCP server has a credential.
+        hasBotSecret:
+          type: boolean
+          description: This bot has its own credential for the MCP server.
         enabled:
           type: boolean
         defaultPolicy:
@@ -4957,6 +4962,15 @@ components:
         expectedRevision:
           type: integer
           format: int64
+        secretValue:
+          type: string
+          maxLength: 65536
+          writeOnly: true
+          description: >
+            Replaces the bot credential using the server's authentication scheme.
+            An empty string clears the bot credential and restores workspace inheritance.
+            Omit to keep the current credential. A non-empty value requires an authenticated MCP server
+            and at least 8 characters excluding surrounding whitespace.
 
     MCPCallLogAction:
       type: string

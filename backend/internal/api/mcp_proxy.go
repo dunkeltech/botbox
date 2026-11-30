@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	apigen "github.com/dunkeltech/botbox/backend/internal/gen/api"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
@@ -23,8 +24,9 @@ import (
 )
 
 const (
-	defaultMCPLogLimit = 50
-	maxMCPLogLimit     = 200
+	defaultMCPLogLimit        = 50
+	maxMCPLogLimit            = 200
+	minBotMCPCredentialLength = 8
 )
 
 func (s *server) mcpUpstream() *mcpproxy.UpstreamClient {
@@ -187,7 +189,16 @@ func (s *server) handleUpdateMCPServer(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, s.logger, &req) {
 		return
 	}
-	existing, err := s.queries.GetMCPServer(r.Context(), db.GetMCPServerParams{
+	tx, err := s.pool.Begin(r.Context())
+	if err != nil {
+		s.logger.Error("begin update mcp server", "err", err)
+		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to update MCP server")
+		return
+	}
+	defer rollbackTx(r.Context(), tx)
+	q := s.queries.WithTx(tx)
+
+	existing, err := q.GetMCPServerForUpdate(r.Context(), db.GetMCPServerForUpdateParams{
 		WorkspaceID: ws.ID,
 		ID:          toPGUUID(serverID),
 	})
@@ -270,15 +281,6 @@ func (s *server) handleUpdateMCPServer(w http.ResponseWriter, r *http.Request) {
 		maskedPreview = secrets.MaskedPreview(secretVal)
 	}
 
-	tx, err := s.pool.Begin(r.Context())
-	if err != nil {
-		s.logger.Error("begin update mcp server", "err", err)
-		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to update MCP server")
-		return
-	}
-	defer rollbackTx(r.Context(), tx)
-	q := s.queries.WithTx(tx)
-
 	updated, err := q.UpdateMCPServer(r.Context(), db.UpdateMCPServerParams{
 		WorkspaceID:    ws.ID,
 		ID:             existing.ID,
@@ -297,6 +299,33 @@ func (s *server) handleUpdateMCPServer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to update MCP server")
 		return
 	}
+
+	// A bot credential is issued for the endpoint and auth settings it was saved against.
+	if mcpCredentialTargetChanged(existing, updated) {
+		affectedBots, clearErr := q.ClearMCPServerBotCredentials(r.Context(), db.ClearMCPServerBotCredentialsParams{
+			WorkspaceID: ws.ID,
+			ServerID:    existing.ID,
+		})
+		if clearErr != nil {
+			s.logger.Error("clear bot credentials after mcp server update", "err", clearErr)
+			writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to update MCP server")
+			return
+		}
+		for _, affectedBot := range affectedBots {
+			botID := fromPGUUID(affectedBot)
+			if auditErr := recordAudit(r.Context(), q, &wsID, &claims.Subject, "bot.mcp_credential_cleared", "bot", &botID, map[string]any{
+				"server_id":   serverID,
+				"server_slug": updated.Slug,
+				"credential":  "cleared",
+				"reason":      "server_target_changed",
+			}); auditErr != nil {
+				s.logger.Error("audit automatic bot mcp credential removal", "err", auditErr)
+				writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to update MCP server")
+				return
+			}
+		}
+	}
+
 	if req.Tools != nil {
 		if err = q.DeleteMCPServerTools(r.Context(), db.DeleteMCPServerToolsParams{WorkspaceID: ws.ID, ServerID: existing.ID}); err != nil {
 			s.logger.Error("clear mcp tools", "err", err)
@@ -573,6 +602,17 @@ func (s *server) handleUpdateBotMCPServer(w http.ResponseWriter, r *http.Request
 	if !decodeJSON(w, r, s.logger, &req) {
 		return
 	}
+	if req.SecretValue != nil && *req.SecretValue != "" {
+		if msg, valid := validateSecretValue(*req.SecretValue); !valid {
+			writeError(w, s.logger, http.StatusBadRequest, "validation_error", msg)
+			return
+		}
+		// Very short secrets would redact unrelated text throughout tool results.
+		if utf8.RuneCountInString(strings.TrimSpace(*req.SecretValue)) < minBotMCPCredentialLength {
+			writeError(w, s.logger, http.StatusBadRequest, "validation_error", "bot MCP credential must be at least "+strconv.Itoa(minBotMCPCredentialLength)+" characters excluding surrounding whitespace")
+			return
+		}
+	}
 
 	defaultPolicy := apigen.Deny
 	if req.DefaultPolicy != nil {
@@ -613,7 +653,8 @@ func (s *server) handleUpdateBotMCPServer(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	srv, err := q.GetMCPServer(r.Context(), db.GetMCPServerParams{
+	// Lock the server settings until the credential update commits.
+	srv, err := q.GetMCPServerForBotPolicy(r.Context(), db.GetMCPServerForBotPolicyParams{
 		WorkspaceID: wsRow.ID,
 		ID:          toPGUUID(serverID),
 	})
@@ -624,6 +665,10 @@ func (s *server) handleUpdateBotMCPServer(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		s.logger.Error("load mcp server for bot policy", "err", err)
 		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to save MCP policy")
+		return
+	}
+	if srv.AuthScheme == string(apigen.MCPAuthSchemeNone) && req.SecretValue != nil && *req.SecretValue != "" {
+		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "bot credentials require an authenticated MCP server")
 		return
 	}
 
@@ -667,6 +712,36 @@ func (s *server) handleUpdateBotMCPServer(w http.ResponseWriter, r *http.Request
 		s.logger.Error("upsert bot mcp assignment", "err", err)
 		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to save MCP policy")
 		return
+	}
+
+	wsID := fromPGUUID(wsRow.ID)
+	botID := fromPGUUID(botRow.ID)
+	var credentialChange string
+	if req.SecretValue != nil && (*req.SecretValue != "" || len(existingAssign.EncryptedValue) > 0) {
+		credentialChange = "cleared"
+		var env secrets.EnvelopeCiphertext
+		if *req.SecretValue != "" {
+			credentialChange = "set"
+			env, err = s.keyRing.Encrypt([]byte(*req.SecretValue), secrets.BotMCPCredentialAAD(wsID, botID, serverID))
+			if err != nil {
+				s.logger.Error("encrypt bot mcp credential", "err", err)
+				writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to save MCP credential")
+				return
+			}
+		}
+		updatedAssign, err = q.UpdateBotMCPAssignmentCredential(r.Context(), db.UpdateBotMCPAssignmentCredentialParams{
+			WorkspaceID:    wsRow.ID,
+			BotID:          botRow.ID,
+			ServerID:       srv.ID,
+			KekID:          env.KeyID,
+			WrappedDek:     env.WrappedDEK,
+			EncryptedValue: env.Ciphertext,
+		})
+		if err != nil {
+			s.logger.Error("update bot mcp credential", "err", err)
+			writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to save MCP credential")
+			return
+		}
 	}
 
 	if req.ToolPolicies != nil {
@@ -720,13 +795,20 @@ func (s *server) handleUpdateBotMCPServer(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	wsID := fromPGUUID(wsRow.ID)
-	botID := fromPGUUID(botRow.ID)
-	_ = recordAudit(r.Context(), q, &wsID, &actorID, "bot.mcp_policy_updated", "bot", &botID, map[string]any{
+	metadata := map[string]any{
+		"server_id":   serverID,
 		"server_slug": srv.Slug,
 		"enabled":     updatedAssign.Enabled,
 		"revision":    nextRev,
-	})
+	}
+	if credentialChange != "" {
+		metadata["credential"] = credentialChange
+	}
+	if err = recordAudit(r.Context(), q, &wsID, &actorID, "bot.mcp_policy_updated", "bot", &botID, metadata); err != nil {
+		s.logger.Error("audit bot mcp policy update", "err", err)
+		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to save MCP policy")
+		return
+	}
 	if err = q.DeleteBotSessionsByBot(r.Context(), db.DeleteBotSessionsByBotParams{
 		WorkspaceID: wsRow.ID,
 		BotID:       botRow.ID,
@@ -968,12 +1050,14 @@ func toAPIBotMCPServerPolicy(
 	enabled := false
 	defaultPolicy := apigen.Deny
 	var rev, ackRev int64
+	var hasBotSecret bool
 	updatedAt := srv.UpdatedAt.Time.UTC()
 	if assign != nil {
 		enabled = assign.Enabled
 		defaultPolicy = apigen.MCPToolPolicyMode(assign.DefaultPolicy)
 		rev = assign.Revision
 		ackRev = assign.AcknowledgedRevision
+		hasBotSecret = len(assign.EncryptedValue) > 0
 		updatedAt = assign.UpdatedAt.Time.UTC()
 	}
 	return apigen.BotMCPServerPolicy{
@@ -983,6 +1067,7 @@ func toAPIBotMCPServerPolicy(
 		EndpointUrl:          srv.EndpointUrl,
 		AuthScheme:           apigen.MCPAuthScheme(srv.AuthScheme),
 		HasSecret:            len(srv.EncryptedValue) > 0,
+		HasBotSecret:         hasBotSecret,
 		Enabled:              enabled,
 		DefaultPolicy:        defaultPolicy,
 		Revision:             rev,
@@ -992,6 +1077,13 @@ func toAPIBotMCPServerPolicy(
 		Tools:                toAPIMCPServerTools(tools),
 		UpdatedAt:            updatedAt,
 	}
+}
+
+func mcpCredentialTargetChanged(before, after db.McpServer) bool {
+	return before.EndpointUrl != after.EndpointUrl ||
+		before.AuthScheme != after.AuthScheme ||
+		!strings.EqualFold(before.AuthHeaderName, after.AuthHeaderName) ||
+		before.AuthUsername != after.AuthUsername
 }
 
 func hasPermittedMCPTool(defaultPolicy apigen.MCPToolPolicyMode, policies map[string]apigen.MCPToolPolicyMode) bool {

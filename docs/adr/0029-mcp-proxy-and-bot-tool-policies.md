@@ -39,9 +39,13 @@ Adopt **Option B**:
    - `ask`: Exposed in `tools/list`; `tools/call` checks `mcp_tool_grants` for an approved grant. When absent, it opens a deduplicated `kind = 'mcp_tool'` approval card in chat (`approvals` + `mcp_tool_grants`) and rejects/pauses until a human approves or denies the decision.
 4. **Protocol Surface Hardening:** `resources/*`, `prompts/*`, and `sampling/*` are rejected (`-32601`) to prevent external prompt injection and unauthorized resource reads.
 5. **Dual-Mode Wiring:** `cmd/egress-proxy` serves Streamable HTTP `POST /mcp` and `POST /mcp/{slug}` for in-sandbox CLIs (`claude`, `codex`, `agy` via `InstallBotMCPServers` / `MCPHandler`), while the Model API runner exposes `mcp__<slug>__<tool>` tools backed by the same `mcpproxy.Service`.
+6. **Bot Credential Override:** A bot manager can supply a write-only credential per bot and MCP server so different bots can use different upstream identities. The override uses the workspace server's authentication settings and takes precedence for that bot's tool calls. Clearing it restores the workspace credential. Errors with a configured override fail the call so it cannot silently run under the workspace identity. Workspace tool discovery uses the workspace credential.
 
 ## Consequences
 
 - Upstream MCP tokens stay exclusively in the control plane and never enter bot containers or prompts.
+- The proxy reads the current endpoint and credential together on each tool call so cached policy cannot keep using a rotated or removed credential. Changing the endpoint or authentication settings clears bot overrides to avoid sending credentials to a different target.
+- Setting or removing a bot credential records the actor, bot, and MCP server in the audit log. Automatic removal records the reason and creates one entry for each affected bot. The credential change and its audit entry commit together.
+- New bot credentials need at least eight characters excluding surrounding whitespace so redacting credential reflections does not replace common short words in tool results.
 - Adding new tools on an upstream server cannot silently expand a bot's capabilities (`default_policy = 'deny'`).
 - Both CLI and Model API bots share one policy engine, approval workflow, and `mcp_call_log` audit stream.

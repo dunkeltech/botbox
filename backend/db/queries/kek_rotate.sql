@@ -70,4 +70,16 @@ SET kek_id = $4,
     wrapped_dek = $5
 WHERE workspace_id = $1 AND bot_id = $2 AND revision = $3;
 
+-- name: ListBotMCPCredentialsForKEKRotation :many
+SELECT workspace_id, bot_id, server_id, kek_id, wrapped_dek, encrypted_value
+FROM bot_mcp_assignments
+WHERE encrypted_value IS NOT NULL AND kek_id <> $1
+ORDER BY workspace_id ASC, bot_id ASC, server_id ASC
+FOR UPDATE;
+
+-- name: UpdateBotMCPCredentialWrappedDEK :exec
+UPDATE bot_mcp_assignments
+SET kek_id = $4, wrapped_dek = $5
+WHERE workspace_id = $1 AND bot_id = $2 AND server_id = $3;
+
 -- SPDX-License-Identifier: AGPL-3.0-only

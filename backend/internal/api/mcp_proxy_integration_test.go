@@ -5,9 +5,11 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,9 +24,13 @@ func (f mcpRoundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { r
 
 func TestMCPProxyWorkspaceAndBotPolicies(t *testing.T) {
 	const mcpSecret = "lin_live_secret_value_abc123"
-	var sawAuth string
+	const botSecret = "atlas-only-token"
+	const otherBotSecret = "mia-only-token"
+	const rejectedSecret = "expired-test"
+	var sawAuth atomic.Value
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sawAuth = r.Header.Get("Authorization")
+		auth := r.Header.Get("Authorization")
+		sawAuth.Store(auth)
 		var req struct {
 			ID     any    `json:"id"`
 			Method string `json:"method"`
@@ -47,8 +53,12 @@ func TestMCPProxyWorkspaceAndBotPolicies(t *testing.T) {
 				{"name": "delete_issue", "description": "Delete issue", "inputSchema": map[string]any{"type": "object"}},
 			}}})
 		case "tools/call":
+			if auth == "Bearer "+rejectedSecret {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{
-				"content": []map[string]any{{"type": "text", "text": "ok " + req.Params.Name + " " + mcpSecret}},
+				"content": []map[string]any{{"type": "text", "text": "ok " + req.Params.Name + " " + strings.TrimPrefix(auth, "Bearer ")}},
 			}})
 		}
 	}))
@@ -151,8 +161,8 @@ func TestMCPProxyWorkspaceAndBotPolicies(t *testing.T) {
 	if syncResp.status != http.StatusOK {
 		t.Fatalf("sync = %d %s", syncResp.status, syncResp.body)
 	}
-	if sawAuth != "Bearer "+mcpSecret {
-		t.Fatalf("sync auth header = %q", sawAuth)
+	if sawAuth.Load() != "Bearer "+mcpSecret {
+		t.Fatal("sync did not use the workspace token")
 	}
 	var synced apigen.MCPServer
 	syncResp.decode(t, &synced)
@@ -230,6 +240,9 @@ func TestMCPProxyWorkspaceAndBotPolicies(t *testing.T) {
 	if err != nil || strings.Contains(res.Text, mcpSecret) || !strings.Contains(res.Text, "[REDACTED]") {
 		t.Fatalf("allowed call res=%+v err=%v", res, err)
 	}
+	if sawAuth.Load() != "Bearer "+mcpSecret {
+		t.Fatal("bot without an override did not use the workspace token")
+	}
 	if _, err := svc.CallBotTool(ctx, ws, atlas.Id, "linear", "delete_issue", nil); err == nil {
 		t.Fatal("denied tool unexpectedly succeeded")
 	}
@@ -267,8 +280,204 @@ func TestMCPProxyWorkspaceAndBotPolicies(t *testing.T) {
 		t.Fatal("expected initial allowed tool policy to auto-enable server assignment")
 	}
 
-	// Delete workspace MCP server -> cascades cleanly; unknown server returns 404.
+	unauthenticatedServer := map[string]any{
+		"name": "Public MCP", "slug": "public-mcp", "endpointUrl": "https://mcp.example.com/mcp", "authScheme": "none",
+	}
+	foreignCreate := h.request(http.MethodPost, "/api/workspaces/"+otherWS.Id.String()+"/mcp-servers", unauthenticatedServer, eve.AccessToken, nil, true)
+	if foreignCreate.status != http.StatusCreated {
+		t.Fatalf("register foreign server returned %d", foreignCreate.status)
+	}
+	var foreignServer apigen.MCPServer
+	foreignCreate.decode(t, &foreignServer)
+	localCreate := h.request(http.MethodPost, serversPath, unauthenticatedServer, owner.AccessToken, nil, true)
+	if localCreate.status != http.StatusCreated {
+		t.Fatalf("register local public server returned %d", localCreate.status)
+	}
+	var localServer apigen.MCPServer
+	localCreate.decode(t, &localServer)
+
+	credentialUpdate := map[string]any{"enabled": true, "secretValue": botSecret, "expectedRevision": 1}
+	for _, tc := range []struct {
+		name, path, token string
+		status            int
+	}{
+		{"unauthenticated", atlasServerPath, "", http.StatusUnauthorized},
+		{"viewer", atlasServerPath, viewer.AccessToken, http.StatusForbidden},
+		{"member with another user's bot", atlasServerPath, member.AccessToken, http.StatusForbidden},
+		{"foreign workspace", atlasServerPath, eve.AccessToken, http.StatusNotFound},
+		{"foreign bot", "/api/workspaces/" + otherWS.Id.String() + "/bots/" + atlas.Id.String() + "/mcp/" + created.Id.String(), owner.AccessToken, http.StatusNotFound},
+		{"foreign server", atlasMCPPath + "/" + foreignServer.Id.String(), owner.AccessToken, http.StatusNotFound},
+		{"server without authentication", atlasMCPPath + "/" + localServer.Id.String(), owner.AccessToken, http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := h.request(http.MethodPut, tc.path, credentialUpdate, tc.token, nil, true)
+			if r.status != tc.status || strings.Contains(string(r.body), botSecret) {
+				t.Fatalf("credential update returned %d, want %d", r.status, tc.status)
+			}
+		})
+	}
+	for _, value := range []any{123, "   ", "line\nbreak", "1234567", "    a    ", strings.Repeat("é", 7), strings.Repeat("x", 65537)} {
+		r := h.request(http.MethodPut, atlasServerPath, map[string]any{"enabled": true, "secretValue": value}, owner.AccessToken, nil, true)
+		if r.status != http.StatusBadRequest {
+			t.Fatalf("invalid credential of type %T returned %d", value, r.status)
+		}
+	}
+
+	putCredential := func(path, token string, body map[string]any, wantOverride bool) {
+		t.Helper()
+		r := h.request(http.MethodPut, path, body, token, nil, true)
+		if r.status != http.StatusOK || strings.Contains(string(r.body), botSecret) || strings.Contains(string(r.body), otherBotSecret) {
+			t.Fatalf("credential update returned %d or exposed the credential", r.status)
+		}
+		var policy apigen.BotMCPServerPolicy
+		r.decode(t, &policy)
+		if policy.HasBotSecret != wantOverride || !policy.HasSecret {
+			t.Fatal("unexpected credential source in update response")
+		}
+	}
+	callWithCredential := func(bot uuid.UUID, wantToken string) {
+		t.Helper()
+		res, callErr := svc.CallBotTool(ctx, ws, bot, "linear", "list_issues", nil)
+		if callErr != nil || res.Text != "ok list_issues [REDACTED]" || sawAuth.Load() != "Bearer "+wantToken {
+			t.Fatalf("call for bot %s failed to use and redact the expected credential: %v", bot, callErr)
+		}
+	}
+	putCredential(atlasServerPath, admin.AccessToken, credentialUpdate, true)
+	callWithCredential(atlas.Id, botSecret)
+	callWithCredential(mia.Id, mcpSecret)
+	putCredential(miaServerPath, member.AccessToken, map[string]any{"enabled": true, "secretValue": rejectedSecret, "expectedRevision": 1}, true)
+	if _, err := svc.CallBotTool(ctx, ws, mia.Id, "linear", "list_issues", nil); !errors.Is(err, mcpproxy.ErrUpstreamFailed) || sawAuth.Load() != "Bearer "+rejectedSecret {
+		t.Fatal("upstream rejection should not fall back to the workspace token")
+	}
+	putCredential(miaServerPath, member.AccessToken, map[string]any{"enabled": true, "secretValue": otherBotSecret, "expectedRevision": 2}, true)
+	callWithCredential(mia.Id, otherBotSecret)
+
+	for _, tok := range []string{owner.AccessToken, admin.AccessToken, member.AccessToken, viewer.AccessToken} {
+		assertBotMCPSecret(t, h, atlasMCPPath, tok, created.Id, botSecret, true)
+	}
+
+	putCredential(atlasServerPath, owner.AccessToken, map[string]any{"enabled": true, "expectedRevision": 2}, true)
+	callWithCredential(atlas.Id, botSecret)
+	stale := h.request(http.MethodPut, atlasServerPath, map[string]any{"enabled": true, "secretValue": "", "expectedRevision": 2}, owner.AccessToken, nil, true)
+	if stale.status != http.StatusConflict {
+		t.Fatalf("stale clear returned %d", stale.status)
+	}
+	callWithCredential(atlas.Id, botSecret)
+
+	// A broken bot envelope must never cause the proxy to send the workspace token.
+	if _, err := h.pool.Exec(ctx, `UPDATE bot_mcp_assignments SET kek_id = 'missing' WHERE workspace_id = $1 AND bot_id = $2 AND server_id = $3`, ws, atlas.Id, created.Id); err != nil {
+		t.Fatal(err)
+	}
+	sawAuth.Store("")
+	if _, err := svc.CallBotTool(ctx, ws, atlas.Id, "linear", "list_issues", nil); !errors.Is(err, mcpproxy.ErrUpstreamFailed) || sawAuth.Load() != "" {
+		t.Fatalf("broken override should fail before sending an upstream request: %v", err)
+	}
+	putCredential(atlasServerPath, owner.AccessToken, map[string]any{"enabled": true, "secretValue": "", "expectedRevision": 3}, false)
+	callWithCredential(atlas.Id, mcpSecret)
+	callWithCredential(mia.Id, otherBotSecret)
+	putCredential(lukeServerPath, owner.AccessToken, map[string]any{"enabled": true, "secretValue": "", "expectedRevision": 1}, false)
+	putCredential(lukeServerPath, owner.AccessToken, map[string]any{"enabled": true, "secretValue": "12345678", "expectedRevision": 2}, true)
+
+	// Discovery always uses the workspace credential, even when a bot override exists.
+	if r := h.request(http.MethodPost, syncPath, nil, owner.AccessToken, nil, true); r.status != http.StatusOK || sawAuth.Load() != "Bearer "+mcpSecret {
+		t.Fatalf("workspace sync returned %d or used a bot credential", r.status)
+	}
+
 	delPath := serversPath + "/" + created.Id.String()
+	const rotatedWorkspaceToken = "rotated-workspace-token"
+	if r := h.request(http.MethodPatch, delPath, map[string]any{"secretValue": rotatedWorkspaceToken}, owner.AccessToken, nil, true); r.status != http.StatusOK {
+		t.Fatalf("workspace credential rotation returned %d", r.status)
+	}
+	callWithCredential(atlas.Id, rotatedWorkspaceToken)
+	callWithCredential(mia.Id, otherBotSecret)
+
+	// Both kinds of credential removal must roll back if their audit cannot be saved.
+	if _, err := h.pool.Exec(ctx, `
+		CREATE FUNCTION reject_mcp_credential_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.action IN ('bot.mcp_policy_updated', 'bot.mcp_credential_cleared')
+				AND NEW.metadata ? 'credential' THEN
+				RAISE EXCEPTION 'fixture audit failure';
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER reject_mcp_credential_audit BEFORE INSERT ON audit_log
+		FOR EACH ROW EXECUTE FUNCTION reject_mcp_credential_audit()`); err != nil {
+		t.Fatal(err)
+	}
+	if r := h.request(http.MethodPut, miaServerPath, map[string]any{"enabled": true, "secretValue": "", "expectedRevision": 3}, member.AccessToken, nil, true); r.status != http.StatusInternalServerError || strings.Contains(string(r.body), "fixture audit failure") {
+		t.Fatalf("manual clear with failing audit returned %d or exposed dependency details", r.status)
+	}
+	callWithCredential(mia.Id, otherBotSecret)
+	if r := h.request(http.MethodPatch, delPath, map[string]any{"endpointUrl": "https://mcp.linear.app/new-target"}, owner.AccessToken, nil, true); r.status != http.StatusInternalServerError || strings.Contains(string(r.body), "fixture audit failure") {
+		t.Fatalf("automatic clear with failing audit returned %d or exposed dependency details", r.status)
+	}
+	callWithCredential(mia.Id, otherBotSecret)
+	if _, err := h.pool.Exec(ctx, `DROP TRIGGER reject_mcp_credential_audit ON audit_log`); err != nil {
+		t.Fatal(err)
+	}
+	if r := h.request(http.MethodPatch, delPath, map[string]any{"endpointUrl": "https://mcp.linear.app/new-target"}, owner.AccessToken, nil, true); r.status != http.StatusOK {
+		t.Fatalf("change server endpoint returned %d", r.status)
+	}
+	callWithCredential(mia.Id, rotatedWorkspaceToken)
+	callWithCredential(luke.Id, rotatedWorkspaceToken)
+	assertBotMCPSecret(t, h, base+"/bots/"+mia.Id.String()+"/mcp", member.AccessToken, created.Id, otherBotSecret, false)
+	if r := h.request(http.MethodGet, atlasMCPPath+"/logs", nil, owner.AccessToken, nil, false); r.status != http.StatusOK || strings.Contains(string(r.body), botSecret) {
+		t.Fatalf("bot call log returned %d or exposed the credential", r.status)
+	}
+
+	type auditChange struct {
+		bot, actor                 uuid.UUID
+		action, credential, reason string
+	}
+	wantAudits := map[auditChange]int{
+		{atlas.Id, admin.User.Id, "bot.mcp_policy_updated", "set", ""}:                             1,
+		{atlas.Id, owner.User.Id, "bot.mcp_policy_updated", "cleared", ""}:                         1,
+		{mia.Id, member.User.Id, "bot.mcp_policy_updated", "set", ""}:                              2,
+		{luke.Id, owner.User.Id, "bot.mcp_policy_updated", "set", ""}:                              1,
+		{mia.Id, owner.User.Id, "bot.mcp_credential_cleared", "cleared", "server_target_changed"}:  1,
+		{luke.Id, owner.User.Id, "bot.mcp_credential_cleared", "cleared", "server_target_changed"}: 1,
+	}
+	rows, err := h.pool.Query(ctx, `SELECT target_id, actor_user_id, action, metadata
+		FROM audit_log WHERE workspace_id = $1 AND target_type = 'bot' AND metadata ? 'credential'`, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var audit auditChange
+		var raw []byte
+		if err := rows.Scan(&audit.bot, &audit.actor, &audit.action, &raw); err != nil {
+			t.Fatal(err)
+		}
+		for _, secret := range []string{botSecret, otherBotSecret, rejectedSecret, "12345678", mcpSecret, rotatedWorkspaceToken} {
+			if strings.Contains(string(raw), `"`+secret+`"`) {
+				t.Fatal("bot credential leaked in audit metadata")
+			}
+		}
+		var meta struct {
+			ServerID   uuid.UUID `json:"server_id"`
+			Credential string    `json:"credential"`
+			Reason     string    `json:"reason"`
+		}
+		if err := json.Unmarshal(raw, &meta); err != nil {
+			t.Fatal(err)
+		}
+		audit.credential, audit.reason = meta.Credential, meta.Reason
+		if meta.ServerID != created.Id || wantAudits[audit] == 0 {
+			t.Fatalf("unexpected credential audit %+v", audit)
+		}
+		wantAudits[audit]--
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for audit, remaining := range wantAudits {
+		if remaining != 0 {
+			t.Errorf("missing %d credential audit entries for %+v", remaining, audit)
+		}
+	}
+
 	if r := h.request(http.MethodDelete, delPath, nil, member.AccessToken, nil, true); r.status != http.StatusForbidden {
 		t.Fatalf("member delete = %d", r.status)
 	}
@@ -278,4 +487,23 @@ func TestMCPProxyWorkspaceAndBotPolicies(t *testing.T) {
 	if r := h.request(http.MethodDelete, serversPath+"/"+uuid.NewString(), nil, owner.AccessToken, nil, true); r.status != http.StatusNotFound {
 		t.Fatalf("missing delete = %d", r.status)
 	}
+}
+
+func assertBotMCPSecret(t *testing.T, h *testHarness, path, token string, serverID uuid.UUID, secret string, wantOverride bool) {
+	t.Helper()
+	r := h.request(http.MethodGet, path, nil, token, nil, false)
+	if r.status != http.StatusOK || strings.Contains(string(r.body), secret) {
+		t.Fatalf("bot policy read returned %d or exposed the credential", r.status)
+	}
+	var cfg apigen.BotMCPConfigResponse
+	r.decode(t, &cfg)
+	for _, policy := range cfg.Servers {
+		if policy.ServerId == serverID {
+			if policy.HasBotSecret != wantOverride {
+				t.Fatal("bot policy read reported the wrong credential source")
+			}
+			return
+		}
+	}
+	t.Fatal("bot policy read did not return the server")
 }
