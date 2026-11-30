@@ -81,7 +81,7 @@ deployments.
    egress workers with both keys before rotating database rows. This lets workers
    read both versions while writers use `v2`.
 2. Run `kek-rotate` with the same key ring. It rewraps DEKs in
-   `workspace_secrets`, `bot_secrets`, `secret_leases`, `mcp_servers`, and
+   `workspace_secrets`, `bot_secrets`, `secret_leases`, `mcp_servers`, `bot_mcp_assignments`, and
    `codex_plan_connections` without decrypting secret values. Run
    `kek-rotate --dry-run` afterward and confirm the pending total is zero.
 3. Inventory every `botbox-egress-ca-private-*` volume, including stopped bots

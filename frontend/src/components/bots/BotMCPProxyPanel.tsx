@@ -45,6 +45,7 @@ const LOG_ACTION_KEY_MAP: Record<MCPCallLogAction, string> = {
 };
 
 const POLICY_ORDER: MCPToolPolicyMode[] = ['allow', 'ask', 'deny'];
+const MIN_BOT_TOKEN_LENGTH = 8;
 
 function initDrafts(servers: BotMCPServerPolicy[]) {
   const enabled: Record<string, boolean> = {};
@@ -86,6 +87,9 @@ export function BotMCPProxyPanel({
   const [draftEnabled, setDraftEnabled] = useState<Record<string, boolean>>({});
   const [draftPolicies, setDraftPolicies] = useState<
     Record<string, Record<string, MCPToolPolicyMode>>
+  >({});
+  const [draftSecrets, setDraftSecrets] = useState<
+    Record<string, string | undefined>
   >({});
   const [searchByServer, setSearchByServer] = useState<Record<string, string>>(
     {},
@@ -131,6 +135,7 @@ export function BotMCPProxyPanel({
         setServers(loadedServers);
         setDraftEnabled(initial.enabled);
         setDraftPolicies(initial.policies);
+        setDraftSecrets({});
         setHidden(false);
         if (!preserveError) {
           setErrorKey(null);
@@ -203,6 +208,7 @@ export function BotMCPProxyPanel({
     server: BotMCPServerPolicy,
     nextEnabled: boolean,
     nextToolPolicies: Record<string, MCPToolPolicyMode>,
+    secretValue?: string,
   ) {
     if (!canManage || savingServerId) {
       return;
@@ -216,6 +222,7 @@ export function BotMCPProxyPanel({
       defaultPolicy: server.defaultPolicy ?? 'deny',
       toolPolicies: nextToolPolicies,
       expectedRevision: server.revision,
+      secretValue,
     };
 
     try {
@@ -242,6 +249,12 @@ export function BotMCPProxyPanel({
           [updated.serverId]: refreshed.policies[updated.serverId] ?? {},
         };
       });
+      if (secretValue !== undefined) {
+        setDraftSecrets((prev) => ({
+          ...prev,
+          [updated.serverId]: undefined,
+        }));
+      }
       setSavedServerId(updated.serverId);
     } catch (err) {
       setErrorKey(resolveErrorKey(err));
@@ -261,7 +274,12 @@ export function BotMCPProxyPanel({
     for (const tool of server.tools ?? []) {
       mergedPolicies[tool.toolName] = getEffectivePolicy(server, tool.toolName);
     }
-    await saveServerPolicy(server, enabled, mergedPolicies);
+    await saveServerPolicy(
+      server,
+      enabled,
+      mergedPolicies,
+      draftSecrets[server.serverId],
+    );
   }
 
   async function handleTriageLog(
@@ -371,6 +389,14 @@ export function BotMCPProxyPanel({
               );
 
             const isSavingThis = savingServerId === srv.serverId;
+            const draftSecret = draftSecrets[srv.serverId];
+            const clearingSecret = draftSecret === '';
+            const tokenTooShort =
+              !!draftSecret &&
+              Array.from(draftSecret.trim()).length < MIN_BOT_TOKEN_LENGTH;
+            const secretStatus = srv.hasBotSecret
+              ? t('botSecretActive')
+              : t('workspaceSecretActive');
 
             return (
               <section
@@ -415,6 +441,63 @@ export function BotMCPProxyPanel({
                     <span>{t('assignedLabel', { bot: botName })}</span>
                   </button>
                 </div>
+
+                {srv.authScheme !== 'none' ? (
+                  canManage ? (
+                    <div className="flex flex-wrap items-start gap-3">
+                      <div className="min-w-[220px] flex-1">
+                        <Input
+                          label={t('botSecretLabel')}
+                          helperText={
+                            clearingSecret
+                              ? t('botSecretClearPending')
+                              : secretStatus
+                          }
+                          type="password"
+                          autoComplete="new-password"
+                          maxLength={65536}
+                          warning={
+                            tokenTooShort
+                              ? t('botSecretTooShort', {
+                                  min: MIN_BOT_TOKEN_LENGTH,
+                                })
+                              : undefined
+                          }
+                          value={draftSecret ?? ''}
+                          disabled={savingServerId !== null}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            setSavedServerId(null);
+                            setDraftSecrets((prev) => ({
+                              ...prev,
+                              [srv.serverId]: value || undefined,
+                            }));
+                          }}
+                        />
+                      </div>
+                      {srv.hasBotSecret ? (
+                        <Button
+                          variant="secondary"
+                          className="mt-6"
+                          disabled={savingServerId !== null}
+                          onClick={() => {
+                            setSavedServerId(null);
+                            setDraftSecrets((prev) => ({
+                              ...prev,
+                              [srv.serverId]: clearingSecret ? undefined : '',
+                            }));
+                          }}
+                        >
+                          {clearingSecret
+                            ? t('botSecretKeep')
+                            : t('botSecretClear')}
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <p className="text-[14px] text-muted">{secretStatus}</p>
+                  )
+                ) : null}
 
                 <div className="flex flex-wrap items-end justify-between gap-3">
                   <div className="min-w-[240px] flex-1">
@@ -550,7 +633,7 @@ export function BotMCPProxyPanel({
                 {canManage ? (
                   <div className="flex flex-wrap items-center gap-3">
                     <Button
-                      disabled={savingServerId !== null}
+                      disabled={savingServerId !== null || tokenTooShort}
                       onClick={() => void handleSaveServer(srv)}
                     >
                       {isSavingThis ? t('savingPolicy') : t('savePolicy')}

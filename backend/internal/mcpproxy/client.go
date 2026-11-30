@@ -208,7 +208,28 @@ func (c *UpstreamClient) CallUpstreamTool(
 		return nil, scrubError(err, authHeaderValue, secretRaw)
 	}
 
-	scrubbed := scrubString(string(rawResult), authHeaderValue, secretRaw)
+	redact := credentialRedactor(authHeaderValue, secretRaw)
+	scrubbed := rawResult
+	if redact != nil && len(rawResult) > 0 {
+		// Redact decoded values so JSON escaping cannot hide a reflected token.
+		dec := json.NewDecoder(bytes.NewReader(rawResult))
+		dec.UseNumber()
+		var result any
+		if err := dec.Decode(&result); err != nil {
+			return nil, errors.New("upstream MCP tool returned malformed JSON")
+		}
+		result, err = redactJSON(result, redact)
+		if err != nil {
+			return nil, err
+		}
+		scrubbed, err = json.Marshal(result)
+		if err != nil {
+			return nil, errors.New("failed to encode MCP tool result")
+		}
+		if len(scrubbed) > MaxResponseBytes {
+			return nil, fmt.Errorf("upstream MCP tool result exceeds %d byte limit after redaction", MaxResponseBytes)
+		}
+	}
 	var parsed struct {
 		IsError bool `json:"isError"`
 		Content []struct {
@@ -216,22 +237,26 @@ func (c *UpstreamClient) CallUpstreamTool(
 			Text string `json:"text"`
 		} `json:"content"`
 	}
-	text := scrubbed
+	text := string(scrubbed)
 	isErr := false
-	if json.Unmarshal([]byte(scrubbed), &parsed) == nil {
+	if json.Unmarshal(rawResult, &parsed) == nil {
 		isErr = parsed.IsError
 		parts := make([]string, 0, len(parsed.Content))
 		for _, item := range parsed.Content {
-			if item.Text != "" {
-				parts = append(parts, item.Text)
+			if item.Text == "" {
+				continue
 			}
+			if redact != nil {
+				item.Text = redact.Replace(item.Text)
+			}
+			parts = append(parts, item.Text)
 		}
 		if len(parts) > 0 {
 			text = strings.Join(parts, "\n")
 		}
 	}
 	return &UpstreamCallResult{
-		Result:  json.RawMessage(scrubbed),
+		Result:  scrubbed,
 		IsError: isErr,
 		Text:    text,
 	}, nil
@@ -352,20 +377,63 @@ func extractJSONRPCFromSSE(raw []byte) ([]byte, error) {
 	return lastJSON, nil
 }
 
-func scrubString(s string, secretsToMask ...string) string {
-	out := s
-	for _, sec := range secretsToMask {
-		trimmed := strings.TrimSpace(sec)
-		if len(trimmed) >= 4 {
-			out = strings.ReplaceAll(out, trimmed, "[REDACTED]")
+func credentialRedactor(header, secret string) *strings.Replacer {
+	values := []string{header, strings.TrimSpace(header)}
+	if basic, ok := strings.CutPrefix(header, "Basic "); ok {
+		values = append(values, basic)
+	}
+	values = append(values, secret, strings.TrimSpace(secret))
+	var pairs []string
+	for _, value := range values {
+		if value != "" {
+			pairs = append(pairs, value, "[REDACTED]")
 		}
 	}
-	return out
-}
-
-func scrubError(err error, secretsToMask ...string) error {
-	if err == nil {
+	if len(pairs) == 0 {
 		return nil
 	}
-	return errors.New(scrubString(err.Error(), secretsToMask...))
+	return strings.NewReplacer(pairs...)
+}
+
+func redactJSON(value any, redact *strings.Replacer) (any, error) {
+	switch v := value.(type) {
+	case string:
+		return redact.Replace(v), nil
+	case json.Number:
+		if redacted := redact.Replace(v.String()); redacted != v.String() {
+			return redacted, nil
+		}
+	case map[string]any:
+		redacted := make(map[string]any, len(v))
+		for key, item := range v {
+			safeKey := redact.Replace(key)
+			if _, exists := redacted[safeKey]; exists {
+				return nil, errors.New("redacting MCP tool result creates a duplicate JSON key")
+			}
+			safeItem, err := redactJSON(item, redact)
+			if err != nil {
+				return nil, err
+			}
+			redacted[safeKey] = safeItem
+		}
+		return redacted, nil
+	case []any:
+		for i, item := range v {
+			safeItem, err := redactJSON(item, redact)
+			if err != nil {
+				return nil, err
+			}
+			v[i] = safeItem
+		}
+	}
+	return value, nil
+}
+
+func scrubError(err error, header, secret string) error {
+	if err != nil {
+		if redact := credentialRedactor(header, secret); redact != nil {
+			return errors.New(redact.Replace(err.Error()))
+		}
+	}
+	return err
 }

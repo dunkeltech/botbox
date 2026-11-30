@@ -80,6 +80,58 @@ func TestValidateSlugAndPrefixedTool(t *testing.T) {
 	}
 }
 
+func TestCallUpstreamToolRedactsCredentialReflections(t *testing.T) {
+	for _, secret := range []string{"abc", `token"with\escapes<>`} {
+		t.Run(secret, func(t *testing.T) {
+			header := "Bearer " + secret
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if got := r.Header.Get("Authorization"); got != header {
+					t.Error("unexpected authorization header")
+				}
+				w.Header().Set("Content-Type", "application/json")
+				var response any = map[string]any{
+					"result": map[string]any{
+						"isError":           true,
+						"content":           []map[string]string{{"type": "text", "text": secret + " " + header}},
+						"structuredContent": map[string]string{secret: secret},
+					},
+				}
+				if r.URL.Path == "/error" {
+					response = map[string]any{"error": map[string]any{"code": -32000, "message": header}}
+				}
+				if r.URL.Path == "/collision" {
+					response = map[string]any{"result": map[string]string{secret: "private key", "[REDACTED]": "public key"}}
+				}
+				_ = json.NewEncoder(w).Encode(response)
+			}))
+			defer server.Close()
+
+			client := &mcpproxy.UpstreamClient{HTTPClient: server.Client()}
+			res, err := client.CallUpstreamTool(context.Background(), server.URL, "Authorization", header, secret, "echo", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var body struct {
+				StructuredContent map[string]string `json:"structuredContent"`
+			}
+			if err := json.Unmarshal(res.Result, &body); err != nil {
+				t.Fatal(err)
+			}
+			if !res.IsError || res.Text != "[REDACTED] [REDACTED]" || body.StructuredContent["[REDACTED]"] != "[REDACTED]" {
+				t.Fatal("proxy did not redact all credential reflections")
+			}
+			_, err = client.CallUpstreamTool(context.Background(), server.URL+"/error", "Authorization", header, secret, "echo", nil)
+			if err == nil || !strings.Contains(err.Error(), "[REDACTED]") || strings.Contains(err.Error(), secret) {
+				t.Fatal("proxy did not redact credential from upstream error")
+			}
+			res, err = client.CallUpstreamTool(context.Background(), server.URL+"/collision", "Authorization", header, secret, "echo", nil)
+			if res != nil || err == nil || !strings.Contains(err.Error(), "duplicate JSON key") || strings.Contains(err.Error(), secret) {
+				t.Fatal("proxy should reject a tool result with a redacted key collision")
+			}
+		})
+	}
+}
+
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

@@ -38,6 +38,39 @@ func (q *Queries) AcknowledgeBotMCPPolicyRevision(ctx context.Context, arg Ackno
 	return err
 }
 
+const clearMCPServerBotCredentials = `-- name: ClearMCPServerBotCredentials :many
+UPDATE bot_mcp_assignments
+SET kek_id = '', wrapped_dek = NULL, encrypted_value = NULL,
+    revision = revision + 1, updated_at = now()
+WHERE workspace_id = $1 AND server_id = $2 AND encrypted_value IS NOT NULL
+RETURNING bot_id
+`
+
+type ClearMCPServerBotCredentialsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ServerID    pgtype.UUID `json:"server_id"`
+}
+
+func (q *Queries) ClearMCPServerBotCredentials(ctx context.Context, arg ClearMCPServerBotCredentialsParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, clearMCPServerBotCredentials, arg.WorkspaceID, arg.ServerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var bot_id pgtype.UUID
+		if err := rows.Scan(&bot_id); err != nil {
+			return nil, err
+		}
+		items = append(items, bot_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const consumeMCPToolGrant = `-- name: ConsumeMCPToolGrant :execrows
 UPDATE mcp_tool_grants
 SET status = 'consumed'
@@ -354,7 +387,7 @@ func (q *Queries) GetApprovedMCPToolGrant(ctx context.Context, arg GetApprovedMC
 }
 
 const getBotMCPAssignment = `-- name: GetBotMCPAssignment :one
-SELECT workspace_id, bot_id, server_id, enabled, default_policy, revision, acknowledged_revision, acknowledged_at, updated_at FROM bot_mcp_assignments
+SELECT workspace_id, bot_id, server_id, enabled, default_policy, revision, acknowledged_revision, acknowledged_at, updated_at, kek_id, wrapped_dek, encrypted_value FROM bot_mcp_assignments
 WHERE workspace_id = $1 AND bot_id = $2 AND server_id = $3
 `
 
@@ -377,6 +410,53 @@ func (q *Queries) GetBotMCPAssignment(ctx context.Context, arg GetBotMCPAssignme
 		&i.AcknowledgedRevision,
 		&i.AcknowledgedAt,
 		&i.UpdatedAt,
+		&i.KekID,
+		&i.WrappedDek,
+		&i.EncryptedValue,
+	)
+	return i, err
+}
+
+const getBotMCPUpstream = `-- name: GetBotMCPUpstream :one
+SELECT s.endpoint_url, s.auth_scheme, s.auth_header_name, s.auth_username,
+       (a.encrypted_value IS NOT NULL)::boolean AS has_bot_credential,
+       (CASE WHEN a.encrypted_value IS NOT NULL THEN a.kek_id ELSE s.kek_id END)::varchar AS kek_id,
+       COALESCE(a.wrapped_dek, s.wrapped_dek) AS wrapped_dek,
+       COALESCE(a.encrypted_value, s.encrypted_value) AS encrypted_value
+FROM bot_mcp_assignments a
+JOIN mcp_servers s ON s.workspace_id = a.workspace_id AND s.id = a.server_id
+WHERE a.workspace_id = $1 AND a.bot_id = $2 AND a.server_id = $3 AND a.enabled
+`
+
+type GetBotMCPUpstreamParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	BotID       pgtype.UUID `json:"bot_id"`
+	ServerID    pgtype.UUID `json:"server_id"`
+}
+
+type GetBotMCPUpstreamRow struct {
+	EndpointUrl      string `json:"endpoint_url"`
+	AuthScheme       string `json:"auth_scheme"`
+	AuthHeaderName   string `json:"auth_header_name"`
+	AuthUsername     string `json:"auth_username"`
+	HasBotCredential bool   `json:"has_bot_credential"`
+	KekID            string `json:"kek_id"`
+	WrappedDek       []byte `json:"wrapped_dek"`
+	EncryptedValue   []byte `json:"encrypted_value"`
+}
+
+func (q *Queries) GetBotMCPUpstream(ctx context.Context, arg GetBotMCPUpstreamParams) (GetBotMCPUpstreamRow, error) {
+	row := q.db.QueryRow(ctx, getBotMCPUpstream, arg.WorkspaceID, arg.BotID, arg.ServerID)
+	var i GetBotMCPUpstreamRow
+	err := row.Scan(
+		&i.EndpointUrl,
+		&i.AuthScheme,
+		&i.AuthHeaderName,
+		&i.AuthUsername,
+		&i.HasBotCredential,
+		&i.KekID,
+		&i.WrappedDek,
+		&i.EncryptedValue,
 	)
 	return i, err
 }
@@ -471,6 +551,76 @@ func (q *Queries) GetMCPServerBySlug(ctx context.Context, arg GetMCPServerBySlug
 	return i, err
 }
 
+const getMCPServerForBotPolicy = `-- name: GetMCPServerForBotPolicy :one
+SELECT id, workspace_id, slug, name, endpoint_url, auth_scheme, auth_header_name, auth_username, kek_id, wrapped_dek, encrypted_value, masked_preview, last_synced_at, last_sync_error, created_at, updated_at FROM mcp_servers
+WHERE workspace_id = $1 AND id = $2
+FOR SHARE
+`
+
+type GetMCPServerForBotPolicyParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) GetMCPServerForBotPolicy(ctx context.Context, arg GetMCPServerForBotPolicyParams) (McpServer, error) {
+	row := q.db.QueryRow(ctx, getMCPServerForBotPolicy, arg.WorkspaceID, arg.ID)
+	var i McpServer
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Slug,
+		&i.Name,
+		&i.EndpointUrl,
+		&i.AuthScheme,
+		&i.AuthHeaderName,
+		&i.AuthUsername,
+		&i.KekID,
+		&i.WrappedDek,
+		&i.EncryptedValue,
+		&i.MaskedPreview,
+		&i.LastSyncedAt,
+		&i.LastSyncError,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getMCPServerForUpdate = `-- name: GetMCPServerForUpdate :one
+SELECT id, workspace_id, slug, name, endpoint_url, auth_scheme, auth_header_name, auth_username, kek_id, wrapped_dek, encrypted_value, masked_preview, last_synced_at, last_sync_error, created_at, updated_at FROM mcp_servers
+WHERE workspace_id = $1 AND id = $2
+FOR UPDATE
+`
+
+type GetMCPServerForUpdateParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) GetMCPServerForUpdate(ctx context.Context, arg GetMCPServerForUpdateParams) (McpServer, error) {
+	row := q.db.QueryRow(ctx, getMCPServerForUpdate, arg.WorkspaceID, arg.ID)
+	var i McpServer
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Slug,
+		&i.Name,
+		&i.EndpointUrl,
+		&i.AuthScheme,
+		&i.AuthHeaderName,
+		&i.AuthUsername,
+		&i.KekID,
+		&i.WrappedDek,
+		&i.EncryptedValue,
+		&i.MaskedPreview,
+		&i.LastSyncedAt,
+		&i.LastSyncError,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const listBotAssignedMCPServerSlugs = `-- name: ListBotAssignedMCPServerSlugs :many
 SELECT s.slug
 FROM bot_mcp_assignments a
@@ -505,7 +655,7 @@ func (q *Queries) ListBotAssignedMCPServerSlugs(ctx context.Context, arg ListBot
 }
 
 const listBotMCPAssignments = `-- name: ListBotMCPAssignments :many
-SELECT workspace_id, bot_id, server_id, enabled, default_policy, revision, acknowledged_revision, acknowledged_at, updated_at FROM bot_mcp_assignments
+SELECT workspace_id, bot_id, server_id, enabled, default_policy, revision, acknowledged_revision, acknowledged_at, updated_at, kek_id, wrapped_dek, encrypted_value FROM bot_mcp_assignments
 WHERE workspace_id = $1 AND bot_id = $2
 ORDER BY server_id ASC
 `
@@ -534,6 +684,9 @@ func (q *Queries) ListBotMCPAssignments(ctx context.Context, arg ListBotMCPAssig
 			&i.AcknowledgedRevision,
 			&i.AcknowledgedAt,
 			&i.UpdatedAt,
+			&i.KekID,
+			&i.WrappedDek,
+			&i.EncryptedValue,
 		); err != nil {
 			return nil, err
 		}
@@ -804,6 +957,49 @@ func (q *Queries) LockBotMCPPolicy(ctx context.Context, arg LockBotMCPPolicyPara
 	return err
 }
 
+const updateBotMCPAssignmentCredential = `-- name: UpdateBotMCPAssignmentCredential :one
+UPDATE bot_mcp_assignments
+SET kek_id = $4, wrapped_dek = $5, encrypted_value = $6
+WHERE workspace_id = $1 AND bot_id = $2 AND server_id = $3
+RETURNING workspace_id, bot_id, server_id, enabled, default_policy, revision, acknowledged_revision, acknowledged_at, updated_at, kek_id, wrapped_dek, encrypted_value
+`
+
+type UpdateBotMCPAssignmentCredentialParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	BotID          pgtype.UUID `json:"bot_id"`
+	ServerID       pgtype.UUID `json:"server_id"`
+	KekID          string      `json:"kek_id"`
+	WrappedDek     []byte      `json:"wrapped_dek"`
+	EncryptedValue []byte      `json:"encrypted_value"`
+}
+
+func (q *Queries) UpdateBotMCPAssignmentCredential(ctx context.Context, arg UpdateBotMCPAssignmentCredentialParams) (BotMcpAssignment, error) {
+	row := q.db.QueryRow(ctx, updateBotMCPAssignmentCredential,
+		arg.WorkspaceID,
+		arg.BotID,
+		arg.ServerID,
+		arg.KekID,
+		arg.WrappedDek,
+		arg.EncryptedValue,
+	)
+	var i BotMcpAssignment
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.BotID,
+		&i.ServerID,
+		&i.Enabled,
+		&i.DefaultPolicy,
+		&i.Revision,
+		&i.AcknowledgedRevision,
+		&i.AcknowledgedAt,
+		&i.UpdatedAt,
+		&i.KekID,
+		&i.WrappedDek,
+		&i.EncryptedValue,
+	)
+	return i, err
+}
+
 const updateMCPServer = `-- name: UpdateMCPServer :one
 UPDATE mcp_servers
 SET name = $3,
@@ -951,7 +1147,7 @@ ON CONFLICT (workspace_id, bot_id, server_id) DO UPDATE SET
     default_policy = EXCLUDED.default_policy,
     revision = EXCLUDED.revision,
     updated_at = now()
-RETURNING workspace_id, bot_id, server_id, enabled, default_policy, revision, acknowledged_revision, acknowledged_at, updated_at
+RETURNING workspace_id, bot_id, server_id, enabled, default_policy, revision, acknowledged_revision, acknowledged_at, updated_at, kek_id, wrapped_dek, encrypted_value
 `
 
 type UpsertBotMCPAssignmentParams struct {
@@ -983,6 +1179,9 @@ func (q *Queries) UpsertBotMCPAssignment(ctx context.Context, arg UpsertBotMCPAs
 		&i.AcknowledgedRevision,
 		&i.AcknowledgedAt,
 		&i.UpdatedAt,
+		&i.KekID,
+		&i.WrappedDek,
+		&i.EncryptedValue,
 	)
 	return i, err
 }

@@ -22,12 +22,13 @@ type RotationReport struct {
 	BotSecrets           int    `json:"botSecrets"`
 	SecretLeases         int    `json:"secretLeases"`
 	MCPServers           int    `json:"mcpServers"`
+	BotMCPCredentials    int    `json:"botMcpCredentials"`
 	CodexPlanConnections int    `json:"codexPlanConnections"`
 }
 
 // Total returns the total number of rotated (or pending) secret envelopes.
 func (r RotationReport) Total() int {
-	return r.WorkspaceSecrets + r.BotSecrets + r.SecretLeases + r.MCPServers + r.CodexPlanConnections
+	return r.WorkspaceSecrets + r.BotSecrets + r.SecretLeases + r.MCPServers + r.BotMCPCredentials + r.CodexPlanConnections
 }
 
 // RotateDatabaseKEKs rewraps all stored envelope DEKs whose kek_id differs from
@@ -163,6 +164,34 @@ func RotateDatabaseKEKs(ctx context.Context, pool *pgxpool.Pool, ring *KeyRing, 
 			}
 		}
 		report.MCPServers++
+	}
+
+	botMCPRows, err := q.ListBotMCPCredentialsForKEKRotation(ctx, primaryID)
+	if err != nil {
+		return RotationReport{}, fmt.Errorf("list bot mcp credentials: %w", err)
+	}
+	for _, row := range botMCPRows {
+		aad := BotMCPCredentialAAD(uuid.UUID(row.WorkspaceID.Bytes), uuid.UUID(row.BotID.Bytes), uuid.UUID(row.ServerID.Bytes))
+		rewrapped, rErr := ring.RewrapDataKey(EnvelopeCiphertext{
+			KeyID:      row.KekID,
+			WrappedDEK: row.WrappedDek,
+			Ciphertext: row.EncryptedValue,
+		}, aad)
+		if rErr != nil {
+			return RotationReport{}, fmt.Errorf("rewrap bot mcp credential: %w", rErr)
+		}
+		if !dryRun {
+			if uErr := q.UpdateBotMCPCredentialWrappedDEK(ctx, db.UpdateBotMCPCredentialWrappedDEKParams{
+				WorkspaceID: row.WorkspaceID,
+				BotID:       row.BotID,
+				ServerID:    row.ServerID,
+				KekID:       rewrapped.KeyID,
+				WrappedDek:  rewrapped.WrappedDEK,
+			}); uErr != nil {
+				return RotationReport{}, fmt.Errorf("update bot mcp credential: %w", uErr)
+			}
+		}
+		report.BotMCPCredentials++
 	}
 
 	codexRows, err := q.ListCodexPlanConnectionsForKEKRotation(ctx, pgtype.Text{String: primaryID, Valid: true})

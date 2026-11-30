@@ -75,6 +75,9 @@ type BotMcpAssignment struct {
 	AcknowledgedRevision int64              `json:"acknowledged_revision"`
 	AcknowledgedAt       pgtype.Timestamptz `json:"acknowledged_at"`
 	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	KekID                string             `json:"kek_id"`
+	WrappedDek           []byte             `json:"wrapped_dek"`
+	EncryptedValue       []byte             `json:"encrypted_value"`
 }
 
 type BotMcpToolPolicy struct {

@@ -27,6 +27,11 @@ func SecretAAD(workspaceID uuid.UUID, scope string, secretID uuid.UUID) []byte {
 	return fmt.Appendf(nil, "workspace:%s/scope:%s/id:%s", workspaceID, scope, secretID)
 }
 
+// BotMCPCredentialAAD binds the credential envelope to one bot and MCP server.
+func BotMCPCredentialAAD(workspaceID, botID, serverID uuid.UUID) []byte {
+	return fmt.Appendf(nil, "workspace:%s/scope:bot_mcp/bot:%s/server:%s", workspaceID, botID, serverID)
+}
+
 // AES256KeySize is the required byte length for KEKs and envelope DEKs.
 const AES256KeySize = 32
 

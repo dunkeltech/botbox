@@ -80,10 +80,9 @@ type cachedBotPolicy struct {
 }
 
 type botServerSnapshot struct {
-	Server        db.McpServer
-	Assignment    db.BotMcpAssignment
+	ServerID      uuid.UUID
+	Enabled       bool
 	ToolsByName   map[string]db.McpServerTool
-	PolicyByTool  map[string]string
 	EffectiveMode map[string]string
 }
 
@@ -193,12 +192,12 @@ func (s *Service) CallBotTool(
 		return nil, err
 	}
 	srvSnap, exists := snap.servers[normSlug]
-	if !exists || !srvSnap.Assignment.Enabled {
+	if !exists || !srvSnap.Enabled {
 		s.recordCallLog(ctx, workspaceID, botID, uuid.Nil, normSlug, normTool, "blocked", http.StatusForbidden, start)
 		return nil, ErrToolDenied
 	}
 
-	srvID := uuid.UUID(srvSnap.Server.ID.Bytes)
+	srvID := srvSnap.ServerID
 	policy := srvSnap.EffectiveMode[normTool]
 	if _, known := srvSnap.ToolsByName[normTool]; !known || (policy != PolicyAllow && policy != PolicyAsk) {
 		s.recordCallLog(ctx, workspaceID, botID, srvID, normSlug, normTool, "blocked", http.StatusForbidden, start)
@@ -230,7 +229,21 @@ func (s *Service) CallBotTool(
 		action = "approved_by_human"
 	}
 
-	headerName, headerValue, secretRaw, err := s.decryptServerCredential(workspaceID, srvSnap.Server)
+	// Read the endpoint and credential together so rotation or removal takes effect even with a cached policy.
+	target, err := db.New(s.Pool).GetBotMCPUpstream(ctx, db.GetBotMCPUpstreamParams{
+		WorkspaceID: pgUUID(workspaceID),
+		BotID:       pgUUID(botID),
+		ServerID:    pgUUID(srvID),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		s.recordCallLog(ctx, workspaceID, botID, srvID, normSlug, normTool, "blocked", http.StatusForbidden, start)
+		return nil, ErrToolDenied
+	}
+	if err != nil {
+		s.recordCallLog(ctx, workspaceID, botID, srvID, normSlug, normTool, "upstream_error", http.StatusBadGateway, start)
+		return nil, ErrUpstreamFailed
+	}
+	headerName, headerValue, secretRaw, err := s.decryptServerCredential(workspaceID, botID, srvID, target)
 	if err != nil {
 		s.recordCallLog(ctx, workspaceID, botID, srvID, normSlug, normTool, "upstream_error", http.StatusBadGateway, start)
 		return nil, ErrUpstreamFailed
@@ -240,7 +253,7 @@ func (s *Service) CallBotTool(
 	if upstream == nil {
 		upstream = NewUpstreamClient()
 	}
-	res, err := upstream.CallUpstreamTool(ctx, srvSnap.Server.EndpointUrl, headerName, headerValue, secretRaw, normTool, cleanArgs)
+	res, err := upstream.CallUpstreamTool(ctx, target.EndpointUrl, headerName, headerValue, secretRaw, normTool, cleanArgs)
 	if err != nil {
 		s.recordCallLog(ctx, workspaceID, botID, srvID, normSlug, normTool, "upstream_error", http.StatusBadGateway, start)
 		return nil, fmt.Errorf("%w: %v", ErrUpstreamFailed, err)
@@ -291,18 +304,24 @@ func (s *Service) consumeApprovedGrant(ctx context.Context, workspaceID, botID, 
 	return true, nil
 }
 
-func (s *Service) decryptServerCredential(workspaceID uuid.UUID, srv db.McpServer) (headerName, headerValue, secretRaw string, err error) {
+func (s *Service) decryptServerCredential(workspaceID, botID, serverID uuid.UUID, srv db.GetBotMCPUpstreamRow) (headerName, headerValue, secretRaw string, err error) {
 	if srv.AuthScheme == "" || srv.AuthScheme == "none" {
 		return "", "", "", nil
 	}
 	if s.KeyRing == nil {
 		return "", "", "", errors.New("secrets key ring unavailable")
 	}
+	var aad []byte
+	if srv.HasBotCredential {
+		aad = secrets.BotMCPCredentialAAD(workspaceID, botID, serverID)
+	} else {
+		aad = secrets.SecretAAD(workspaceID, "mcp_server", serverID)
+	}
 	plain, err := s.KeyRing.Decrypt(secrets.EnvelopeCiphertext{
 		KeyID:      srv.KekID,
 		WrappedDEK: srv.WrappedDek,
 		Ciphertext: srv.EncryptedValue,
-	}, secrets.SecretAAD(workspaceID, "mcp_server", uuid.UUID(srv.ID.Bytes)))
+	}, aad)
 	if err != nil {
 		return "", "", "", err
 	}
@@ -412,10 +431,9 @@ func (s *Service) loadPolicySnapshot(ctx context.Context, workspaceID, botID uui
 			}
 		}
 		snap.servers[srv.Slug] = botServerSnapshot{
-			Server:        srv,
-			Assignment:    assign,
+			ServerID:      sid,
+			Enabled:       assign.Enabled,
 			ToolsByName:   toolMap,
-			PolicyByTool:  pMap,
 			EffectiveMode: effective,
 		}
 	}
@@ -555,7 +573,7 @@ func (s *Service) Handler(workspaceID, botID uuid.UUID) http.Handler {
 					return
 				}
 				srvSnap, exists := snap.servers[serverSlug]
-				if !exists || !srvSnap.Assignment.Enabled {
+				if !exists || !srvSnap.Enabled {
 					writeProxyRPCError(w, http.StatusOK, id, -32003, "mcp.server_not_assigned")
 					return
 				}

@@ -20,6 +20,16 @@ RETURNING *;
 SELECT * FROM mcp_servers
 WHERE workspace_id = $1 AND id = $2;
 
+-- name: GetMCPServerForUpdate :one
+SELECT * FROM mcp_servers
+WHERE workspace_id = $1 AND id = $2
+FOR UPDATE;
+
+-- name: GetMCPServerForBotPolicy :one
+SELECT * FROM mcp_servers
+WHERE workspace_id = $1 AND id = $2
+FOR SHARE;
+
 -- name: GetMCPServerBySlug :one
 SELECT * FROM mcp_servers
 WHERE workspace_id = $1 AND slug = $2;
@@ -123,6 +133,29 @@ SET acknowledged_revision = GREATEST(acknowledged_revision, $4::bigint),
         ELSE acknowledged_at
     END
 WHERE workspace_id = $1 AND bot_id = $2 AND server_id = $3;
+
+-- name: UpdateBotMCPAssignmentCredential :one
+UPDATE bot_mcp_assignments
+SET kek_id = $4, wrapped_dek = $5, encrypted_value = $6
+WHERE workspace_id = $1 AND bot_id = $2 AND server_id = $3
+RETURNING *;
+
+-- name: ClearMCPServerBotCredentials :many
+UPDATE bot_mcp_assignments
+SET kek_id = '', wrapped_dek = NULL, encrypted_value = NULL,
+    revision = revision + 1, updated_at = now()
+WHERE workspace_id = $1 AND server_id = $2 AND encrypted_value IS NOT NULL
+RETURNING bot_id;
+
+-- name: GetBotMCPUpstream :one
+SELECT s.endpoint_url, s.auth_scheme, s.auth_header_name, s.auth_username,
+       (a.encrypted_value IS NOT NULL)::boolean AS has_bot_credential,
+       (CASE WHEN a.encrypted_value IS NOT NULL THEN a.kek_id ELSE s.kek_id END)::varchar AS kek_id,
+       COALESCE(a.wrapped_dek, s.wrapped_dek) AS wrapped_dek,
+       COALESCE(a.encrypted_value, s.encrypted_value) AS encrypted_value
+FROM bot_mcp_assignments a
+JOIN mcp_servers s ON s.workspace_id = a.workspace_id AND s.id = a.server_id
+WHERE a.workspace_id = $1 AND a.bot_id = $2 AND a.server_id = $3 AND a.enabled;
 
 -- name: ListBotMCPToolPolicies :many
 SELECT * FROM bot_mcp_tool_policies

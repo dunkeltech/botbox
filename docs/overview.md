@@ -48,6 +48,9 @@ Roles apply within a single workspace. This table covers common operations.
 | Set or edit human member role descriptions | Any member | Member, viewer, and self | Self | No |
 | Change workspace settings or delete the workspace | Yes | No | No | No |
 
+- Bot managers can set a token for each authenticated MCP server under the
+  bot's MCP proxy settings. The bot uses its own token when set and inherits the
+  workspace token when the override is cleared.
 - Sending a message still requires access to the conversation. Direct messages
   are private to their human participant. Group chat reads require group membership.
 - Deleting a bot removes its direct messages and group memberships. Group
