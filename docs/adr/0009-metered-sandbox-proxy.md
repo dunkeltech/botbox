@@ -75,6 +75,8 @@ sanitized CLI environment excludes it.
 
 - One in-flight request can cross a limit; the next request is blocked and a
   deduplicated raise-budget approval is created.
+  (Update 2026-12-01: [ADR-0048](0048-budget-stop-ends-cli-turns.md) also
+  ends the running CLI turn as `budget_exceeded` at that point.)
 - A missing usage report can temporarily stop a budgeted workspace. Operators
   reconcile the provisional record against provider billing rather than deleting
   it to make a retry possible. Automated reconciliation remains follow-up work.

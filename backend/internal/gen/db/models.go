@@ -160,6 +160,7 @@ type BotTurn struct {
 	StopRequested      bool               `json:"stop_requested"`
 	HeartbeatAt        pgtype.Timestamptz `json:"heartbeat_at"`
 	RunDeadlineAt      pgtype.Timestamptz `json:"run_deadline_at"`
+	BudgetStopped      bool               `json:"budget_stopped"`
 }
 
 type BrokerSession struct {

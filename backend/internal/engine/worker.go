@@ -20,6 +20,7 @@ import (
 	"github.com/dunkeltech/botbox/backend/internal/observability"
 	"github.com/dunkeltech/botbox/backend/internal/orchestrator"
 	"github.com/dunkeltech/botbox/backend/internal/secrets"
+	"github.com/dunkeltech/botbox/backend/internal/secrets/llmproxy"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -300,13 +301,15 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 	} else if runtime.Paused || runtime.Controlled {
 		runErr = context.Canceled
 	} else {
-		stop := db.IsBotTurnStopRequestedParams{WorkspaceID: turn.WorkspaceID, ID: turn.ID}
-		requested, err := q.IsBotTurnStopRequested(runCtx, stop)
+		stop := db.GetBotTurnStopStateParams{WorkspaceID: turn.WorkspaceID, ID: turn.ID}
+		state, err := q.GetBotTurnStopState(runCtx, stop)
 		switch {
 		case err != nil:
 			runErr = err
-		case requested:
+		case state.StopRequested:
 			runErr = context.Canceled
+		case state.BudgetStopped:
+			runErr = llmproxy.ErrBudgetExceeded
 		default:
 			go w.watchTurn(runCtx, q, stop, cancel, session.Preface != "")
 			runErr = runWithLifecycle(runCtx, w.Execute, session, input, emit)
@@ -325,7 +328,22 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 		runErr = context.DeadlineExceeded
 	}
 	cancel()
+	// Codex exits on the proxy's 429, and the watcher stops Claude Code while
+	// it retries. Both would otherwise end as a provider failure or an
+	// interruption, and the chat would not say that the budget ran out.
+	if runErr != nil && turnBudgetStopped(runCtx, q, turn) {
+		runErr = llmproxy.ErrBudgetExceeded
+	}
 	return w.finalizeTurn(runCtx, q, &events, outcomeForTurn(runErr, events.waitingSecret), inputReply)
+}
+
+// turnBudgetStopped reports whether the LLM proxy denied a model request of
+// this turn for budget (ADR-0048). A read error keeps the original outcome.
+func turnBudgetStopped(ctx context.Context, q *db.Queries, turn db.BotTurn) bool {
+	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	state, err := q.GetBotTurnStopState(readCtx, db.GetBotTurnStopStateParams{WorkspaceID: turn.WorkspaceID, ID: turn.ID})
+	return err == nil && state.BudgetStopped
 }
 
 func isTeamTool(name string) bool {
@@ -341,7 +359,7 @@ func isTeamTool(name string) bool {
 	}
 }
 
-func (w *Worker) watchTurn(ctx context.Context, q *db.Queries, turn db.IsBotTurnStopRequestedParams, cancel context.CancelFunc, group bool) {
+func (w *Worker) watchTurn(ctx context.Context, q *db.Queries, turn db.GetBotTurnStopStateParams, cancel context.CancelFunc, group bool) {
 	// The request is durable. A missed check or a temporary DB failure can
 	// be retried without depending on a transient queue notification.
 	ticker := time.NewTicker(500 * time.Millisecond)
@@ -361,8 +379,10 @@ func (w *Worker) watchTurn(ctx context.Context, q *db.Queries, turn db.IsBotTurn
 				WorkspaceID: turn.WorkspaceID, ID: turn.ID, AsOf: pgtype.Timestamptz{Time: w.now(), Valid: true},
 			})
 		case <-ticker.C:
-			requested, err := q.IsBotTurnStopRequested(ctx, turn)
-			if err == nil && requested {
+			// The LLM proxy sets budget_stopped from another process. The
+			// CLI would keep retrying its 429, so the turn ends here.
+			state, err := q.GetBotTurnStopState(ctx, turn)
+			if err == nil && (state.StopRequested || state.BudgetStopped) {
 				cancel()
 				return
 			}

@@ -82,7 +82,7 @@ func (q *Queries) CountQueuedTurnsByWorkspace(ctx context.Context) ([]CountQueue
 }
 
 const createBotTurn = `-- name: CreateBotTurn :one
-INSERT INTO bot_turns(workspace_id,bot_id,conversation_id,message_id) VALUES($1,$2,$3,$4) RETURNING id, position, workspace_id, bot_id, conversation_id, message_id, status, error_code, created_at, updated_at, continuation_prompt, stop_requested, heartbeat_at, run_deadline_at
+INSERT INTO bot_turns(workspace_id,bot_id,conversation_id,message_id) VALUES($1,$2,$3,$4) RETURNING id, position, workspace_id, bot_id, conversation_id, message_id, status, error_code, created_at, updated_at, continuation_prompt, stop_requested, heartbeat_at, run_deadline_at, budget_stopped
 `
 
 type CreateBotTurnParams struct {
@@ -115,6 +115,7 @@ func (q *Queries) CreateBotTurn(ctx context.Context, arg CreateBotTurnParams) (B
 		&i.StopRequested,
 		&i.HeartbeatAt,
 		&i.RunDeadlineAt,
+		&i.BudgetStopped,
 	)
 	return i, err
 }
@@ -251,7 +252,7 @@ func (q *Queries) GetBotSession(ctx context.Context, arg GetBotSessionParams) (B
 }
 
 const getBotTurn = `-- name: GetBotTurn :one
-SELECT id, position, workspace_id, bot_id, conversation_id, message_id, status, error_code, created_at, updated_at, continuation_prompt, stop_requested, heartbeat_at, run_deadline_at FROM bot_turns WHERE workspace_id=$1 AND id=$2
+SELECT id, position, workspace_id, bot_id, conversation_id, message_id, status, error_code, created_at, updated_at, continuation_prompt, stop_requested, heartbeat_at, run_deadline_at, budget_stopped FROM bot_turns WHERE workspace_id=$1 AND id=$2
 `
 
 type GetBotTurnParams struct {
@@ -277,7 +278,30 @@ func (q *Queries) GetBotTurn(ctx context.Context, arg GetBotTurnParams) (BotTurn
 		&i.StopRequested,
 		&i.HeartbeatAt,
 		&i.RunDeadlineAt,
+		&i.BudgetStopped,
 	)
+	return i, err
+}
+
+const getBotTurnStopState = `-- name: GetBotTurnStopState :one
+SELECT stop_requested, budget_stopped FROM bot_turns WHERE workspace_id=$1 AND id=$2
+`
+
+type GetBotTurnStopStateParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+type GetBotTurnStopStateRow struct {
+	StopRequested bool `json:"stop_requested"`
+	BudgetStopped bool `json:"budget_stopped"`
+}
+
+// The worker polls both flags. budget_stopped is set by the LLM proxy (ADR-0048).
+func (q *Queries) GetBotTurnStopState(ctx context.Context, arg GetBotTurnStopStateParams) (GetBotTurnStopStateRow, error) {
+	row := q.db.QueryRow(ctx, getBotTurnStopState, arg.WorkspaceID, arg.ID)
+	var i GetBotTurnStopStateRow
+	err := row.Scan(&i.StopRequested, &i.BudgetStopped)
 	return i, err
 }
 
@@ -365,22 +389,6 @@ func (q *Queries) InterruptWaitingSecretTurnsForBot(ctx context.Context, arg Int
 	return result.RowsAffected(), nil
 }
 
-const isBotTurnStopRequested = `-- name: IsBotTurnStopRequested :one
-SELECT stop_requested FROM bot_turns WHERE workspace_id=$1 AND id=$2
-`
-
-type IsBotTurnStopRequestedParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	ID          pgtype.UUID `json:"id"`
-}
-
-func (q *Queries) IsBotTurnStopRequested(ctx context.Context, arg IsBotTurnStopRequestedParams) (bool, error) {
-	row := q.db.QueryRow(ctx, isBotTurnStopRequested, arg.WorkspaceID, arg.ID)
-	var stop_requested bool
-	err := row.Scan(&stop_requested)
-	return stop_requested, err
-}
-
 const listChatMessages = `-- name: ListChatMessages :many
 SELECT id, position, workspace_id, conversation_id, sender_type, sender_user_id, sender_bot_id, kind, content, metadata, created_at FROM messages WHERE workspace_id=$1 AND conversation_id=$2
 AND position < $3::bigint ORDER BY position DESC LIMIT $4::int
@@ -431,7 +439,7 @@ func (q *Queries) ListChatMessages(ctx context.Context, arg ListChatMessagesPara
 }
 
 const listConversationTurns = `-- name: ListConversationTurns :many
-SELECT t.id, t.position, t.workspace_id, t.bot_id, t.conversation_id, t.message_id, t.status, t.error_code, t.created_at, t.updated_at, t.continuation_prompt, t.stop_requested, t.heartbeat_at, t.run_deadline_at, (SELECT count(*) FROM bot_turns q WHERE q.workspace_id=t.workspace_id AND q.bot_id=t.bot_id AND q.status IN ('queued','running') AND q.position<t.position)::bigint AS queue_ahead
+SELECT t.id, t.position, t.workspace_id, t.bot_id, t.conversation_id, t.message_id, t.status, t.error_code, t.created_at, t.updated_at, t.continuation_prompt, t.stop_requested, t.heartbeat_at, t.run_deadline_at, t.budget_stopped, (SELECT count(*) FROM bot_turns q WHERE q.workspace_id=t.workspace_id AND q.bot_id=t.bot_id AND q.status IN ('queued','running') AND q.position<t.position)::bigint AS queue_ahead
 FROM bot_turns t WHERE t.workspace_id=$1 AND t.conversation_id=$2 ORDER BY t.position DESC LIMIT 100
 `
 
@@ -455,6 +463,7 @@ type ListConversationTurnsRow struct {
 	StopRequested      bool               `json:"stop_requested"`
 	HeartbeatAt        pgtype.Timestamptz `json:"heartbeat_at"`
 	RunDeadlineAt      pgtype.Timestamptz `json:"run_deadline_at"`
+	BudgetStopped      bool               `json:"budget_stopped"`
 	QueueAhead         int64              `json:"queue_ahead"`
 }
 
@@ -482,6 +491,7 @@ func (q *Queries) ListConversationTurns(ctx context.Context, arg ListConversatio
 			&i.StopRequested,
 			&i.HeartbeatAt,
 			&i.RunDeadlineAt,
+			&i.BudgetStopped,
 			&i.QueueAhead,
 		); err != nil {
 			return nil, err
@@ -697,7 +707,7 @@ func (q *Queries) LockRunningBotTurnForFinalization(ctx context.Context, arg Loc
 }
 
 const nextQueuedBotTurn = `-- name: NextQueuedBotTurn :one
-SELECT t.id, t.position, t.workspace_id, t.bot_id, t.conversation_id, t.message_id, t.status, t.error_code, t.created_at, t.updated_at, t.continuation_prompt, t.stop_requested, t.heartbeat_at, t.run_deadline_at FROM bot_turns t
+SELECT t.id, t.position, t.workspace_id, t.bot_id, t.conversation_id, t.message_id, t.status, t.error_code, t.created_at, t.updated_at, t.continuation_prompt, t.stop_requested, t.heartbeat_at, t.run_deadline_at, t.budget_stopped FROM bot_turns t
 WHERE t.workspace_id=$1 AND t.bot_id=$2 AND t.status='queued'
   AND NOT EXISTS (SELECT 1 FROM bot_turns running WHERE running.workspace_id=$1 AND running.bot_id=$2 AND running.status='running')
   AND NOT EXISTS (SELECT 1 FROM secret_leases sl WHERE sl.workspace_id=$1 AND sl.bot_id=$2 AND sl.revoked_at IS NULL AND sl.expires_at > now() AND sl.turn_id <> t.id)
@@ -727,6 +737,7 @@ func (q *Queries) NextQueuedBotTurn(ctx context.Context, arg NextQueuedBotTurnPa
 		&i.StopRequested,
 		&i.HeartbeatAt,
 		&i.RunDeadlineAt,
+		&i.BudgetStopped,
 	)
 	return i, err
 }

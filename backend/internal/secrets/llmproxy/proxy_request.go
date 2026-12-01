@@ -192,7 +192,9 @@ func (h *proxyHandler) admitRequest(ctx context.Context, w http.ResponseWriter, 
 	if err != nil {
 		status, code, message := http.StatusServiceUnavailable, "budget_unavailable", "model request is blocked"
 		if errors.Is(err, ErrBudgetExceeded) {
-			status, code = http.StatusTooManyRequests, "budget_exceeded"
+			// Keep a retryable 429: the worker ends the turn (ADR-0048), and a
+			// CLI that gives up first prints this text into the chat.
+			status, code, message = http.StatusTooManyRequests, "budget_exceeded", "budget exhausted"
 		}
 		if errors.Is(err, ErrModelPriceRequired) {
 			code, message = "model_price_required", "configure a price for the selected model"

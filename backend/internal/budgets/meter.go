@@ -5,6 +5,7 @@ package budgets
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -32,7 +33,7 @@ func ProxyAdmissionWithMetrics(pool *pgxpool.Pool, workspaceID, botID uuid.UUID,
 	if now == nil {
 		now = time.Now
 	}
-	return func(ctx context.Context, provider, model, _ string) (func(llmproxy.Usage) error, error) {
+	return func(ctx context.Context, provider, model, _ string) (_ func(llmproxy.Usage) error, err error) {
 		if pool == nil || workspaceID == uuid.Nil || botID == uuid.Nil {
 			return nil, errors.New("proxy identity unavailable")
 		}
@@ -53,6 +54,21 @@ func ProxyAdmissionWithMetrics(pool *pgxpool.Pool, workspaceID, botID uuid.UUID,
 		}
 		var turn db.BotTurn
 		var turnID pgtype.UUID
+		// Claude Code retries a 429 for minutes. The mark lets the worker end
+		// the turn as budget_exceeded right away (ADR-0048). This runs before
+		// release, so it still holds the spend lock. A failed mark keeps the
+		// denial: the request must not reach the provider either way.
+		defer func() {
+			if !turnID.Valid || !errors.Is(err, llmproxy.ErrBudgetExceeded) {
+				return
+			}
+			// The CLI may already have dropped this request.
+			markCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			if markErr := q.MarkBotTurnBudgetStopped(markCtx, db.MarkBotTurnBudgetStoppedParams{WorkspaceID: ws, ID: turnID}); markErr != nil {
+				err = errors.Join(err, fmt.Errorf("mark turn budget stop: %w", markErr))
+			}
+		}()
 		priceProvider := provider
 		subscription := llmproxy.SubscriptionRequest(ctx)
 		if provider == llmproxy.ProviderOpenAIPlan {

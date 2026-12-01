@@ -107,6 +107,9 @@ WHERE workspace_id = $1 AND request_id = $2 AND source = 'proxy_meter'
 -- name: GetRunningBotTurn :one
 SELECT t.* FROM bot_turns t WHERE t.workspace_id=$1 AND t.bot_id=$2 AND t.status='running';
 
+-- name: MarkBotTurnBudgetStopped :exec
+UPDATE bot_turns SET budget_stopped=true WHERE workspace_id=$1 AND id=$2 AND status='running';
+
 -- name: HasProxyTurnUsage :one
 SELECT EXISTS(SELECT 1 FROM usage_records WHERE workspace_id=$1 AND turn_id=$2 AND source='proxy_meter');
 

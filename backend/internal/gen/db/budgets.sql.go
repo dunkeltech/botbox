@@ -75,7 +75,7 @@ func (q *Queries) GetModelPrice(ctx context.Context, arg GetModelPriceParams) (M
 }
 
 const getRunningBotTurn = `-- name: GetRunningBotTurn :one
-SELECT t.id, t.position, t.workspace_id, t.bot_id, t.conversation_id, t.message_id, t.status, t.error_code, t.created_at, t.updated_at, t.continuation_prompt, t.stop_requested, t.heartbeat_at, t.run_deadline_at FROM bot_turns t WHERE t.workspace_id=$1 AND t.bot_id=$2 AND t.status='running'
+SELECT t.id, t.position, t.workspace_id, t.bot_id, t.conversation_id, t.message_id, t.status, t.error_code, t.created_at, t.updated_at, t.continuation_prompt, t.stop_requested, t.heartbeat_at, t.run_deadline_at, t.budget_stopped FROM bot_turns t WHERE t.workspace_id=$1 AND t.bot_id=$2 AND t.status='running'
 `
 
 type GetRunningBotTurnParams struct {
@@ -101,6 +101,7 @@ func (q *Queries) GetRunningBotTurn(ctx context.Context, arg GetRunningBotTurnPa
 		&i.StopRequested,
 		&i.HeartbeatAt,
 		&i.RunDeadlineAt,
+		&i.BudgetStopped,
 	)
 	return i, err
 }
@@ -459,6 +460,20 @@ SELECT pg_advisory_lock(hashtextextended($1::text, 1))
 
 func (q *Queries) LockWorkspaceSpend(ctx context.Context, lockKey string) error {
 	_, err := q.db.Exec(ctx, lockWorkspaceSpend, lockKey)
+	return err
+}
+
+const markBotTurnBudgetStopped = `-- name: MarkBotTurnBudgetStopped :exec
+UPDATE bot_turns SET budget_stopped=true WHERE workspace_id=$1 AND id=$2 AND status='running'
+`
+
+type MarkBotTurnBudgetStoppedParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) MarkBotTurnBudgetStopped(ctx context.Context, arg MarkBotTurnBudgetStoppedParams) error {
+	_, err := q.db.Exec(ctx, markBotTurnBudgetStopped, arg.WorkspaceID, arg.ID)
 	return err
 }
 
