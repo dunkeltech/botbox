@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/dunkeltech/botbox/backend/internal/budgets"
 	"github.com/dunkeltech/botbox/backend/internal/engine"
@@ -324,10 +323,12 @@ func TestPhase6Notifications(t *testing.T) {
 	if r := h.request(http.MethodPut, base+"/budgets", map[string]any{"period": "month", "limitMicros": 1}, owner.AccessToken, nil, true); r.status != http.StatusOK {
 		t.Fatalf("budget=%d %s", r.status, r.body)
 	}
-	if err := budgets.Check(context.Background(), h.queries, ws, atlas.Id, time.Now()); !errors.Is(err, llmproxy.ErrBudgetExceeded) {
+	// Spend is recorded at the harness clock. A wall-clock check falls in
+	// another calendar month once the real date moves on.
+	if err := budgets.Check(context.Background(), h.queries, ws, atlas.Id, h.clock.Now()); !errors.Is(err, llmproxy.ErrBudgetExceeded) {
 		t.Fatalf("check=%v", err)
 	}
-	if err := budgets.Check(context.Background(), h.queries, ws, atlas.Id, time.Now()); !errors.Is(err, llmproxy.ErrBudgetExceeded) {
+	if err := budgets.Check(context.Background(), h.queries, ws, atlas.Id, h.clock.Now()); !errors.Is(err, llmproxy.ErrBudgetExceeded) {
 		t.Fatalf("second check=%v", err)
 	}
 	if n := len(notesWithoutConversation(listNotes(t, h, notesURL, owner.AccessToken), apigen.NotificationKindApproval)); n != 1 {
