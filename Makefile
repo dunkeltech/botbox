@@ -54,13 +54,15 @@ proxy-image:
 test-sandbox-cli:
 	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user bot --entrypoint python3 --mount "type=bind,src=$(CURDIR)/images/sandbox/tests/claude_subscription_contract.py,dst=/tmp/claude_subscription_contract.py,readonly" botbox/sandbox:dev /tmp/claude_subscription_contract.py
 	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user bot --entrypoint python3 --mount "type=bind,src=$(CURDIR)/images/sandbox/tests/claude_resume_image_contract.py,dst=/tmp/claude_resume_image_contract.py,readonly" botbox/sandbox:dev /tmp/claude_resume_image_contract.py
+	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user bot --entrypoint python3 --mount "type=bind,src=$(CURDIR)/images/sandbox/tests/budget_stop_contract.py,dst=/tmp/budget_stop_contract.py,readonly" botbox/sandbox:dev /tmp/budget_stop_contract.py claude
 
 .PHONY: test-sandbox-codex
 test-sandbox-codex:
 	@expected=$${CODEX_CLI_VERSION:-$$(sed -n 's/^ARG CODEX_CLI_VERSION=//p' images/sandbox/Dockerfile)}; \
 	test -n "$$expected" && \
 	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user bot --entrypoint python3 --mount "type=bind,src=$(CURDIR)/images/sandbox/tests/codex_subscription_contract.py,dst=/tmp/codex_subscription_contract.py,readonly" botbox/sandbox:dev /tmp/codex_subscription_contract.py "$$expected" && \
-	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user bot --entrypoint python3 --mount "type=bind,src=$(CURDIR)/images/sandbox/tests/codex_exec_mcp_contract.py,dst=/tmp/codex_exec_mcp_contract.py,readonly" botbox/sandbox:dev /tmp/codex_exec_mcp_contract.py "$$expected"
+	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user bot --entrypoint python3 --mount "type=bind,src=$(CURDIR)/images/sandbox/tests/codex_exec_mcp_contract.py,dst=/tmp/codex_exec_mcp_contract.py,readonly" botbox/sandbox:dev /tmp/codex_exec_mcp_contract.py "$$expected" && \
+	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user bot --entrypoint python3 --mount "type=bind,src=$(CURDIR)/images/sandbox/tests/budget_stop_contract.py,dst=/tmp/budget_stop_contract.py,readonly" botbox/sandbox:dev /tmp/budget_stop_contract.py codex "$$expected"
 
 .PHONY: test-sandbox-pi
 test-sandbox-pi:

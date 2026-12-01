@@ -32,8 +32,9 @@ SELECT * FROM bot_turns WHERE workspace_id=$1 AND id=$2;
 UPDATE bot_turns SET stop_requested=true
 WHERE workspace_id=$1 AND conversation_id=$2 AND id=$3 AND status='running' AND NOT stop_requested;
 
--- name: IsBotTurnStopRequested :one
-SELECT stop_requested FROM bot_turns WHERE workspace_id=$1 AND id=$2;
+-- name: GetBotTurnStopState :one
+-- The worker polls both flags. budget_stopped is set by the LLM proxy (ADR-0048).
+SELECT stop_requested, budget_stopped FROM bot_turns WHERE workspace_id=$1 AND id=$2;
 
 -- name: LockRunningBotTurnForFinalization :one
 SELECT stop_requested FROM bot_turns WHERE workspace_id=$1 AND id=$2 AND status='running' FOR NO KEY UPDATE;

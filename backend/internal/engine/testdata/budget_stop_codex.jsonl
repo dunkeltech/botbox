@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"01a22eae-4246-7d73-9f6a-553f832ca558"}
+{"type":"turn.started"}
+{"type":"error","message":"exceeded retry limit, last status: 429 Too Many Requests"}
+{"type":"turn.failed","error":{"message":"exceeded retry limit, last status: 429 Too Many Requests"}}
