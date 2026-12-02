@@ -4,7 +4,7 @@
 
 - **Date:** 2026-11-29
 - **Status:** Accepted & Implemented
-- **Extends:** [ADR-0016](0016-zero-context-secret-requests-and-auth-broker.md), [ADR-0019](0019-live-public-gitlab-and-bot-assignment.md), and [ADR-0020](0020-self-hosted-gitlab-cli-grants.md)
+- **Extends:** [ADR-0016](0016-zero-context-secret-requests.md), [ADR-0019](0019-live-public-gitlab-and-bot-assignment.md), and [ADR-0020](0020-self-hosted-gitlab-cli-grants.md)
 
 ## Context
 
