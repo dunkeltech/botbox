@@ -642,10 +642,16 @@ paths:
     post:
       operationId: markGroupRead
       security: [{bearerAuth: []}]
+      parameters:
+        - name: position
+          in: query
+          schema: {type: integer, format: int64, minimum: 1}
+          description: A text message position in this group to mark read through. Defaults to the latest message when omitted.
       responses:
-        '204': {description: Read cursor moved to the latest message}
+        '204': {description: Read cursor advanced if the requested position was newer}
+        '400': {description: Invalid position}
         '401': {description: Authentication required}
-        '404': {description: Group not found}
+        '404': {description: Group or text position not found}
   /api/workspaces/{workspaceID}/approvals:
     parameters:
       - {name: workspaceID, in: path, required: true, schema: {type: string, format: uuid}}
@@ -3696,7 +3702,7 @@ components:
         paused: {type: boolean}
         pauseReason: {type: string}
         turnsSinceHuman: {type: integer}
-        unread: {type: integer, format: int64}
+        unread: {type: integer, format: int64, description: Number of text messages after the caller's read cursor}
         members: {type: array, items: {$ref: '#/components/schemas/GroupMember'}}
     CreateGroupRequest:
       type: object

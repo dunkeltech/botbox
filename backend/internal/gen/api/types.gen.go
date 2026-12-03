@@ -1968,7 +1968,9 @@ type Group struct {
 	Paused          bool                `json:"paused"`
 	TurnLimit       int                 `json:"turnLimit"`
 	TurnsSinceHuman int                 `json:"turnsSinceHuman"`
-	Unread          int64               `json:"unread"`
+
+	// Unread Number of text messages after the caller's read cursor
+	Unread int64 `json:"unread"`
 }
 
 // GroupAnswerPolicy defines model for Group.AnswerPolicy.
@@ -2831,6 +2833,12 @@ type ListChatMessagesParams struct {
 // ListGroupMessagesParams defines parameters for ListGroupMessages.
 type ListGroupMessagesParams struct {
 	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+}
+
+// MarkGroupReadParams defines parameters for MarkGroupRead.
+type MarkGroupReadParams struct {
+	// Position A text message position in this group to mark read through. Defaults to the latest message when omitted.
+	Position *int64 `form:"position,omitempty" json:"position,omitempty"`
 }
 
 // ListWorkspaceGuardrailEventsParams defines parameters for ListWorkspaceGuardrailEvents.

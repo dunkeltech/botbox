@@ -286,29 +286,6 @@ export function TeamScreen({
   }
 
   const openGroupId = selection.type === 'group' ? selection.id : '';
-  useEffect(() => {
-    if (openGroupId === '') return;
-    let ignore = false;
-    // The group object changes on every refetch. Depending on it would post
-    // read, invalidate the list, and loop. The id is the open conversation.
-    void requestJson<void>(
-      `${base}/groups/${encodeURIComponent(openGroupId)}/read`,
-      {
-        method: 'POST',
-      },
-    )
-      .then(() => {
-        if (!ignore) {
-          void client.invalidateQueries({ queryKey: ['groups', workspaceId] });
-        }
-      })
-      .catch(() => {
-        // A failed read leaves the badge. Opening the group again tries once more.
-      });
-    return () => {
-      ignore = true;
-    };
-  }, [base, client, openGroupId, workspaceId]);
 
   const selectedGroup =
     selection.type === 'group'

@@ -145,7 +145,7 @@ function handler(path: string, options?: { method?: string; body?: unknown }) {
     }
     return Promise.resolve(undefined);
   }
-  if (method === 'POST' && path.endsWith('/read'))
+  if (method === 'POST' && path.split('?')[0]?.endsWith('/read'))
     return Promise.resolve(undefined);
   if (path.endsWith('/groups')) return Promise.resolve([group]);
   if (path.endsWith('/bots')) return Promise.resolve({ bots });

@@ -136,7 +136,7 @@ function handler(path: string, options?: { method?: string; body?: unknown }) {
     return Promise.resolve(group);
   }
   if (method === 'PATCH') return Promise.resolve(group);
-  if (method === 'POST' && path.endsWith('/read'))
+  if (method === 'POST' && path.split('?')[0]?.endsWith('/read'))
     return Promise.resolve(undefined);
   if (path.endsWith('/groups')) return Promise.resolve(groupRows);
   if (path.endsWith('/bots')) return Promise.resolve({ bots });
@@ -222,6 +222,146 @@ afterEach(() => {
 });
 
 describe('Phase 6 team chat', () => {
+  it('automatically marks only new text positions at the visible chat end', async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    let rows = history;
+    const historyPath = '/api/workspaces/ws-1/groups/group-1/messages';
+    const readPath = '/api/workspaces/ws-1/groups/group-1/read';
+    request.mockImplementation((path, options) => {
+      if (path === historyPath)
+        return Promise.resolve({ messages: rows, turns: [] });
+      return handler(path, options);
+    });
+    const readPositions = () =>
+      request.mock.calls
+        .filter(
+          ([path, options]) =>
+            path.startsWith(readPath) && options?.method === 'POST',
+        )
+        .map(([path]) => path);
+    const refresh = async (message: ChatMessage) => {
+      rows = [...rows, message];
+      await act(async () => {
+        await client.invalidateQueries({
+          queryKey: ['group-messages', 'ws-1', 'group-1'],
+        });
+      });
+    };
+
+    show('member', client);
+    await waitFor(() =>
+      expect(readPositions()).toEqual([readPath + '?position=1']),
+    );
+    await refresh({
+      id: 'tool-3',
+      position: 3,
+      senderType: 'bot',
+      senderBotId: 'bot-1',
+      kind: 'tool',
+      content: 'Tool call',
+      createdAt: '2026-11-16T00:00:02Z',
+    });
+    expect(readPositions()).toEqual([readPath + '?position=1']);
+
+    const reply: ChatMessage = {
+      id: 'reply-4',
+      position: 4,
+      senderType: 'bot',
+      senderBotId: 'bot-1',
+      kind: 'text',
+      content: 'Reply at the end',
+      createdAt: '2026-11-16T00:00:03Z',
+    };
+    await refresh(reply);
+    await waitFor(() =>
+      expect(readPositions()).toEqual([
+        readPath + '?position=1',
+        readPath + '?position=4',
+      ]),
+    );
+
+    const log = screen.getByRole('log', { name: messages.team.messages });
+    Object.defineProperties(log, {
+      scrollHeight: { value: 1000 },
+      clientHeight: { value: 200 },
+    });
+    log.scrollTop = 500;
+    fireEvent.scroll(log);
+    await refresh({
+      ...reply,
+      id: 'reply-5',
+      position: 5,
+      content: 'Reply while scrolled up',
+    });
+    expect(
+      await screen.findByText('Reply while scrolled up'),
+    ).toBeInTheDocument();
+    expect(readPositions()).toHaveLength(2);
+
+    log.scrollTop = 800;
+    fireEvent.scroll(log);
+    await waitFor(() => expect(readPositions()).toHaveLength(3));
+
+    const visibility = vi
+      .spyOn(document, 'visibilityState', 'get')
+      .mockReturnValue('hidden');
+    fireEvent(document, new Event('visibilitychange'));
+    await refresh({
+      ...reply,
+      id: 'reply-6',
+      position: 6,
+      content: 'Reply in the background',
+    });
+    expect(
+      await screen.findByText('Reply in the background'),
+    ).toBeInTheDocument();
+    expect(readPositions()).toHaveLength(3);
+
+    visibility.mockReturnValue('visible');
+    fireEvent(document, new Event('visibilitychange'));
+    await waitFor(() =>
+      expect(readPositions()).toEqual([
+        readPath + '?position=1',
+        readPath + '?position=4',
+        readPath + '?position=5',
+        readPath + '?position=6',
+      ]),
+    );
+    client.clear();
+  });
+
+  it('retries a failed read without clearing the unread badge early', async () => {
+    const readPath = '/api/workspaces/ws-1/groups/group-1/read?position=1';
+    let attempts = 0;
+    request.mockImplementation((path, options) => {
+      if (path === readPath) {
+        attempts += 1;
+        if (attempts === 1)
+          return Promise.reject(
+            new ApiClientError(503, 'unavailable', 'Unavailable'),
+          );
+        groupRows = [{ ...group, unread: 0 }];
+        return Promise.resolve(undefined);
+      }
+      return handler(path, options);
+    });
+
+    show();
+    const log = await screen.findByRole('log', {
+      name: messages.team.messages,
+    });
+    await waitFor(() => expect(attempts).toBe(1));
+    expect(screen.getByText('3 unread')).toBeInTheDocument();
+
+    fireEvent.scroll(log);
+    await waitFor(() =>
+      expect(screen.queryByText('3 unread')).not.toBeInTheDocument(),
+    );
+    expect(attempts).toBe(2);
+  });
+
   it('shows progress and a peer status snapshot alongside a running turn', async () => {
     groupRows = [
       {

@@ -84,6 +84,14 @@ function show(kind: ChatKind, count: number) {
     : '/api/workspaces/ws-1/conversations/conversation-1/messages';
   request.mockImplementation((url, options) => {
     if (options?.method === 'POST' && url === path) return send();
+    const parsedUrl = new URL(url, 'http://localhost');
+    if (
+      isGroup &&
+      options?.method === 'POST' &&
+      parsedUrl.pathname === `/api/workspaces/ws-1/groups/${group.id}/read` &&
+      parsedUrl.searchParams.has('position')
+    )
+      return Promise.resolve(undefined);
     if (url.endsWith('/dm')) return Promise.resolve({ id: 'conversation-1' });
     if (url.endsWith('/approvals')) return Promise.resolve({ approvals: [] });
     if (url.endsWith('/budgets?botId=bot-1'))
@@ -93,9 +101,7 @@ function show(kind: ChatKind, count: number) {
         ...history,
         messages: history.messages.slice(-50),
       });
-    const before = Number(
-      new URL(url, 'http://localhost').searchParams.get('before'),
-    );
+    const before = Number(parsedUrl.searchParams.get('before'));
     if (url.startsWith(`${path}?before=`)) {
       return Promise.resolve({
         ...history,
