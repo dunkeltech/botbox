@@ -198,6 +198,9 @@ func (s *turnEvents) requestSecret(ctx context.Context, ev Event) error {
 }
 
 func (s *turnEvents) persistTrace(ctx context.Context, ev Event, sender, kind, content string) error {
+	// PostgreSQL also rejects null bytes in JSONB strings after decoding them.
+	ev.Text = escapeChatNullBytes(ev.Text)
+	ev.ErrorMessage = escapeChatNullBytes(ev.ErrorMessage)
 	data, err := json.Marshal(ev)
 	if err != nil {
 		return err
@@ -212,9 +215,14 @@ func (s *turnEvents) persistMessage(ctx context.Context, sender, kind, content s
 	}
 	_, err := s.queries.CreateChatMessage(ctx, db.CreateChatMessageParams{
 		ID: pgID(uuid.New()), WorkspaceID: s.turn.WorkspaceID, ConversationID: s.turn.ConversationID,
-		SenderType: sender, SenderBotID: botID, Kind: kind, Content: content, Metadata: metadata,
+		SenderType: sender, SenderBotID: botID, Kind: kind, Content: escapeChatNullBytes(content), Metadata: metadata,
 	})
 	return err
+}
+
+// escapeChatNullBytes keeps binary separators visible in PostgreSQL chat text.
+func escapeChatNullBytes(text string) string {
+	return strings.ReplaceAll(text, "\x00", `\x00`)
 }
 
 func (s *turnEvents) recordUsage(ctx context.Context, ev Event) error {

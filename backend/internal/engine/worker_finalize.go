@@ -101,13 +101,12 @@ func (w *Worker) finalizeTurn(ctx context.Context, q *db.Queries, events *turnEv
 	return events.publish(finalCtx, *events.session, Event{Kind: EventKindStatus, Status: "idle"})
 }
 
-// visibleReply removes group control lines, which are routing instructions
-// for the orchestrator and must not appear in the stored chat text.
+// visibleReply prepares stored chat text without exposing group routing instructions.
 func visibleReply(kind, content string) string {
 	if kind == "group" {
 		content, _, _, _ = orchestrator.ExtractControlDirectives(content)
 	}
-	return content
+	return escapeChatNullBytes(content)
 }
 
 func (w *Worker) routeDMReply(ctx context.Context, turn db.BotTurn, content string) error {

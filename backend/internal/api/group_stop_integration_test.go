@@ -126,6 +126,46 @@ func TestGroupReplyFinalization(t *testing.T) {
 	})
 }
 
+func TestGroupBotOutputWithNullByte(t *testing.T) {
+	queue := &fakeTurnQueue{}
+	h := newTestHarness(t, nil, harnessOpts{turnQueue: queue})
+	owner, _ := h.completeSetup("owner@example.com", "CorrectHorse123!", "Owner", "Workspace", "workspace")
+	base := "/api/workspaces/" + owner.ActiveWorkspace.Id.String()
+	atlas := createPiBot(t, h, base, owner.AccessToken, "Atlas", "atlas-seed")
+	for _, tc := range []struct {
+		name        string
+		eventKind   engine.EventKind
+		messageKind apigen.ChatMessageKind
+	}{
+		{"Reply", engine.EventKindTextDelta, "text"},
+		{"Tool result", engine.EventKindToolResult, "tool"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			group := createGroup(t, h, base, owner.AccessToken, groupSettings{
+				name: tc.name, lead: atlas.Id, turnLimit: 20, members: []any{groupBot(atlas.Id, "lead")},
+			})
+			jobsBefore := len(queue.jobs)
+			postGroup(t, h, base, owner.AccessToken, group.Id, "@Atlas summarize the output")
+			if len(queue.jobs) != jobsBefore+1 {
+				t.Fatalf("expected one new turn, got %d", len(queue.jobs)-jobsBefore)
+			}
+			worker := &engine.Worker{Pool: h.pool, Execute: func(_ context.Context, _ engine.Session, emit func(engine.Event) error) error {
+				return emit(engine.Event{Kind: tc.eventKind, Text: "File café: start\x00end"})
+			}}
+			if err := worker.Process(t.Context(), queue.jobs[jobsBefore]); err != nil {
+				t.Fatalf("process group turn: %v", err)
+			}
+			history := groupHistory(t, h, base, owner.AccessToken, group.Id)
+			if len(history.Turns) != 1 || history.Turns[0].Status != "completed" || history.Turns[0].ErrorCode != "" {
+				t.Fatalf("turn did not complete: %+v", history.Turns)
+			}
+			if len(history.Messages) != 2 || history.Messages[1].Kind != tc.messageKind || history.Messages[1].Content != `File café: start\x00end` {
+				t.Fatalf("unexpected group history: %+v", history.Messages)
+			}
+		})
+	}
+}
+
 func checkGroupReplyFinalization(t *testing.T, queueErr error, status apigen.ChatTurnStatus, notices int) {
 	t.Helper()
 	queue := &fakeTurnQueue{}
