@@ -1,0 +1,43 @@
+{
+ "voiceId": "3svOJAOhuPHXwQC2H5eq",
+ "model": "eleven_multilingual_v2",
+ "note": "Write the product name as 'botbox' so the voice does not read 'bot dot box'.",
+ "scenes": [
+  {
+   "id": "s0",
+   "text": "Welcome back to botbox. Nova's pull request from the last episode is still open. Today, Nova merges it through an MCP server, and only after we approve that one command."
+  },
+  {
+   "id": "s1",
+   "text": "MCP servers are registered once per workspace, under Settings, MCP servers and GitLab. We add the Gitea MCP server with its HTTPS address and a read-only bearer token as the default for every bot. The token is stored encrypted, outside every sandbox."
+  },
+  {
+   "id": "s2",
+   "text": "Sync tools fetches the server's commands, forty-eight of them. Registering alone gives no bot access."
+  },
+  {
+   "id": "s3",
+   "text": "Now we decide what Nova may do: under Bots, Nova, Settings, MCP and GitLab. New commands are blocked by default. Nova may list and read pull requests. Writing to a pull request, and that includes merging, needs our approval. Everything else stays blocked."
+  },
+  {
+   "id": "s3b",
+   "text": "Nova also gets its own token. It overrides the workspace token, so Nova works in Gitea under its own account, with write access. Every other bot keeps the read-only default. Clear the field, and Nova falls back to it."
+  },
+  {
+   "id": "s4",
+   "text": "In the group, we ask Nova to review its pull request with the Gitea MCP tools and merge it. Reading works right away. For the merge, the proxy stops the call and posts a card with the exact command and its arguments."
+  },
+  {
+   "id": "s5",
+   "text": "We approve. The approval covers exactly this one call, once. Nova picks up where it left off, the merge goes through under Nova's own account, and the pull request is closed in Gitea."
+  },
+  {
+   "id": "s6",
+   "text": "Every call shows up in Nova's command decision log: what was allowed, what waited for a human, and what a human approved."
+  },
+  {
+   "id": "s7",
+   "text": "That's how you give your bots tools without giving them a blank check. In the next episode: budgets, and how to keep costs under control. See you there."
+  }
+ ]
+}

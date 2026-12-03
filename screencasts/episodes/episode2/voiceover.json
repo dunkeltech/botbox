@@ -1,0 +1,55 @@
+{
+ "voiceId": "3svOJAOhuPHXwQC2H5eq",
+ "model": "eleven_multilingual_v2",
+ "note": "Write the product name as 'botbox' so the voice does not read 'bot dot box'.",
+ "scenes": [
+  {
+   "id": "s1",
+   "text": "Welcome back to botbox. In this episode, we create our first bot. Our workspace is still empty: no bots, no sandboxes, and no costs yet. Let's change that, and create Nova."
+  },
+  {
+   "id": "s2",
+   "text": "Click New bot. Every bot has a name and an avatar. The avatar comes from a seed: the same seed always draws the same robot. Later, the avatar also shows what the bot is doing: idle, thinking, or acting."
+  },
+  {
+   "id": "s3",
+   "text": "Next, you describe the bot's role. Nova is a frontend developer for small websites. The role applies in every chat from the bot's next turn, and you can change it at any time."
+  },
+  {
+   "id": "s4",
+   "text": "The bot's brain is a CLI agent. You can choose Claude Code, Codex, Antigravity, or Pi via OpenRouter. For the model, you only see models the workspace has a price for. That way, budgets always add up."
+  },
+  {
+   "id": "s5",
+   "text": "Then there's the computer. Nova runs in Docker, replies in English, and may work up to fifteen minutes per turn. On the right, you see what gets created: an isolated Linux desktop, a proxy that controls network traffic, and a home folder that survives restarts."
+  },
+  {
+   "id": "s6",
+   "text": "We'll skip the approval rules for now. They get their own episode. One click on Create bot, and Nova exists."
+  },
+  {
+   "id": "s7",
+   "text": "Now let's start the computer. After a few seconds, we see Nova's desktop live in the browser. For now, we can only watch."
+  },
+  {
+   "id": "s8",
+   "text": "With Take control, the desktop is yours, and the bot waits. Let's open a website in Nova's browser: botbox dot dunkel dot tech. The page doesn't load. A new bot can only reach the hosts you have allowed."
+  },
+  {
+   "id": "s9",
+   "text": "Next to the desktop, there's a terminal for commands inside the sandbox, and a file browser for Nova's home folder. When you're done, you hand the desktop back to Nova."
+  },
+  {
+   "id": "s10",
+   "text": "Every blocked request shows up in the egress log, on the Secrets page. One click on Allow, and the host is on Nova's allowlist. Reload, and the page loads. How the egress proxy works, and why your secrets never enter the sandbox, gets its own episode."
+  },
+  {
+   "id": "s11",
+   "text": "Nova now has a name, a role, its own computer, and its first allowed host."
+  },
+  {
+   "id": "s12",
+   "text": "What Nova still needs is access to a language model. In the next episode, we'll connect a model provider. See you there."
+  }
+ ]
+}

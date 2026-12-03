@@ -1,0 +1,17 @@
+{
+ "voiceId": "3svOJAOhuPHXwQC2H5eq",
+ "model": "eleven_multilingual_v2",
+ "note": "Write the product name as 'botbox' so the voice does not read 'bot dot box'.",
+ "scenes": [
+  { "id": "s1", "text": "Welcome back to botbox. Nova is connected now, so let's give it a real task. This direct message is private between you and Nova; only its desktop is visible to the workspace. We ask for a website for Speichenwerk, a small bike repair shop." },
+  { "id": "s2", "text": "Nova doesn't guess. Before it starts, it asks for the details only we know." },
+  { "id": "s3", "text": "We answer in the same thread, and Nova gets to work." },
+  { "id": "s4", "text": "Nova now works on its own computer. On the desktop, we can watch live how the page comes together." },
+  { "id": "s5", "text": "Every step is logged in the Tool calls tab: which command, with which parameters, and with what result. So you can always trace what the bot did." },
+  { "id": "s6", "text": "Done. Nova reports back in the chat, and the files are in its home folder. They stay there, even after a restart." },
+  { "id": "s7", "text": "Now we ask for changes. And while Nova is still working, we have one more idea. Messages you send during a turn are queued, and Nova works through them in order." },
+  { "id": "s8", "text": "If the bot heads in the wrong direction, stop the turn. Then just send a new message to continue." },
+  { "id": "s9", "text": "And there it is: the Speichenwerk website, built by Nova on its own computer." },
+  { "id": "s10", "text": "That's how a bot works with you one on one. In the next episode, we bring in Rex, and Nova and Rex work as a team. See you there." }
+ ]
+}

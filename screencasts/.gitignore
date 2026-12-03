@@ -1,0 +1,11 @@
+node_modules/
+out/
+*.mp4
+# Recordings, timelines and voiceover are generated per run.
+public/*/recording.webm
+public/*/events.json
+public/*/audio/
+public/*/music/
+public/*/**/*.webm
+public/*/**/events*.json
+public/*/thumb-*.png

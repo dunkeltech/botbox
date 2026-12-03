@@ -1,0 +1,15 @@
+{
+ "note": "Prompts for the ElevenLabs Music API. Lengths are a little longer than the intro and end card; the composition trims and fades them.",
+ "tracks": [
+  {
+   "id": "intro",
+   "lengthMs": 10000,
+   "prompt": "Short modern tech product intro sting, 120 BPM, warm analog synth arpeggio, airy pads, soft punchy electronic kick, clean and confident like a Linear or Stripe launch video. Builds for five seconds, lands on a bright resolving chord at six seconds, then rings out. Instrumental, no vocals."
+  },
+  {
+   "id": "outro",
+   "lengthMs": 10000,
+   "prompt": "Short modern tech product outro, 120 BPM, warm analog synth arpeggio and airy pads, friendly and calm, light electronic beat. Resolves gently and fades out completely by the end. Instrumental, no vocals."
+  }
+ ]
+}
