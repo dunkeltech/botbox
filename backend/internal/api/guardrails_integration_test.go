@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -302,7 +303,7 @@ func TestWorkspaceGuardrailsIntegration(t *testing.T) {
 		t.Fatalf("delete rule = %d %s, want 204", delResp.status, delResp.body)
 	}
 
-	// 6. End-to-end llmproxy + active DM bot turn + sanitized audit events + chat guardrail/tool cards.
+	// 6. End-to-end proxy enforcement, audit events, and private tool traces.
 	const (
 		rawStoredSecret = "ws-guard-secret-99887766"       // #nosec G101 -- synthetic test secret
 		rawStaticSecret = "sk-ant-fixture0123456789abcdef" // #nosec G101 -- synthetic test secret
@@ -403,7 +404,8 @@ func TestWorkspaceGuardrailsIntegration(t *testing.T) {
 	callsBeforeBlock := len(seenUpstreams)
 	recBlock := httptest.NewRecorder()
 	proxyHandler.ServeHTTP(recBlock, httptest.NewRequest(http.MethodPost, "/llm/openai/v1/chat/completions", strings.NewReader(
-		fmt.Sprintf(`{"model":"gpt-5","messages":[{"role":"user","content":"Secrets %s and %s"}]}`, rawStoredSecret, rawStaticSecret),
+		fmt.Sprintf(`{"model":"gpt-5","messages":[{"role":"tool","content":"Secrets %s and %s"},{"role":"user","content":"Email %s"}]}`,
+			rawStoredSecret, rawStaticSecret, rawPIIEmail),
 	)))
 	if recBlock.Code != http.StatusForbidden {
 		t.Fatalf("blocked proxy call = %d, want 403 (%s)", recBlock.Code, recBlock.Body.String())
@@ -440,8 +442,9 @@ func TestWorkspaceGuardrailsIntegration(t *testing.T) {
 		t.Fatalf("expected 1 blocked input event, got %+v", blockedEvents.Events)
 	}
 
-	// Verify inline kind='guardrail' chat cards AND kind='tool' trace steps in DM transcript without sensitive values.
-	histResp := h.request(http.MethodGet, base+"/conversations/"+conv.Id.String()+"/messages", nil, owner.AccessToken, nil, false)
+	// Guardrail details belong to the tool trace, with no inline copy.
+	historyPath := "/conversations/" + conv.Id.String() + "/messages"
+	histResp := h.request(http.MethodGet, base+historyPath, nil, owner.AccessToken, nil, false)
 	if histResp.status != http.StatusOK {
 		t.Fatalf("get dm messages = %d %s", histResp.status, histResp.body)
 	}
@@ -452,20 +455,38 @@ func TestWorkspaceGuardrailsIntegration(t *testing.T) {
 	}
 	var hist apigen.ChatHistory
 	histResp.decode(t, &hist)
-	guardCards := 0
 	guardTools := 0
+	sawBlockedTrace := false
 	for _, m := range hist.Messages {
-		if m.Kind == apigen.ChatMessageKindGuardrail && m.Guardrail != nil {
-			guardCards++
-			rawMsg, _ := json.Marshal(m)
-			for _, sensitive := range []string{rawStoredSecret, rawStaticSecret, rawPIIEmail, rawCustomAcct} {
-				if strings.Contains(string(rawMsg), sensitive) {
-					t.Fatalf("sensitive string %q leaked in guardrail card: %s", sensitive, rawMsg)
-				}
-			}
+		if m.Kind == apigen.ChatMessageKindGuardrail {
+			t.Fatal("guardrail intervention produced an inline chat card")
 		}
 		if m.Kind == apigen.ChatMessageKindTool && m.Tool != nil && m.Tool.Guardrail != nil {
 			guardTools++
+			trace := m.Tool.Guardrail
+			if trace.Action == apigen.GuardrailEventActionBlocked {
+				sawBlockedTrace = true
+				if trace.Findings == nil || len(*trace.Findings) != 3 {
+					t.Fatalf("expected three findings for blocked trace, got %+v", trace)
+				}
+				for _, want := range []struct {
+					label, path, slug string
+					action            apigen.GuardrailAction
+					source            apigen.GuardrailFindingSource
+				}{
+					{"api_key", "$.messages[0].content", guardrails.SlugSecrets, apigen.Block, apigen.ToolResult},
+					{"stored_secret", "$.messages[0].content", guardrails.SlugSecrets, apigen.Block, apigen.ToolResult},
+					{"email", "$.messages[1].content", guardrails.SlugPII, apigen.Redact, apigen.UserMessage},
+				} {
+					if !slices.ContainsFunc(*trace.Findings, func(f apigen.GuardrailFinding) bool {
+						return f.RuleSlug == want.slug && f.Action == want.action &&
+							f.Label != nil && *f.Label == want.label && f.Path != nil && *f.Path == want.path &&
+							f.Source != nil && *f.Source == want.source
+					}) {
+						t.Errorf("missing blocked trace finding %+v", want)
+					}
+				}
+			}
 			rawMsg, _ := json.Marshal(m)
 			for _, sensitive := range []string{rawStoredSecret, rawStaticSecret, rawPIIEmail, rawCustomAcct} {
 				if strings.Contains(string(rawMsg), sensitive) {
@@ -474,8 +495,25 @@ func TestWorkspaceGuardrailsIntegration(t *testing.T) {
 			}
 		}
 	}
-	if guardCards < 2 || guardTools < 2 {
-		t.Fatalf("expected >=2 inline guardrail cards and >=2 guardrail tool trace messages, got cards=%d tools=%d", guardCards, guardTools)
+	if guardTools != 2 || !sawBlockedTrace {
+		t.Fatalf("expected exactly two tool traces including a block, got tools=%d block=%v", guardTools, sawBlockedTrace)
+	}
+	for _, tc := range []struct {
+		name, path, token string
+		status            int
+	}{
+		{"unauthenticated", base + historyPath, "", http.StatusUnauthorized},
+		{"workspace admin outside the DM", base + historyPath, admin.AccessToken, http.StatusNotFound},
+		{"workspace member outside the DM", base + historyPath, member.AccessToken, http.StatusNotFound},
+		{"workspace viewer outside the DM", base + historyPath, viewer.AccessToken, http.StatusNotFound},
+		{"cross-workspace conversation id", "/api/workspaces/" + otherWS.Id.String() + historyPath, eve.AccessToken, http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := h.request(http.MethodGet, tc.path, nil, tc.token, nil, false)
+			if resp.status != tc.status {
+				t.Errorf("get private trace = %d, want %d", resp.status, tc.status)
+			}
+		})
 	}
 
 	// Verify HasTurnGuardrailBlock recognizes the blocked turn (and returns false for unrelated turns).
@@ -493,4 +531,103 @@ func TestWorkspaceGuardrailsIntegration(t *testing.T) {
 	if err != nil || noBlock {
 		t.Fatalf("HasTurnGuardrailBlock for unrelated turn = %v, err=%v; want false", noBlock, err)
 	}
+
+	t.Run("redaction traces survive a turn and service restart", func(t *testing.T) {
+		ctx := t.Context()
+		if _, err := h.pool.Exec(ctx, `UPDATE bot_turns SET status = 'completed' WHERE workspace_id = $1 AND id = $2`, ws, turnID); err != nil {
+			t.Fatal(err)
+		}
+		if r := h.request(http.MethodPost, base+historyPath, map[string]any{
+			"id": uuid.New(), "content": "Continue reviewing",
+		}, owner.AccessToken, nil, true); r.status != http.StatusAccepted {
+			t.Fatalf("post follow-up DM = %d %s", r.status, r.body)
+		}
+		var nextTurn uuid.UUID
+		if err := h.pool.QueryRow(ctx, `UPDATE bot_turns SET status = 'running' WHERE workspace_id = $1 AND conversation_id = $2 AND status = 'queued' RETURNING id`, ws, conv.Id).Scan(&nextTurn); err != nil {
+			t.Fatal(err)
+		}
+		const novelEmail = "bob-sensitive@example.com"
+		for _, text := range []string{rawPIIEmail, rawPIIEmail + " and " + novelEmail, novelEmail} {
+			service := guardrails.NewService(h.pool, h.keyRing, nil, h.logger)
+			body := fmt.Appendf(nil, `{"messages":[{"role":"user","content":"Different context"},{"role":"tool","content":%q}]}`, text)
+			decision, err := service.ForBot(ws, atlas.Id).EvaluateInput(ctx, "openai", "gpt-5", "/v1/chat/completions", body)
+			if err != nil || decision.Action != guardrails.ActionRedacted || strings.Contains(string(decision.Body), rawPIIEmail) || strings.Contains(string(decision.Body), novelEmail) {
+				t.Fatalf("redaction was not enforced on a subsequent request: action=%q err=%v", decision.Action, err)
+			}
+		}
+		var streamed strings.Builder
+		enforcer := guardrails.NewService(h.pool, h.keyRing, nil, h.logger).ForBot(ws, atlas.Id)
+		filter := enforcer.WrapSSEOutput(ctx, "openai", "gpt-5", "/v1/chat/completions", &streamed)
+		local, domain, _ := strings.Cut(rawPIIEmail, "@")
+		for _, chunk := range []string{local + "@", domain} {
+			if _, err := fmt.Fprintf(filter, "data: {\"choices\":[{\"delta\":{\"content\":%q}}]}\n\n", chunk); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := filter.Close(); err != nil || !strings.Contains(streamed.String(), "[REDACTED:EMAIL]") || strings.Contains(streamed.String(), local) {
+			t.Fatalf("streamed repeat should still be redacted: %v", err)
+		}
+
+		resp := h.request(http.MethodGet, base+historyPath, nil, owner.AccessToken, nil, false)
+		if strings.Contains(string(resp.body), novelEmail) || strings.Contains(string(resp.body), rawPIIEmail) {
+			t.Fatal("matched value leaked in tool history")
+		}
+		var history apigen.ChatHistory
+		resp.decode(t, &history)
+		var newTraces []*apigen.ChatMessageGuardrail
+		for _, message := range history.Messages {
+			if message.Tool != nil && message.Tool.Guardrail != nil && message.Tool.TurnId != nil && *message.Tool.TurnId == nextTurn.String() {
+				newTraces = append(newTraces, message.Tool.Guardrail)
+			}
+		}
+		if len(newTraces) != 1 || newTraces[0].MatchCount != 1 || newTraces[0].Findings == nil || len(*newTraces[0].Findings) != 1 {
+			t.Fatalf("expected one tool trace for the new value, got %+v", newTraces)
+		}
+
+		audit := h.request(http.MethodGet, grBase+"/events?action=redacted&direction=input", nil, owner.AccessToken, nil, false)
+		var events apigen.GuardrailEventListResponse
+		audit.decode(t, &events)
+		count := 0
+		for _, event := range events.Events {
+			if event.TurnId != nil && *event.TurnId == nextTurn {
+				count++
+			}
+		}
+		if count != 3 {
+			t.Fatalf("audit should record all three masked requests, got %d", count)
+		}
+
+		if _, err := h.pool.Exec(ctx, `UPDATE bot_turns SET status = 'completed' WHERE workspace_id = $1 AND id = $2`, ws, nextTurn); err != nil {
+			t.Fatal(err)
+		}
+		group := createGroup(t, h, base, owner.AccessToken, groupSettings{
+			name: "Guardrails", lead: atlas.Id, turnLimit: 20, members: []any{groupBot(atlas.Id, "lead")},
+		})
+		postGroup(t, h, base, owner.AccessToken, group.Id, "Check the same context in this chat")
+		if _, err := h.pool.Exec(ctx, `UPDATE bot_turns SET status = 'running' WHERE workspace_id = $1 AND conversation_id = $2`, ws, group.Id); err != nil {
+			t.Fatal(err)
+		}
+		// Concurrent requests in another conversation claim the value once there.
+		body := fmt.Appendf(nil, `{"messages":[{"role":"user","content":%q}]}`, rawPIIEmail)
+		var requests sync.WaitGroup
+		for range 2 {
+			enforcer := guardrails.NewService(h.pool, h.keyRing, nil, h.logger).ForBot(ws, atlas.Id)
+			requests.Go(func() {
+				decision, err := enforcer.EvaluateInput(ctx, "openai", "gpt-5", "/v1/chat/completions", body)
+				if err != nil || decision.Action != guardrails.ActionRedacted {
+					t.Errorf("group input redaction failed: action=%q err=%v", decision.Action, err)
+				}
+			})
+		}
+		requests.Wait()
+		groupTraces := 0
+		for _, message := range groupHistory(t, h, base, owner.AccessToken, group.Id).Messages {
+			if message.Tool != nil && message.Tool.Guardrail != nil {
+				groupTraces++
+			}
+		}
+		if groupTraces != 1 {
+			t.Fatalf("expected one trace in the new conversation, got %d", groupTraces)
+		}
+	})
 }

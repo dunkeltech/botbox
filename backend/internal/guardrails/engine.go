@@ -4,9 +4,12 @@ package guardrails
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -20,6 +23,9 @@ type compiledRule struct {
 	regex            *regexp.Regexp
 	keywordRegexes   []*regexp.Regexp
 }
+
+// Hashes exist only during evaluation. Storage uses a scoped, keyed digest.
+type redactedValueHash [sha256.Size]byte
 
 // CompiledPolicy holds pre-compiled built-in detectors, decrypted stored secrets,
 // and active custom rules for fast concurrent evaluation.
@@ -188,6 +194,7 @@ func (c *CompiledPolicy) collectSpans(direction, text string) ([]spanMatch, floa
 					label:       rule.replacementToken,
 					action:      rule.action,
 					replacement: rule.replacementToken,
+					custom:      true,
 				})
 			}
 			continue
@@ -208,6 +215,7 @@ func (c *CompiledPolicy) collectSpans(direction, text string) ([]spanMatch, floa
 					label:       rule.replacementToken,
 					action:      rule.action,
 					replacement: rule.replacementToken,
+					custom:      true,
 				})
 				if end <= offset {
 					offset++
@@ -245,6 +253,7 @@ func resolveSpans(text string, spans []spanMatch, maxScore float64, direction st
 	labelSeen := make(map[string]bool)
 
 	var redactSpans []spanMatch
+	var findings findingSet
 	for _, s := range spans {
 		if !slugSeen[s.ruleSlug] {
 			slugSeen[s.ruleSlug] = true
@@ -257,25 +266,34 @@ func resolveSpans(text string, spans []spanMatch, maxScore float64, direction st
 		if s.action == ActionRedact {
 			redactSpans = append(redactSpans, s)
 		}
+		label := s.label
+		if s.custom {
+			label = ""
+		}
+		findings.add(GuardrailFinding{RuleSlug: s.ruleSlug, Label: label, Action: s.action})
 	}
 
 	outText := text
+	var redactions map[redactedValueHash]GuardrailFinding
 	if highest == ActionRedacted && len(redactSpans) > 0 {
-		outText = applySpanReplacements(text, redactSpans)
+		outText, redactions = applySpanReplacements(text, redactSpans)
 	}
 
 	res := EvalResult{
-		Action:      highest,
-		RuleSlugs:   slugs,
-		MatchLabels: labels,
-		MatchCount:  len(spans),
-		MaxScore:    maxScore,
+		Action:            highest,
+		RuleSlugs:         slugs,
+		MatchLabels:       labels,
+		MatchCount:        len(spans),
+		MaxScore:          maxScore,
+		Findings:          findings.items,
+		FindingsTruncated: findings.truncated,
+		redactions:        redactions,
 	}
 	res.Summary = formatSafeSummary(res, direction)
 	return res, outText
 }
 
-func applySpanReplacements(text string, spans []spanMatch) string {
+func applySpanReplacements(text string, spans []spanMatch) (string, map[redactedValueHash]GuardrailFinding) {
 	sort.Slice(spans, func(i, j int) bool {
 		if spans[i].start != spans[j].start {
 			return spans[i].start < spans[j].start
@@ -283,6 +301,7 @@ func applySpanReplacements(text string, spans []spanMatch) string {
 		return spans[i].end > spans[j].end
 	})
 	var b strings.Builder
+	redactions := make(map[redactedValueHash]GuardrailFinding)
 	b.Grow(len(text))
 	cursor := 0
 	for _, s := range spans {
@@ -291,10 +310,17 @@ func applySpanReplacements(text string, spans []spanMatch) string {
 		}
 		b.WriteString(text[cursor:s.start])
 		b.WriteString(s.replacement)
+		label := s.label
+		if s.custom {
+			label = ""
+		}
+		redactions[sha256.Sum256([]byte(text[s.start:s.end]))] = GuardrailFinding{
+			RuleSlug: s.ruleSlug, Label: label, Action: s.action,
+		}
 		cursor = s.end
 	}
 	b.WriteString(text[cursor:])
-	return b.String()
+	return b.String(), redactions
 }
 
 func formatSafeSummary(res EvalResult, direction string) string {
@@ -332,6 +358,13 @@ func (c *CompiledPolicy) EvaluateJSON(direction string, raw []byte) (EvalResult,
 	if err := dec.Decode(&doc); err != nil {
 		// Fall back to plain-text scanning if the payload is non-JSON text.
 		res, out := c.EvaluateText(direction, string(raw))
+		for i := range res.Findings {
+			res.Findings[i].Source = "body"
+		}
+		for key, finding := range res.redactions {
+			finding.Source = "body"
+			res.redactions[key] = finding
+		}
 		return res, []byte(out), nil
 	}
 
@@ -339,7 +372,7 @@ func (c *CompiledPolicy) EvaluateJSON(direction string, raw []byte) (EvalResult,
 		slugSeen:  make(map[string]bool),
 		labelSeen: make(map[string]bool),
 	}
-	walkJSONValue("", doc, &agg, func(text string) (EvalResult, string) {
+	walkJSONValue("", doc, findingLocation{path: "$"}, &agg, func(text string) (EvalResult, string) {
 		return c.EvaluateText(direction, text)
 	})
 	if agg.matchCount == 0 {
@@ -365,9 +398,11 @@ type evalAccumulator struct {
 	labelSeen  map[string]bool
 	matchCount int
 	maxScore   float64
+	findings   findingSet
+	redactions map[redactedValueHash]GuardrailFinding
 }
 
-func (a *evalAccumulator) record(r EvalResult) {
+func (a *evalAccumulator) record(r EvalResult, location findingLocation) {
 	if r.MatchCount == 0 {
 		return
 	}
@@ -393,6 +428,22 @@ func (a *evalAccumulator) record(r EvalResult) {
 			a.labels = append(a.labels, l)
 		}
 	}
+	a.findings.truncated = a.findings.truncated || r.FindingsTruncated
+	for _, finding := range r.Findings {
+		finding.Path = location.path
+		finding.Source = location.source
+		a.findings.add(finding)
+	}
+	if a.redactions == nil && len(r.redactions) > 0 {
+		a.redactions = make(map[redactedValueHash]GuardrailFinding)
+	}
+	for key, finding := range r.redactions {
+		if _, seen := a.redactions[key]; !seen {
+			finding.Path = location.path
+			finding.Source = location.source
+			a.redactions[key] = finding
+		}
+	}
 }
 
 func (a *evalAccumulator) result(direction string) EvalResult {
@@ -403,11 +454,14 @@ func (a *evalAccumulator) result(direction string) EvalResult {
 		action = ActionRedacted
 	}
 	res := EvalResult{
-		Action:      action,
-		RuleSlugs:   a.slugs,
-		MatchLabels: a.labels,
-		MatchCount:  a.matchCount,
-		MaxScore:    a.maxScore,
+		Action:            action,
+		RuleSlugs:         a.slugs,
+		MatchLabels:       a.labels,
+		MatchCount:        a.matchCount,
+		MaxScore:          a.maxScore,
+		Findings:          a.findings.items,
+		FindingsTruncated: a.findings.truncated,
+		redactions:        a.redactions,
 	}
 	res.Summary = formatSafeSummary(res, direction)
 	return res
@@ -443,14 +497,16 @@ var skipJSONKeys = map[string]bool{
 	"responseId":       true,
 }
 
-func walkJSONValue(parentKey string, v any, acc *evalAccumulator, eval func(string) (EvalResult, string)) any {
+func walkJSONValue(parentKey string, v any, location findingLocation, acc *evalAccumulator, eval func(string) (EvalResult, string)) any {
 	switch typed := v.(type) {
 	case map[string]any:
 		// Skip base64 binary blobs (screenshots/images) to avoid false matches on image bytes.
 		if t, _ := typed["type"].(string); t == "base64" || t == "image" || t == "input_image" {
 			return typed
 		}
-		for k, val := range typed {
+		location = location.object(parentKey, typed)
+		for _, k := range slices.Sorted(maps.Keys(typed)) {
+			val := typed[k]
 			if skipJSONKeys[k] {
 				continue
 			}
@@ -459,12 +515,12 @@ func walkJSONValue(parentKey string, v any, acc *evalAccumulator, eval func(stri
 					continue
 				}
 			}
-			typed[k] = walkJSONValue(k, val, acc, eval)
+			typed[k] = walkJSONValue(k, val, location.field(parentKey, k), acc, eval)
 		}
 		return typed
 	case []any:
 		for i, item := range typed {
-			typed[i] = walkJSONValue(parentKey, item, acc, eval)
+			typed[i] = walkJSONValue(parentKey, item, location.index(i), acc, eval)
 		}
 		return typed
 	case string:
@@ -472,7 +528,7 @@ func walkJSONValue(parentKey string, v any, acc *evalAccumulator, eval func(stri
 			return typed
 		}
 		res, next := eval(typed)
-		acc.record(res)
+		acc.record(res, location)
 		if res.Action == ActionRedacted {
 			return next
 		}

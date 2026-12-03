@@ -6,7 +6,6 @@ import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 
 import { ChatTurnToolChip } from '@/components/chat/ChatTurnToolChip';
-import { GuardrailNoticeCard } from '@/components/chat/GuardrailNoticeCard';
 import { MemorySavedCard } from '@/components/chat/MemorySavedCard';
 import { SecretRequestCard } from '@/components/chat/SecretRequestCard';
 import { ApprovalCard } from '@/components/team/ApprovalCard';
@@ -50,7 +49,6 @@ export function ChatTranscriptRow({
   memoryBotId,
   canManageMemory,
   refreshHistory,
-  onInspectTurn,
   toolTurnsAfter,
   renderMessage,
 }: {
@@ -63,7 +61,6 @@ export function ChatTranscriptRow({
   memoryBotId?: string;
   canManageMemory: (botId: string) => boolean;
   refreshHistory: () => Promise<void>;
-  onInspectTurn?: (turnKey: string) => void;
   toolTurnsAfter: ReactNode;
   renderMessage: () => ReactNode;
 }) {
@@ -101,15 +98,6 @@ export function ChatTranscriptRow({
         busy={approval.busy}
         errorKey={approval.errorKey}
         onDecide={approval.onDecide}
-      />
-    );
-  } else if (message.kind === 'guardrail' && message.guardrail) {
-    content = (
-      <GuardrailNoticeCard
-        className={cardClassName}
-        guardrail={message.guardrail}
-        role={role}
-        onInspect={onInspectTurn}
       />
     );
   } else if (message.kind === 'memory' && message.memory && memoryBotId) {

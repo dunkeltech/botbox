@@ -74,6 +74,7 @@ type spanMatch struct {
 	action      string
 	replacement string
 	score       float64
+	custom      bool
 }
 
 func scanSecrets(text, action string, storedSecrets []string) []spanMatch {

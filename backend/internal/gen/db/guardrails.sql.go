@@ -11,6 +11,47 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const claimGuardrailTraceValues = `-- name: ClaimGuardrailTraceValues :many
+INSERT INTO llm_guardrail_trace_values (workspace_id, conversation_id, bot_id, fingerprint)
+SELECT $1, $2, $3, fingerprint
+FROM unnest($4::bytea[]) AS incoming(fingerprint)
+ORDER BY fingerprint
+ON CONFLICT DO NOTHING
+RETURNING fingerprint
+`
+
+type ClaimGuardrailTraceValuesParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	ConversationID pgtype.UUID `json:"conversation_id"`
+	BotID          pgtype.UUID `json:"bot_id"`
+	Fingerprints   [][]byte    `json:"fingerprints"`
+}
+
+func (q *Queries) ClaimGuardrailTraceValues(ctx context.Context, arg ClaimGuardrailTraceValuesParams) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, claimGuardrailTraceValues,
+		arg.WorkspaceID,
+		arg.ConversationID,
+		arg.BotID,
+		arg.Fingerprints,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var fingerprint []byte
+		if err := rows.Scan(&fingerprint); err != nil {
+			return nil, err
+		}
+		items = append(items, fingerprint)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countWorkspaceGuardrailRules = `-- name: CountWorkspaceGuardrailRules :one
 SELECT count(*)::bigint
 FROM workspace_guardrail_rules

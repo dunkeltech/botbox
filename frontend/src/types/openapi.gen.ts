@@ -2845,6 +2845,31 @@ export interface components {
       matchLabels: string[];
       matchCount: number;
       summary: string;
+      /** @description Distinct matches by rule, class, action, and location, when captured for a tool trace. */
+      findings?: components['schemas']['GuardrailFinding'][];
+      /** @description Whether some distinct findings were omitted to cap the trace size. */
+      findingsTruncated?: boolean;
+    };
+    GuardrailFinding: {
+      ruleSlug: string;
+      /** @description Built-in detector class, when available. */
+      label?: string;
+      action: components['schemas']['GuardrailAction'];
+      /** @description Location in the payload using protocol field names and zero-based array indices. An asterisk hides a dynamic key. */
+      path?: string;
+      /**
+       * @description Source inferred from the protocol structure, when known.
+       * @enum {string}
+       */
+      source?:
+        | 'system_instruction'
+        | 'user_message'
+        | 'assistant_message'
+        | 'tool_result'
+        | 'tool_call'
+        | 'tool_definition'
+        | 'body'
+        | 'response_stream';
     };
     AuditLogEntry: {
       /** Format: uuid */

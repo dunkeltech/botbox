@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,6 +20,98 @@ func enabledPolicy() guardrails.Policy {
 	p := guardrails.DefaultPolicy(uuid.New())
 	p.Enabled = true
 	return p
+}
+
+func TestBlockedRequestExplainsEachFinding(t *testing.T) {
+	t.Parallel()
+
+	const storedSecret = "synthetic-guardrail-secret-fixture"
+	const email = "fixture@example.com"
+	compiled := guardrails.CompilePolicy(enabledPolicy(), nil, []string{storedSecret})
+	payload := fmt.Sprintf(`{"messages":[
+		{"role":"user","content":[{"type":"tool_result","content":%q}]},
+		{"role":"user","content":%q}
+	]}`, storedSecret, email)
+	result, _, err := compiled.EvaluateJSON(guardrails.DirectionInput, []byte(payload))
+	if err != nil || result.Action != guardrails.ActionBlocked {
+		t.Fatalf("expected a blocked request, got %q (%v)", result.Action, err)
+	}
+	want := []guardrails.GuardrailFinding{
+		{RuleSlug: guardrails.SlugSecrets, Label: "stored_secret", Action: guardrails.ActionBlock, Path: "$.messages[0].content[0].content", Source: "tool_result"},
+		{RuleSlug: guardrails.SlugPII, Label: "email", Action: guardrails.ActionRedact, Path: "$.messages[1].content", Source: "user_message"},
+	}
+	if !slices.Equal(result.Findings, want) {
+		t.Errorf("findings = %+v, want %+v", result.Findings, want)
+	}
+	metadata, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{storedSecret, email} {
+		if bytes.Contains(metadata, []byte(value)) {
+			t.Error("matched plaintext was included in the diagnostic")
+		}
+	}
+}
+
+func TestGuardrailFindingLocations(t *testing.T) {
+	t.Parallel()
+
+	const matchedText = "synthetic-guardrail-secret-fixture"
+	const dynamicKey = "fixture-sensitive-field"
+	compiled := guardrails.CompilePolicy(enabledPolicy(), nil, []string{matchedText})
+
+	cases := []struct {
+		name       string
+		payload    string
+		wantPath   string
+		wantSource string
+	}{
+		{"dynamic key and malformed role", fmt.Sprintf(`{"messages":[{"role":{},"content":{%q:%q}}]}`, dynamicKey, matchedText), "$.messages[0].content.*", ""},
+		{"system instructions", fmt.Sprintf(`{"system":[{"type":"text","text":%q}]}`, matchedText), "$.system[0].text", "system_instruction"},
+		{"Gemini tool result", fmt.Sprintf(`{"contents":[{"role":"user","parts":[{"functionResponse":{"response":{%q:%q}}}]}]}`, dynamicKey, matchedText), "$.contents[0].parts[0].functionResponse.response.*", "tool_result"},
+		{"message-like data inside a tool result", fmt.Sprintf(`{"messages":[{"role":"tool","content":{"messages":[{"role":"system","content":%q}]}}]}`, matchedText), "$.messages[0].content.messages[0].content", "tool_result"},
+		{"plain text fallback", "Result " + matchedText, "", "body"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, body, err := compiled.EvaluateJSON(guardrails.DirectionInput, []byte(tc.payload))
+			if err != nil || got.Action != guardrails.ActionBlocked || len(got.Findings) != 1 {
+				t.Fatalf("expected one blocked finding, got %+v (%v)", got, err)
+			}
+			if finding := got.Findings[0]; finding.Path != tc.wantPath || finding.Source != tc.wantSource {
+				t.Errorf("got %+v, want path %q and source %q", finding, tc.wantPath, tc.wantSource)
+			}
+			if string(body) != tc.payload {
+				t.Error("collecting diagnostics modified a blocked payload")
+			}
+		})
+	}
+}
+
+func TestGuardrailFindingLimitKeepsBlockingReason(t *testing.T) {
+	t.Parallel()
+
+	const matchedText = "synthetic-guardrail-secret-fixture"
+	compiled := guardrails.CompilePolicy(enabledPolicy(), nil, []string{matchedText})
+	messages := make([]string, 40, 41)
+	for i := range messages {
+		messages[i] = `{"content":"fixture@example.com"}`
+	}
+	messages = append(messages, fmt.Sprintf(`{"content":%q}`, matchedText))
+	got, _, err := compiled.EvaluateJSON(guardrails.DirectionInput, []byte(`{"messages":[`+strings.Join(messages, ",")+`]}`))
+	if err != nil || got.Action != guardrails.ActionBlocked || got.MatchCount != 41 {
+		t.Fatalf("unexpected result %+v (%v)", got, err)
+	}
+	if !got.FindingsTruncated || len(got.Findings) != 32 {
+		t.Fatalf("expected findings capped at 32, got %+v", got)
+	}
+	for _, finding := range got.Findings {
+		if finding.Action == guardrails.ActionBlock && finding.Path == "$.messages[40].content" {
+			return
+		}
+	}
+	t.Error("the findings limit dropped the cause of the block")
 }
 
 func TestBuiltInDetectorsAndNegativeCases(t *testing.T) {
@@ -241,6 +334,10 @@ func TestCustomRulesDirectionPrecedenceAndJSON(t *testing.T) {
 	if blockRes.Action != guardrails.ActionBlocked {
 		t.Fatalf("precedence Action = %q, want blocked", blockRes.Action)
 	}
+	wantCustomFinding := guardrails.GuardrailFinding{RuleSlug: "internal-codename", Action: guardrails.ActionBlock}
+	if !slices.Contains(blockRes.Findings, wantCustomFinding) {
+		t.Errorf("custom rule findings should omit replacement tokens, got %+v", blockRes.Findings)
+	}
 
 	// EvaluateJSON preserves structure & skipped protocol keys while redacting message strings.
 	reqPayload := map[string]any{
@@ -441,6 +538,12 @@ func TestSSEFilterSlidingWindowAndPassthrough(t *testing.T) {
 		}
 		if !gotOutcome.Blocked || gotOutcome.Result.Action != guardrails.ActionBlocked {
 			t.Fatalf("expected blocked outcome, got %+v", gotOutcome)
+		}
+		want := guardrails.GuardrailFinding{
+			RuleSlug: guardrails.SlugSecrets, Label: "api_key", Action: guardrails.ActionBlock, Source: "response_stream",
+		}
+		if !slices.Equal(gotOutcome.Result.Findings, []guardrails.GuardrailFinding{want}) {
+			t.Errorf("unexpected streamed findings: %+v", gotOutcome.Result.Findings)
 		}
 	})
 

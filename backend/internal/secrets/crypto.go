@@ -7,7 +7,9 @@ package secrets
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -199,6 +201,14 @@ func LoadOrGenerateKeyRing(envSpec, filePath string) (*KeyRing, bool, error) {
 // PrimaryID returns the identifier of the active key used for new encryptions and re-wrapping.
 func (r *KeyRing) PrimaryID() string {
 	return r.primaryID
+}
+
+// DeriveSubkey derives an application-specific key from the active KEK.
+// The purpose must be a fixed, unique protocol label.
+func (r *KeyRing) DeriveSubkey(purpose string) []byte {
+	mac := hmac.New(sha256.New, r.keys[r.primaryID])
+	_, _ = io.WriteString(mac, purpose)
+	return mac.Sum(nil)
 }
 
 // KeyIDs returns the set of key IDs known to this ring.

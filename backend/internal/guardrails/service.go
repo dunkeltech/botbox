@@ -4,7 +4,6 @@ package guardrails
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -33,7 +32,7 @@ type cachedWorkspacePolicy struct {
 }
 
 // Service caches workspace guardrail policies and writes sanitized audit events
-// and inline chat/tool-trace feedback when guardrails redact or block LLM calls.
+// and tool traces when guardrails redact or block LLM calls.
 type Service struct {
 	Pool   *pgxpool.Pool
 	Ring   *secrets.KeyRing
@@ -42,12 +41,17 @@ type Service struct {
 	Now    func() time.Time
 
 	cacheTTL time.Duration
+	traceKey []byte
 	mu       sync.RWMutex
 	cache    map[uuid.UUID]cachedWorkspacePolicy
 }
 
 // NewService constructs a workspace guardrail enforcer service.
 func NewService(pool *pgxpool.Pool, ring *secrets.KeyRing, signal notify.Signal, logger *slog.Logger) *Service {
+	var traceKey []byte
+	if ring != nil {
+		traceKey = ring.DeriveSubkey("botbox/guardrail-trace-values/v1")
+	}
 	return &Service{
 		Pool:     pool,
 		Ring:     ring,
@@ -55,6 +59,7 @@ func NewService(pool *pgxpool.Pool, ring *secrets.KeyRing, signal notify.Signal,
 		Logger:   logger,
 		Now:      time.Now,
 		cacheTTL: defaultCacheTTL,
+		traceKey: traceKey,
 		cache:    make(map[uuid.UUID]cachedWorkspacePolicy),
 	}
 }
@@ -504,7 +509,7 @@ func (s *Service) recordIntervention(
 		s.Logger.Warn("insert llm guardrail event failed", slog.Any("error", err))
 	}
 
-	// Emit inline chat card and Tool Calls trace entry for active turns on redact/block.
+	// Trace entries are scoped to active turns. Audit events record every evaluation.
 	if convID == uuid.Nil || (res.Action != ActionRedacted && res.Action != ActionBlocked) {
 		return
 	}
@@ -524,52 +529,13 @@ func (s *Service) recordIntervention(
 		MatchCount:  res.MatchCount,
 		Summary:     summary,
 	}
-	cardJSON, err := json.Marshal(meta)
-	if err != nil {
-		return
+	meta.Findings = res.Findings
+	meta.FindingsTruncated = res.FindingsTruncated
+	written, err := s.recordToolTrace(ctx, workspaceID, convID, botID, meta, res.redactions)
+	if err != nil && s.Logger != nil {
+		s.Logger.Warn("insert tool guardrail trace failed", slog.Any("error", err))
 	}
-
-	if _, msgErr := q.CreateChatMessage(ctx, db.CreateChatMessageParams{
-		ID:             pgID(uuid.New()),
-		WorkspaceID:    wsPG,
-		ConversationID: convPG,
-		SenderType:     "bot",
-		SenderBotID:    botPG,
-		Kind:           "guardrail",
-		Content:        summary,
-		Metadata:       cardJSON,
-	}); msgErr != nil && s.Logger != nil {
-		s.Logger.Warn("insert chat guardrail card failed", slog.Any("error", msgErr))
-	}
-
-	errorCode := ""
-	if res.Action == ActionBlocked {
-		errorCode = "guardrail_blocked"
-	}
-	toolMeta := ToolGuardrailMetadata{
-		Kind:      "guardrail_event",
-		TurnID:    turnID.String(),
-		ToolID:    "guardrail-" + eventID.String(),
-		IsError:   res.Action == ActionBlocked,
-		ErrorCode: errorCode,
-		Guardrail: meta,
-	}
-	if toolJSON, tMarshalErr := json.Marshal(toolMeta); tMarshalErr == nil {
-		if _, toolErr := q.CreateChatMessage(ctx, db.CreateChatMessageParams{
-			ID:             pgID(uuid.New()),
-			WorkspaceID:    wsPG,
-			ConversationID: convPG,
-			SenderType:     "bot",
-			SenderBotID:    botPG,
-			Kind:           "tool",
-			Content:        summary,
-			Metadata:       toolJSON,
-		}); toolErr != nil && s.Logger != nil {
-			s.Logger.Warn("insert tool guardrail trace failed", slog.Any("error", toolErr))
-		}
-	}
-
-	if s.Signal != nil {
+	if written && s.Signal != nil {
 		s.Signal(ctx, workspaceID, convID, nil)
 	}
 }
