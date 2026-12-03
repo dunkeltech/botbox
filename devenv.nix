@@ -103,6 +103,18 @@ in
     BOTBOX_AUTH_BROKER_PROXY_URL = "http://host.docker.internal:8085";
   };
 
+  # Screencast pipeline (screencasts/). Remotion renders with the Playwright
+  # headless shell from this environment instead of downloading its own Chrome.
+  scripts.screencast.exec = ''
+    set -eu
+    cd "$DEVENV_ROOT/screencasts"
+    [ -d node_modules ] || npm ci --no-fund --no-audit
+    for shell in "$PLAYWRIGHT_BROWSERS_PATH"/chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell; do
+      export REMOTION_BROWSER_EXECUTABLE="$shell"
+    done
+    exec npm run "$@"
+  '';
+
   services.nats = {
     enable = true;
     jetstream.enable = true;

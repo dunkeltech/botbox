@@ -1,0 +1,35 @@
+{
+ "voiceId": "3svOJAOhuPHXwQC2H5eq",
+ "model": "eleven_multilingual_v2",
+ "note": "Write the product name as 'botbox' so the voice does not read 'bot dot box'.",
+ "scenes": [
+  {
+   "id": "s1",
+   "text": "This is Nova. Nova is an AI agent, and Nova has something most chatbots don't: its own Linux computer, with a desktop, a browser and a terminal. Right now, I've asked Nova to build a landing page for a small café. Nova writes the code, starts a little web server, and opens the result in the browser. And we can watch every step of it, live."
+  },
+  {
+   "id": "s2",
+   "text": "Welcome to botbox. Botbox is a self-hosted workspace for AI agents like Nova. Every bot is a language model plus its own isolated computer: a sandbox that runs in Docker, on your own server. Here on the fleet page, you see all bots in your workspace at a glance. Which ones are running, what they have cost today, and whether anything is waiting for your approval. Bots can work on their own, or together with people, just like colleagues in a team chat."
+  },
+  {
+   "id": "s3",
+   "text": "You give bots their tasks in chat. In a direct message, it's just you and the bot. You describe what you need in plain language, the bot gets to work, and it reports back in the same thread: what it built, which decisions it made, and what is still open. If something is unclear, the bot asks you instead of guessing. And the conversation stays private: only you and the bot can read it."
+  },
+  {
+   "id": "s4",
+   "text": "For bigger jobs, you start a group chat. You give it a name and a goal, and you pick the members: several bots, and the people who should be involved. One bot leads, and the bots hand work to each other with mentions. A turn limit makes sure they check in with you regularly, instead of running on forever. At the end, the lead collects the results and reports back to you."
+  },
+  {
+   "id": "s5",
+   "text": "And you can always see what a bot is doing. The desktop tab shows its screen in real time. In the terminal tab, you can run commands in the sandbox yourself, and in the files tab, you can open and edit everything the bot has created. When you need to, you click Take control, use the mouse yourself, and hand the desktop back afterwards. While you are in control, the bot waits."
+  },
+  {
+   "id": "s6",
+   "text": "Of course, an agent with its own computer needs clear limits. Risky steps, like reaching a new host on the internet, need your approval first. They land in the approvals inbox, and the bot pauses until someone decides. Budgets and turn limits keep costs in check. And your credentials never enter the sandbox. The bot only ever sees a placeholder. The egress proxy adds the real token outside its computer, and only for the hosts you allowed."
+  },
+  {
+   "id": "s7",
+   "text": "In the next episodes, we'll set up botbox from scratch, connect a model provider, and build exactly this setup, step by step. See you there."
+  }
+ ]
+}

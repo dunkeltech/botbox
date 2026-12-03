@@ -1,0 +1,43 @@
+{
+ "voiceId": "3svOJAOhuPHXwQC2H5eq",
+ "model": "eleven_multilingual_v2",
+ "note": "Write the product name as 'botbox' so the voice does not read 'bot dot box'.",
+ "scenes": [
+  {
+   "id": "s1",
+   "text": "Welcome back to botbox. Nova has its own computer now, but when we say hi, nothing comes back. Nova has no access to a language model yet."
+  },
+  {
+   "id": "s2",
+   "text": "Credentials live on the bot's Secrets page. They are stored encrypted in botbox, never on the bot's computer. The bot sends its requests with a placeholder. Only the egress proxy, outside the computer, swaps in the real token, and only for the matching server."
+  },
+  {
+   "id": "s3",
+   "text": "We'll connect a Claude Pro or Max subscription. On your own machine, not on the bot's computer, run claude setup-token and sign in with your Claude account. You get a long-lived token."
+  },
+  {
+   "id": "s4",
+   "text": "The token goes straight into this form, never into the chat. Once it's saved, nobody can read it back, not even you. You can only replace it."
+  },
+  {
+   "id": "s5",
+   "text": "The secret is bound to api dot anthropic dot com. The proxy will never send it to any other server."
+  },
+  {
+   "id": "s6",
+   "text": "Because the secret belongs to api dot anthropic dot com, that host is allowed automatically. Everything else stays blocked, unless you allow it, like botbox dot dunkel dot tech in the last episode."
+  },
+  {
+   "id": "s7",
+   "text": "Back in the chat, let's try again. And Nova answers, as a frontend developer for small websites, just like we described its role."
+  },
+  {
+   "id": "s8",
+   "text": "On Nova's budget page, you can see what this answer used: tokens from the subscription, and the internal cost that counts toward the budget. And Nova never saw the token."
+  },
+  {
+   "id": "s9",
+   "text": "Nova is ready for real work. In the next episode, we'll give Nova its first real task. See you there."
+  }
+ ]
+}

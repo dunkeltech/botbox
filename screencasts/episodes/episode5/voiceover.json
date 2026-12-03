@@ -1,0 +1,47 @@
+{
+ "voiceId": "3svOJAOhuPHXwQC2H5eq",
+ "model": "eleven_multilingual_v2",
+ "note": "Write the product name as 'botbox' so the voice does not read 'bot dot box'.",
+ "scenes": [
+  {
+   "id": "s0",
+   "text": "Welcome back to botbox. In this episode, we connect Nova to our own Gitea server. First, we register Gitea for the workspace. Then we give Nova access. Finally, Nova creates a repository and pushes the Speichenwerk website, without ever seeing the token."
+  },
+  {
+   "id": "s1",
+   "text": "Under Bots, we open Nova. In the Files tab you can see that so far, the Speichenwerk website lives only on Nova's computer. To work on it as a team, the code needs a shared home: our own Gitea server."
+  },
+  {
+   "id": "s2",
+   "text": "botbox works with self-hosted Gitea. Open Settings at the top, then MCP servers and GitLab. Under Self-hosted Gitea, an owner registers the server once for the whole workspace."
+  },
+  {
+   "id": "s3",
+   "text": "Then you decide which bot may use it. Under Bots, open Nova, then Settings, and MCP and GitLab. Tick the Gitea server and save. Assigning alone opens nothing: under Secrets and egress, we also add the server to Nova's allowlist."
+  },
+  {
+   "id": "s4",
+   "text": "With Back to workspace, we return to Nova's direct message and ask Nova to create a repository and push the website."
+  },
+  {
+   "id": "s5",
+   "text": "Nova has no password for Gitea, so it asks for a token. The token goes straight to the egress proxy, and only for this server. Nova never sees it."
+  },
+  {
+   "id": "s6",
+   "text": "For Git itself, Nova asks once more. API and Git access are separate grants, and each can be revoked on its own."
+  },
+  {
+   "id": "s7",
+   "text": "Nova creates the repository, pushes the website, and reports back."
+  },
+  {
+   "id": "s8",
+   "text": "And here it is on our Gitea: the repository, with a commit from Nova's own account."
+  },
+  {
+   "id": "s9",
+   "text": "That's how your bots use a Git server without ever holding a password. In the next episode, Rex joins, and both bots work together through issues and pull requests. See you there."
+  }
+ ]
+}

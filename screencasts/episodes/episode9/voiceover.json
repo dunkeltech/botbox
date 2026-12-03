@@ -1,0 +1,39 @@
+{
+ "voiceId": "3svOJAOhuPHXwQC2H5eq",
+ "model": "eleven_multilingual_v2",
+ "note": "Write the product name as 'botbox' so the voice does not read 'bot dot box'.",
+ "scenes": [
+  {
+   "id": "s0",
+   "text": "Welcome to the last episode of our botbox series. Every model request costs money, so today we set limits, for the whole workspace and for a single bot. Then we watch what happens when Nova reaches its cap."
+  },
+  {
+   "id": "s1",
+   "text": "Under Settings, Budgets and model prices, you see the price per million tokens for every model. Subscription usage counts toward budgets, too. And we cap the whole workspace at fifty dollars a month."
+  },
+  {
+   "id": "s2",
+   "text": "Every bot can also get its own limits: for five hours, a day, a week or a month. For the demo, Nova gets a tiny daily cap of fifteen cents. At eighty percent, botbox warns. At one hundred percent, it stops."
+  },
+  {
+   "id": "s3",
+   "text": "Now we give Nova a small task: an opening hours section for the website. Nova starts working, until the cap is reached. The proxy blocks the next model request, and Nova stops within seconds. The work so far stays on Nova's computer."
+  },
+  {
+   "id": "s4",
+   "text": "The request to raise the budget lands in the approvals inbox. Only owners and admins can decide it. And approving alone is not enough: the cap has to go up first."
+  },
+  {
+   "id": "s5",
+   "text": "So we go back to Nova's budget page, under Bots, Nova, Settings, and raise the daily cap to two dollars. Then we open the inbox again and approve the request, and the decision is logged with the others. From now on, Nova may spend again, up to the new limit."
+  },
+  {
+   "id": "s6",
+   "text": "We tell Nova that the budget is raised. It picks up exactly where it stopped: it finishes the opening hours section, checks it at desktop and phone width, and commits it on a new branch, ready for a pull request. And every request it makes counts against the new limit."
+  },
+  {
+   "id": "s7",
+   "text": "That's the series: bots with their own computers, team chats, approvals for risky steps, MCP tools, and budgets that keep costs in check. botbox is open source and runs on your own server. Thanks for watching!"
+  }
+ ]
+}
