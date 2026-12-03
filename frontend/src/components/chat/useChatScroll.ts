@@ -36,6 +36,8 @@ export interface UseChatScrollOptions {
 export interface UseChatScrollResult {
   /** Ref attached to the scrollable `role="log"` message container. */
   logRef: RefObject<HTMLDivElement | null>;
+  /** Reports whether the bottom of the log is in view. */
+  isAtBottom: () => boolean;
   /** Updates whether auto-scroll should stay pinned when the user scrolls. */
   onScroll: () => void;
   /** Keeps the log pinned when async child media (e.g. screenshots) finishes loading. */
@@ -108,6 +110,11 @@ export function useChatScroll({
     return () => observer.disconnect();
   }, []);
 
+  const isAtBottom = useCallback(() => {
+    const element = logRef.current;
+    return element !== null && isNearBottom(element);
+  }, []);
+
   const onScroll = useCallback(() => {
     const element = logRef.current;
     if (!element) return;
@@ -153,6 +160,7 @@ export function useChatScroll({
 
   return {
     logRef,
+    isAtBottom,
     onScroll,
     onMediaLoad,
     scrollToBottom,

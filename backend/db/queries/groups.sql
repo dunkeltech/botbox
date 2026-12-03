@@ -12,6 +12,7 @@ SELECT c.id, c.workspace_id, c.name, c.goal, c.lead_bot_id, c.bot_talk, c.turn_l
        c.paused, c.pause_reason, c.summary, c.rr_index, m.last_read_position,
        (SELECT count(*) FROM messages msg
          WHERE msg.workspace_id = c.workspace_id AND msg.conversation_id = c.id
+           AND msg.kind = 'text'
            AND msg.position > m.last_read_position)::bigint AS unread
 FROM conversations c
 JOIN conversation_members m
@@ -25,6 +26,7 @@ SELECT c.id, c.workspace_id, c.name, c.goal, c.lead_bot_id, c.bot_talk, c.turn_l
        c.paused, c.pause_reason, c.summary, c.rr_index, m.last_read_position,
        (SELECT count(*) FROM messages msg
          WHERE msg.workspace_id = c.workspace_id AND msg.conversation_id = c.id
+           AND msg.kind = 'text'
            AND msg.position > m.last_read_position)::bigint AS unread
 FROM conversations c
 JOIN conversation_members m
@@ -147,9 +149,14 @@ RETURNING id;
 
 -- name: MarkGroupRead :execrows
 UPDATE conversation_members
-SET last_read_position = COALESCE((
+SET last_read_position = GREATEST(last_read_position, COALESCE(sqlc.narg(position)::bigint, (
     SELECT max(position) FROM messages WHERE messages.workspace_id = $1 AND messages.conversation_id = $2
-), 0)
-WHERE workspace_id = $1 AND conversation_id = $2 AND member_type = 'user' AND member_id = $3;
+), 0))
+WHERE workspace_id = $1 AND conversation_id = $2 AND member_type = 'user' AND member_id = $3
+  AND (sqlc.narg(position)::bigint IS NULL OR EXISTS (
+      SELECT 1 FROM messages msg
+      WHERE msg.workspace_id = $1 AND msg.conversation_id = $2
+        AND msg.position = sqlc.narg(position)::bigint AND msg.kind = 'text'
+  ));
 
 -- SPDX-License-Identifier: AGPL-3.0-only

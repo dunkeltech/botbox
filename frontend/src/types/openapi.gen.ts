@@ -2013,7 +2013,10 @@ export interface components {
       paused: boolean;
       pauseReason: string;
       turnsSinceHuman: number;
-      /** Format: int64 */
+      /**
+       * Format: int64
+       * @description Number of text messages after the caller's read cursor
+       */
       unread: number;
       members: components['schemas']['GroupMember'][];
     };
@@ -4897,7 +4900,10 @@ export interface operations {
   };
   markGroupRead: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description A text message position in this group to mark read through. Defaults to the latest message when omitted. */
+        position?: number;
+      };
       header?: never;
       path: {
         workspaceID: string;
@@ -4907,8 +4913,15 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Read cursor moved to the latest message */
+      /** @description Read cursor advanced if the requested position was newer */
       204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid position */
+      400: {
         headers: {
           [name: string]: unknown;
         };
@@ -4921,7 +4934,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description Group not found */
+      /** @description Group or text position not found */
       404: {
         headers: {
           [name: string]: unknown;

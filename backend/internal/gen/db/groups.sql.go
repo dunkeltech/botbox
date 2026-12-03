@@ -172,6 +172,7 @@ SELECT c.id, c.workspace_id, c.name, c.goal, c.lead_bot_id, c.bot_talk, c.turn_l
        c.paused, c.pause_reason, c.summary, c.rr_index, m.last_read_position,
        (SELECT count(*) FROM messages msg
          WHERE msg.workspace_id = c.workspace_id AND msg.conversation_id = c.id
+           AND msg.kind = 'text'
            AND msg.position > m.last_read_position)::bigint AS unread
 FROM conversations c
 JOIN conversation_members m
@@ -523,6 +524,7 @@ SELECT c.id, c.workspace_id, c.name, c.goal, c.lead_bot_id, c.bot_talk, c.turn_l
        c.paused, c.pause_reason, c.summary, c.rr_index, m.last_read_position,
        (SELECT count(*) FROM messages msg
          WHERE msg.workspace_id = c.workspace_id AND msg.conversation_id = c.id
+           AND msg.kind = 'text'
            AND msg.position > m.last_read_position)::bigint AS unread
 FROM conversations c
 JOIN conversation_members m
@@ -662,20 +664,31 @@ func (q *Queries) LockGroupTurnsForDelete(ctx context.Context, arg LockGroupTurn
 
 const markGroupRead = `-- name: MarkGroupRead :execrows
 UPDATE conversation_members
-SET last_read_position = COALESCE((
+SET last_read_position = GREATEST(last_read_position, COALESCE($4::bigint, (
     SELECT max(position) FROM messages WHERE messages.workspace_id = $1 AND messages.conversation_id = $2
-), 0)
+), 0))
 WHERE workspace_id = $1 AND conversation_id = $2 AND member_type = 'user' AND member_id = $3
+  AND ($4::bigint IS NULL OR EXISTS (
+      SELECT 1 FROM messages msg
+      WHERE msg.workspace_id = $1 AND msg.conversation_id = $2
+        AND msg.position = $4::bigint AND msg.kind = 'text'
+  ))
 `
 
 type MarkGroupReadParams struct {
 	WorkspaceID    pgtype.UUID `json:"workspace_id"`
 	ConversationID pgtype.UUID `json:"conversation_id"`
 	MemberID       pgtype.UUID `json:"member_id"`
+	Position       pgtype.Int8 `json:"position"`
 }
 
 func (q *Queries) MarkGroupRead(ctx context.Context, arg MarkGroupReadParams) (int64, error) {
-	result, err := q.db.Exec(ctx, markGroupRead, arg.WorkspaceID, arg.ConversationID, arg.MemberID)
+	result, err := q.db.Exec(ctx, markGroupRead,
+		arg.WorkspaceID,
+		arg.ConversationID,
+		arg.MemberID,
+		arg.Position,
+	)
 	if err != nil {
 		return 0, err
 	}

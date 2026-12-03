@@ -288,6 +288,104 @@ func TestPhase6GroupConversationAPI(t *testing.T) {
 	}
 }
 
+func TestPhase6GroupUnreadTextAndReadPosition(t *testing.T) {
+	h := newTestHarness(t, nil, harnessOpts{})
+	owner, _ := h.completeSetup("owner@example.com", "CorrectHorse123!", "Owner", "Workspace", "workspace")
+	ws := owner.ActiveWorkspace.Id
+	base := "/api/workspaces/" + ws.String()
+	bot := createPiBot(t, h, base, owner.AccessToken, "Atlas", "atlas-seed")
+	viewer, _ := h.inviteAndAcceptNewUser(owner.AccessToken, ws, "viewer@example.com", "viewer", "Viewer", "CorrectHorse123!")
+	other := h.request(http.MethodPost, "/api/workspaces", map[string]any{"name": "Other", "slug": "other"}, owner.AccessToken, nil, true)
+	var otherWS apigen.WorkspaceSummary
+	other.decode(t, &otherWS)
+	otherBase := "/api/workspaces/" + otherWS.Id.String()
+	otherBot := createPiBot(t, h, otherBase, owner.AccessToken, "Other bot", "other-seed")
+
+	createGroup := func(base string, botID uuid.UUID, members ...any) uuid.UUID {
+		t.Helper()
+		id := uuid.New()
+		body := newGroupBody(id, "Launch", botID, append(members, groupBot(botID, "lead")))
+		if r := h.request(http.MethodPost, base+"/groups", body, owner.AccessToken, nil, true); r.status != http.StatusCreated {
+			t.Fatalf("create=%d %s", r.status, r.body)
+		}
+		return id
+	}
+	groupID := createGroup(base, bot.Id, groupUser(viewer.User.Id, "reader"))
+	otherGroupID := createGroup(otherBase, otherBot.Id)
+	path := base + "/groups/" + groupID.String()
+	pgID := func(id uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }
+	post := func(workspace, group uuid.UUID, sender, kind, metadata string) int64 {
+		t.Helper()
+		params := db.CreateChatMessageParams{
+			ID: pgID(uuid.New()), WorkspaceID: pgID(workspace), ConversationID: pgID(group),
+			SenderType: sender, Kind: kind, Content: "Test message", Metadata: []byte(metadata),
+		}
+		switch sender {
+		case "user":
+			params.SenderUserID = pgID(owner.User.Id)
+		case "bot":
+			params.SenderBotID = pgID(bot.Id)
+		}
+		msg, err := h.queries.CreateChatMessage(context.Background(), params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return msg.Position
+	}
+	assertUnread := func(token string, want int64) {
+		t.Helper()
+		if got := getGroup(t, h, base, token, groupID).Unread; got != want {
+			t.Errorf("group detail unread=%d, want %d", got, want)
+		}
+		r := h.request(http.MethodGet, base+"/groups", nil, token, nil, false)
+		var groups []apigen.Group
+		r.decode(t, &groups)
+		if len(groups) != 1 || groups[0].Id != groupID || groups[0].Unread != want {
+			t.Errorf("group list unread want %d, response=%s", want, r.body)
+		}
+	}
+	mark := func(path, query, token string, want int) {
+		t.Helper()
+		if r := h.request(http.MethodPost, path+"/read"+query, nil, token, nil, true); r.status != want {
+			t.Errorf("mark read %q status=%d, want %d: %s", query, r.status, want, r.body)
+		}
+	}
+	at := func(position int64) string { return "?position=" + strconv.FormatInt(position, 10) }
+
+	first := post(ws, groupID, "user", "text", "{}")
+	tool := post(ws, groupID, "bot", "tool", `{"Kind":"tool_call"}`)
+	post(ws, groupID, "bot", "tool", `{"Kind":"tool_result"}`)
+	post(ws, groupID, "bot", "team_status", "{}")
+	second := post(ws, groupID, "bot", "text", "{}")
+	foreign := post(otherWS.Id, otherGroupID, "user", "text", "{}")
+	assertUnread(viewer.AccessToken, 2)
+
+	for _, bad := range []string{"?position=", "?position=0", "?position=-1", "?position=text", "?position=9223372036854775808", "?position=1&position=2", "?position=%zz"} {
+		mark(path, bad, viewer.AccessToken, http.StatusBadRequest)
+	}
+	for _, missing := range []int64{tool, foreign, foreign + 1} {
+		mark(path, at(missing), viewer.AccessToken, http.StatusNotFound)
+	}
+	mark(path, at(first), "", http.StatusUnauthorized)
+	mark(otherBase+"/groups/"+groupID.String(), at(first), owner.AccessToken, http.StatusNotFound)
+	assertUnread(viewer.AccessToken, 2)
+
+	mark(path, at(first), viewer.AccessToken, http.StatusNoContent)
+	assertUnread(viewer.AccessToken, 1)
+	mark(path, at(second), viewer.AccessToken, http.StatusNoContent)
+	mark(path, at(first), viewer.AccessToken, http.StatusNoContent)
+	assertUnread(viewer.AccessToken, 0)
+	mark(path, at(second), viewer.AccessToken, http.StatusNoContent)
+	assertUnread(owner.AccessToken, 2)
+
+	post(ws, groupID, "bot", "tool", `{"Kind":"tool_result"}`)
+	assertUnread(viewer.AccessToken, 0)
+	post(ws, groupID, "bot", "text", "{}")
+	assertUnread(viewer.AccessToken, 1)
+	mark(path, "", viewer.AccessToken, http.StatusNoContent)
+	assertUnread(viewer.AccessToken, 0)
+}
+
 func TestPhase6GroupMessageRateLimit(t *testing.T) {
 	queue := &fakeTurnQueue{}
 	h := newTestHarness(t, nil, harnessOpts{turnQueue: queue, chatLimit: 1})

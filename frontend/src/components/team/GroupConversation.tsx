@@ -125,6 +125,7 @@ export function GroupConversation({
   const tChat = useTranslations('chat');
   const client = useQueryClient();
   const [historyError, setHistoryError] = useState(false);
+  const readAttempt = useRef<{ key: string; position: number } | null>(null);
   const base = `/api/workspaces/${workspaceId}`;
   const history = useQuery({
     queryKey: ['group-messages', workspaceId, group.id],
@@ -247,17 +248,72 @@ export function GroupConversation({
     () => mentionTargets.map((target) => target.name),
     [mentionTargets],
   );
-  const { logRef, onScroll, onMediaLoad, scrollToBottom, preparePrepend } =
-    useChatScroll({
-      conversationKey: group.id,
-      messageCount: messages.length,
-      firstMessageId: messages[0]?.id ?? '',
-      lastMessageId: messages[messages.length - 1]?.id ?? '',
-      onReachTop: () => {
-        void loadOlder();
-      },
-    });
+  const {
+    logRef,
+    isAtBottom,
+    onScroll,
+    onMediaLoad,
+    scrollToBottom,
+    preparePrepend,
+  } = useChatScroll({
+    conversationKey: group.id,
+    messageCount: messages.length,
+    firstMessageId: messages[0]?.id ?? '',
+    lastMessageId: messages[messages.length - 1]?.id ?? '',
+    onReachTop: () => {
+      void loadOlder();
+    },
+  });
   preparePrependRef.current = preparePrepend;
+
+  const latestTextPosition = messages.findLast(
+    (message) => message.kind === 'text',
+  )?.position;
+  const readPath = `${base}/groups/${group.id}/read`;
+  useEffect(() => {
+    const log = logRef.current;
+    // Search results can hide unread text earlier in the transcript.
+    const position = latestTextPosition;
+    if (!log || needle || position === undefined) return;
+    const key = `${readPath}/${userId}`;
+    const markRead = () => {
+      if (document.visibilityState !== 'visible' || !isAtBottom()) return;
+      const previous = readAttempt.current;
+      if (previous?.key === key && previous.position >= position) return;
+
+      // Track in-flight positions too, since scrolling and polling can overlap.
+      const attempt = { key, position };
+      readAttempt.current = attempt;
+      void requestJson<void>(`${readPath}?position=${attempt.position}`, {
+        method: 'POST',
+      })
+        .then(() =>
+          client.invalidateQueries({ queryKey: ['groups', workspaceId] }),
+        )
+        .catch(() => {
+          // A later poll or viewport change can retry the failed position.
+          if (readAttempt.current === attempt) readAttempt.current = previous;
+        });
+    };
+
+    markRead();
+    log.addEventListener('scroll', markRead, { passive: true });
+    document.addEventListener('visibilitychange', markRead);
+    return () => {
+      log.removeEventListener('scroll', markRead);
+      document.removeEventListener('visibilitychange', markRead);
+    };
+  }, [
+    client,
+    history.dataUpdatedAt,
+    isAtBottom,
+    latestTextPosition,
+    logRef,
+    needle,
+    readPath,
+    userId,
+    workspaceId,
+  ]);
 
   useEffect(() => {
     if (!scrollRequest?.messageId || !logRef.current) return;

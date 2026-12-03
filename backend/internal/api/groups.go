@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -437,10 +439,25 @@ func (s *server) handleMarkGroupRead(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.logger, http.StatusUnauthorized, "auth.unauthenticated", "authentication required")
 		return
 	}
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "invalid read query")
+		return
+	}
+	var position pgtype.Int8
+	if values := query["position"]; len(values) > 0 {
+		n, err := strconv.ParseInt(values[0], 10, 64)
+		if len(values) != 1 || err != nil || n < 1 {
+			writeError(w, s.logger, http.StatusBadRequest, "validation_error", "invalid read position")
+			return
+		}
+		position = pgtype.Int8{Int64: n, Valid: true}
+	}
 	n, err := s.queries.MarkGroupRead(r.Context(), db.MarkGroupReadParams{
 		WorkspaceID:    row.WorkspaceID,
 		ConversationID: row.ID,
 		MemberID:       toPGUUID(claims.Subject),
+		Position:       position,
 	})
 	if err != nil {
 		s.logger.Error("mark group read", "err", err)
@@ -448,7 +465,7 @@ func (s *server) handleMarkGroupRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if n == 0 {
-		writeError(w, s.logger, http.StatusNotFound, "group.not_found", "group not found")
+		writeError(w, s.logger, http.StatusNotFound, "group.not_found", "group or text position not found")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
