@@ -594,7 +594,6 @@ export function ChatPanel({
                     memoryBotId={botId}
                     canManageMemory={() => canManageMemory}
                     refreshHistory={refreshHistory}
-                    onInspectTurn={handleInspectTurn}
                     toolTurnsAfter={renderUnattachedToolTurns(
                       trace.unattachedTurnsByAnchor.get(message.id) ?? [],
                     )}

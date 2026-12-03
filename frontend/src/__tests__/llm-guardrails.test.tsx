@@ -60,7 +60,6 @@ vi.mock('@/lib/api-client', async () => {
   };
 });
 
-import { GuardrailNoticeCard } from '@/components/chat/GuardrailNoticeCard';
 import { LLMGuardrailsPanel } from '@/components/settings/LLMGuardrailsPanel';
 import { WorkspaceSettingsShell } from '@/components/settings/WorkspaceSettingsShell';
 import { ApiClientError, requestJson } from '@/lib/api-client';
@@ -511,85 +510,5 @@ describe('LLMGuardrailsPanel', () => {
       expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
       cleanup();
     }
-  });
-});
-
-describe('GuardrailNoticeCard', () => {
-  it('renders blue redacted notice with Inspect callback and enforces RBAC link visibility on dashed amber blocked card', () => {
-    const onInspect = vi.fn();
-
-    renderWithIntl(
-      <GuardrailNoticeCard
-        guardrail={{
-          eventId: 'ev-red',
-          turnId: 'turn-1',
-          direction: 'input',
-          action: 'redacted',
-          provider: 'anthropic',
-          model: 'claude-sonnet-4-5',
-          routePath: '/v1/messages',
-          statusCode: 200,
-          latencyMs: 4,
-          ruleSlugs: ['pii-protection'],
-          matchLabels: ['email', 'iban'],
-          matchCount: 2,
-          summary: '2 match(es) masked (email, iban)',
-        }}
-        role="member"
-        onInspect={onInspect}
-      />,
-    );
-
-    expect(
-      screen.getByText('LLM guardrail redacted prompt'),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Input · 2 matches')).toBeInTheDocument();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Inspect in Tool calls' }),
-    );
-    expect(onInspect).toHaveBeenCalledWith('turn-1');
-    cleanup();
-
-    // Admin sees Open Guardrails settings link on blocked 403 card; viewer does not.
-    const blockedData = {
-      eventId: 'ev-blk',
-      turnId: 'turn-2',
-      direction: 'output' as const,
-      action: 'blocked' as const,
-      provider: 'openai',
-      model: 'gpt-5',
-      routePath: '/v1/responses',
-      statusCode: 403,
-      latencyMs: 3,
-      ruleSlugs: ['secrets-leak-guard'],
-      matchLabels: ['api_key'],
-      matchCount: 1,
-      summary: '1 policy violation(s) detected · response rejected',
-    };
-
-    renderWithIntl(
-      <GuardrailNoticeCard
-        guardrail={blockedData}
-        role="admin"
-        onInspect={onInspect}
-      />,
-    );
-    expect(screen.getByText('Blocked · 403')).toBeInTheDocument();
-    expect(
-      screen.getByRole('link', { name: 'Open Guardrails settings' }),
-    ).toHaveAttribute('href', '/settings/guardrails');
-    cleanup();
-
-    renderWithIntl(
-      <GuardrailNoticeCard
-        guardrail={blockedData}
-        role="viewer"
-        onInspect={onInspect}
-      />,
-    );
-    expect(screen.getByText('Blocked · 403')).toBeInTheDocument();
-    expect(
-      screen.queryByRole('link', { name: 'Open Guardrails settings' }),
-    ).toBeNull();
   });
 });

@@ -258,6 +258,30 @@ func toAPIChatGuardrail(card guardrails.ChatGuardrailMetadata) *apigen.ChatMessa
 	if card.RoutePath != "" {
 		out.RoutePath = &card.RoutePath
 	}
+	if len(card.Findings) > 0 {
+		findings := make([]apigen.GuardrailFinding, 0, len(card.Findings))
+		for _, finding := range card.Findings {
+			converted := apigen.GuardrailFinding{
+				RuleSlug: finding.RuleSlug,
+				Action:   apigen.GuardrailAction(finding.Action),
+			}
+			if finding.Label != "" {
+				converted.Label = &finding.Label
+			}
+			if finding.Path != "" {
+				converted.Path = &finding.Path
+			}
+			if finding.Source != "" {
+				source := apigen.GuardrailFindingSource(finding.Source)
+				converted.Source = &source
+			}
+			findings = append(findings, converted)
+		}
+		out.Findings = &findings
+	}
+	if card.FindingsTruncated {
+		out.FindingsTruncated = &card.FindingsTruncated
+	}
 	return out
 }
 

@@ -56,6 +56,16 @@ var injectionSignals = []weightedSignal{
 
 const minStoredSecretMatchLen = 8
 
+// ContainsCredential detects common credential formats in text intended for humans.
+func ContainsCredential(text string) bool {
+	for _, pattern := range secretDetectorPatterns {
+		if pattern.re.MatchString(text) {
+			return true
+		}
+	}
+	return false
+}
+
 type spanMatch struct {
 	start       int
 	end         int
@@ -64,6 +74,7 @@ type spanMatch struct {
 	action      string
 	replacement string
 	score       float64
+	custom      bool
 }
 
 func scanSecrets(text, action string, storedSecrets []string) []spanMatch {

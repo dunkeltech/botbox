@@ -23,10 +23,66 @@ import { BotAvatar, Eyebrow } from '@/components/ui';
 
 type TraceFilter = 'all' | 'running' | 'errors';
 
+const guardrailActionOrder = { block: 0, redact: 1, audit: 2 };
+
 function formatTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function GuardrailFindingList({
+  guardrail,
+}: {
+  guardrail: NonNullable<ToolTraceStep['guardrail']>;
+}) {
+  const t = useTranslations('chat');
+  const findings = [...(guardrail.findings ?? [])].sort(
+    (a, b) => guardrailActionOrder[a.action] - guardrailActionOrder[b.action],
+  );
+  const actionLabels = {
+    block: t('guardrailFindingBlocked'),
+    redact:
+      guardrail.action === 'redacted'
+        ? t('guardrailFindingRedacted')
+        : guardrail.direction === 'input'
+          ? t('guardrailFindingWouldRedact')
+          : t('guardrailFindingRedactRule'),
+    audit: t('guardrailFindingAuditRule'),
+  };
+  return (
+    <>
+      <ul aria-label={t('guardrailFindings')} className="flex flex-col gap-1">
+        {findings.map(({ ruleSlug, label, action, path, source }) => (
+          <li
+            key={JSON.stringify([ruleSlug, label, action, path, source])}
+            className="rounded-xs border border-line bg-paper px-2 py-1.5 text-[12px] text-ink-2"
+          >
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <span
+                className={
+                  action === 'block' ? 'font-bold text-amber' : 'font-bold'
+                }
+              >
+                {actionLabels[action]}
+              </span>
+              <code className="break-all font-mono">{ruleSlug}</code>
+              {label ? <code className="font-mono">{label}</code> : null}
+            </div>
+            {source ? <p>{t(`guardrailSource.${source}`)}</p> : null}
+            {path ? (
+              <code className="block break-all font-mono">{path}</code>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {guardrail.findingsTruncated ? (
+        <p className="text-[12px] text-ink-2">
+          {t('guardrailFindingsTruncated')}
+        </p>
+      ) : null}
+    </>
+  );
 }
 
 function StepCard({
@@ -145,7 +201,9 @@ function StepCard({
         {expanded ? (
           <>
             <div className="flex flex-col gap-2 px-3 pb-2.5">
-              {chips.length > 0 ? (
+              {guardrail.findings?.length ? (
+                <GuardrailFindingList guardrail={guardrail} />
+              ) : chips.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5">
                   {chips.map((chip) => (
                     <span

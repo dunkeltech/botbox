@@ -10,6 +10,8 @@ import {
 } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ToolCallsSidebar } from '@/components/chat/ToolCallsSidebar';
+import { buildToolTrace } from '@/components/chat/toolTrace';
 import { TeamScreen } from '@/components/team/TeamScreen';
 import { BotWorkspaceView } from '@/components/workspace/BotWorkspaceView';
 import { QueryProvider } from '@/components/providers/QueryProvider';
@@ -237,6 +239,62 @@ afterEach(() => {
 });
 
 describe('Tool calls sidebar (Proposal 1)', () => {
+  it('shows the blocking finding first and distinguishes the skipped redaction', () => {
+    const trace = buildToolTrace({
+      imagePathForMessage: () => '',
+      messages: [
+        {
+          ...sampleMessages[2]!,
+          tool: {
+            turnId: 'turn-1',
+            toolCallId: 'guardrail-event-1',
+            phase: 'result',
+            isError: true,
+            guardrail: {
+              eventId: 'event-1',
+              direction: 'input',
+              action: 'blocked',
+              provider: 'anthropic',
+              statusCode: 403,
+              latencyMs: 1,
+              ruleSlugs: ['pii-protection', 'secrets-leak-guard'],
+              matchLabels: ['phone', 'jwt'],
+              matchCount: 2,
+              summary: 'Request rejected',
+              findingsTruncated: true,
+              findings: [
+                {
+                  ruleSlug: 'pii-protection',
+                  label: 'phone',
+                  action: 'redact',
+                  path: '$.messages[0].content',
+                },
+                {
+                  ruleSlug: 'secrets-leak-guard',
+                  label: 'jwt',
+                  action: 'block',
+                  path: '$.messages[1].content[0].content',
+                  source: 'tool_result',
+                },
+              ],
+            },
+          },
+        },
+      ],
+    });
+    renderWithIntl(<ToolCallsSidebar trace={trace} />);
+
+    const list = screen.getByRole('list', { name: 'Guardrail findings' });
+    const [block, redact] = within(list).getAllByRole('listitem');
+    expect(block).toHaveTextContent('Blocked');
+    expect(block).toHaveTextContent('jwt');
+    expect(block).toHaveTextContent('Tool result');
+    expect(block).toHaveTextContent('$.messages[1].content[0].content');
+    expect(redact).toHaveTextContent('Would have redacted');
+    expect(redact).toHaveTextContent('phone');
+    expect(screen.getByText('Some findings were omitted.')).toBeInTheDocument();
+  });
+
   it('hides inline tool lines in Team group chat and opens the Tool calls sidebar tab on chip click', async () => {
     request.mockImplementation((path: string) => {
       if (path.endsWith('/groups')) return Promise.resolve([group]);
@@ -621,7 +679,7 @@ describe('Tool calls sidebar (Proposal 1)', () => {
     expect(screen.getByText('Preparing desktop tools')).toBeInTheDocument();
   });
 
-  it('renders inline guardrail notices, specialized guardrail tool trace cards, and header badge in BotWorkspaceView', async () => {
+  it('shows guardrail details only in Tool calls even with legacy inline notices', async () => {
     const maceBot = bots[0]!;
     vi.mocked(getBot).mockResolvedValue(maceBot);
     vi.mocked(getBotEnvironment).mockResolvedValue({
@@ -840,19 +898,16 @@ describe('Tool calls sidebar (Proposal 1)', () => {
     });
     expect(headerChip).toHaveAttribute('href', '/settings/guardrails');
 
+    const chip = await screen.findByRole('button', {
+      name: '2 tool steps · 2.0 s',
+    });
+    expect(screen.queryByText('LLM guardrail redacted prompt')).toBeNull();
     expect(
-      await screen.findByText('LLM guardrail redacted prompt'),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText('LLM response blocked by workspace guardrail'),
-    ).toBeInTheDocument();
+      screen.queryByText('LLM response blocked by workspace guardrail'),
+    ).toBeNull();
     expect(
       screen.queryByText('LLM proxy guardrail · Input redacted'),
     ).toBeNull();
-
-    const chip = await screen.findByRole('button', {
-      name: '2 tool steps · 2.0 s · 1 guardrail redact · 1 guardrail block',
-    });
     fireEvent.click(chip);
 
     await waitFor(() => {
@@ -868,6 +923,9 @@ describe('Tool calls sidebar (Proposal 1)', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('pii-protection')).toBeInTheDocument();
     expect(screen.getByText('secrets-leak-guard')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('list', { name: 'Guardrail findings' }),
+    ).toBeNull();
     expect(screen.getByText('4 ms')).toBeInTheDocument();
     expect(screen.getByText('3 ms')).toBeInTheDocument();
 

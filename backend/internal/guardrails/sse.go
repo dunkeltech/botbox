@@ -242,7 +242,7 @@ func (f *SSEFilter) flushText(flushAll bool) error {
 	}
 	text := f.pendingText.String()
 	res, rewritten := f.compiled.EvaluateText(DirectionOutput, text)
-	f.acc.record(res)
+	f.acc.record(res, findingLocation{source: "response_stream"})
 	if res.Action == ActionBlocked {
 		f.blocked = true
 		f.pendingText.Reset()
@@ -320,7 +320,7 @@ func (f *SSEFilter) Close() error {
 	if f.passthrough {
 		if f.compiled != nil && f.compiled.HasAnyOutputRule() && f.auditText.Len() > 0 {
 			res, _ := f.compiled.EvaluateText(DirectionOutput, f.auditText.String())
-			f.acc.record(res)
+			f.acc.record(res, findingLocation{source: "response_stream"})
 		}
 	} else if !f.blocked {
 		if f.lineBuf.Len() > 0 {

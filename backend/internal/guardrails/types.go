@@ -159,20 +159,22 @@ func DefaultPolicy(workspaceID uuid.UUID) Policy {
 // messages.metadata for kind='guardrail' and kind='tool' trace rows.
 // It never stores matched plaintext values.
 type ChatGuardrailMetadata struct {
-	EventID          uuid.UUID `json:"eventId"`
-	TurnID           string    `json:"turnId,omitempty"`
-	Direction        string    `json:"direction"`
-	Action           string    `json:"action"`
-	Provider         string    `json:"provider"`
-	Model            string    `json:"model,omitempty"`
-	RoutePath        string    `json:"routePath,omitempty"`
-	StatusCode       int       `json:"statusCode"`
-	LatencyMs        int       `json:"latencyMs"`
-	RuleSlugs        []string  `json:"ruleSlugs"`
-	MatchLabels      []string  `json:"matchLabels"`
-	MatchCount       int       `json:"matchCount"`
-	Summary          string    `json:"summary"`
-	ReplacementToken string    `json:"replacementToken,omitempty"`
+	EventID           uuid.UUID          `json:"eventId"`
+	TurnID            string             `json:"turnId,omitempty"`
+	Direction         string             `json:"direction"`
+	Action            string             `json:"action"`
+	Provider          string             `json:"provider"`
+	Model             string             `json:"model,omitempty"`
+	RoutePath         string             `json:"routePath,omitempty"`
+	StatusCode        int                `json:"statusCode"`
+	LatencyMs         int                `json:"latencyMs"`
+	RuleSlugs         []string           `json:"ruleSlugs"`
+	MatchLabels       []string           `json:"matchLabels"`
+	MatchCount        int                `json:"matchCount"`
+	Summary           string             `json:"summary"`
+	ReplacementToken  string             `json:"replacementToken,omitempty"`
+	Findings          []GuardrailFinding `json:"findings,omitempty"`
+	FindingsTruncated bool               `json:"findingsTruncated,omitempty"`
 }
 
 // ToolGuardrailMetadata wraps ChatGuardrailMetadata in the format parsed by
@@ -188,12 +190,15 @@ type ToolGuardrailMetadata struct {
 
 // EvalResult captures the outcome of evaluating a text or JSON payload.
 type EvalResult struct {
-	Action      string
-	RuleSlugs   []string
-	MatchLabels []string
-	MatchCount  int
-	MaxScore    float64
-	Summary     string
+	Action            string
+	RuleSlugs         []string
+	MatchLabels       []string
+	MatchCount        int
+	MaxScore          float64
+	Summary           string
+	Findings          []GuardrailFinding
+	FindingsTruncated bool
+	redactions        map[redactedValueHash]GuardrailFinding
 }
 
 // TestResult captures the stateless Quick Test result for a custom rule draft.

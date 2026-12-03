@@ -149,4 +149,12 @@ SELECT EXISTS (
       AND action = 'blocked'
 )::boolean;
 
+-- name: ClaimGuardrailTraceValues :many
+INSERT INTO llm_guardrail_trace_values (workspace_id, conversation_id, bot_id, fingerprint)
+SELECT sqlc.arg(workspace_id), sqlc.arg(conversation_id), sqlc.arg(bot_id), fingerprint
+FROM unnest(sqlc.arg(fingerprints)::bytea[]) AS incoming(fingerprint)
+ORDER BY fingerprint
+ON CONFLICT DO NOTHING
+RETURNING fingerprint;
+
 -- SPDX-License-Identifier: AGPL-3.0-only

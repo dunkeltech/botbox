@@ -406,6 +406,13 @@ type LlmGuardrailEvent struct {
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
+type LlmGuardrailTraceValue struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	ConversationID pgtype.UUID `json:"conversation_id"`
+	BotID          pgtype.UUID `json:"bot_id"`
+	Fingerprint    []byte      `json:"fingerprint"`
+}
+
 type McpCallLog struct {
 	ID          pgtype.UUID        `json:"id"`
 	WorkspaceID pgtype.UUID        `json:"workspace_id"`

@@ -376,6 +376,8 @@ function collectToolTurns(
   };
 
   for (const msg of messages) {
+    // Older histories have an inline copy of each guardrail tool step.
+    if (msg.kind === 'guardrail') continue;
     if (msg.kind !== 'tool') {
       chatMessages.push(msg);
 

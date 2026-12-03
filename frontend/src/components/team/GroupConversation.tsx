@@ -467,7 +467,6 @@ export function GroupConversation({
               memoryBotId={message.senderBotId}
               canManageMemory={canManageMemoryBot}
               refreshHistory={refreshHistory}
-              onInspectTurn={onInspectToolTurn}
               toolTurnsAfter={renderUnattachedToolTurns(
                 trace.unattachedTurnsByAnchor.get(message.id) ?? [],
               )}

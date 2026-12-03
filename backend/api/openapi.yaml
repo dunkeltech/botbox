@@ -5318,6 +5318,32 @@ components:
           items: {type: string}
         matchCount: {type: integer}
         summary: {type: string}
+        findings:
+          description: Distinct matches by rule, class, action, and location, when captured for a tool trace.
+          type: array
+          maxItems: 32
+          items: {$ref: '#/components/schemas/GuardrailFinding'}
+        findingsTruncated:
+          description: Whether some distinct findings were omitted to cap the trace size.
+          type: boolean
+
+    GuardrailFinding:
+      type: object
+      required: [ruleSlug, action]
+      properties:
+        ruleSlug: {type: string}
+        label:
+          description: Built-in detector class, when available.
+          type: string
+        action: {$ref: '#/components/schemas/GuardrailAction'}
+        path:
+          description: Location in the payload using protocol field names and zero-based array indices. An asterisk hides a dynamic key.
+          type: string
+          maxLength: 129
+        source:
+          description: Source inferred from the protocol structure, when known.
+          type: string
+          enum: [system_instruction, user_message, assistant_message, tool_result, tool_call, tool_definition, body, response_stream]
 
     AuditLogEntry:
       type: object

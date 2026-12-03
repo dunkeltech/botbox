@@ -691,6 +691,42 @@ func (e GuardrailFailureMode) Valid() bool {
 	}
 }
 
+// Defines values for GuardrailFindingSource.
+const (
+	AssistantMessage  GuardrailFindingSource = "assistant_message"
+	Body              GuardrailFindingSource = "body"
+	ResponseStream    GuardrailFindingSource = "response_stream"
+	SystemInstruction GuardrailFindingSource = "system_instruction"
+	ToolCall          GuardrailFindingSource = "tool_call"
+	ToolDefinition    GuardrailFindingSource = "tool_definition"
+	ToolResult        GuardrailFindingSource = "tool_result"
+	UserMessage       GuardrailFindingSource = "user_message"
+)
+
+// Valid indicates whether the value is a known member of the GuardrailFindingSource enum.
+func (e GuardrailFindingSource) Valid() bool {
+	switch e {
+	case AssistantMessage:
+		return true
+	case Body:
+		return true
+	case ResponseStream:
+		return true
+	case SystemInstruction:
+		return true
+	case ToolCall:
+		return true
+	case ToolDefinition:
+		return true
+	case ToolResult:
+		return true
+	case UserMessage:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GuardrailMatchMode.
 const (
 	Keywords GuardrailMatchMode = "keywords"
@@ -1534,19 +1570,25 @@ type ChatMessageSenderType string
 
 // ChatMessageGuardrail defines model for ChatMessageGuardrail.
 type ChatMessageGuardrail struct {
-	Action      GuardrailEventAction          `json:"action"`
-	Direction   ChatMessageGuardrailDirection `json:"direction"`
-	EventId     openapi_types.UUID            `json:"eventId"`
-	LatencyMs   int                           `json:"latencyMs"`
-	MatchCount  int                           `json:"matchCount"`
-	MatchLabels []string                      `json:"matchLabels"`
-	Model       *string                       `json:"model,omitempty"`
-	Provider    string                        `json:"provider"`
-	RoutePath   *string                       `json:"routePath,omitempty"`
-	RuleSlugs   []string                      `json:"ruleSlugs"`
-	StatusCode  int                           `json:"statusCode"`
-	Summary     string                        `json:"summary"`
-	TurnId      *string                       `json:"turnId,omitempty"`
+	Action    GuardrailEventAction          `json:"action"`
+	Direction ChatMessageGuardrailDirection `json:"direction"`
+	EventId   openapi_types.UUID            `json:"eventId"`
+
+	// Findings Distinct matches by rule, class, action, and location, when captured for a tool trace.
+	Findings *[]GuardrailFinding `json:"findings,omitempty"`
+
+	// FindingsTruncated Whether some distinct findings were omitted to cap the trace size.
+	FindingsTruncated *bool    `json:"findingsTruncated,omitempty"`
+	LatencyMs         int      `json:"latencyMs"`
+	MatchCount        int      `json:"matchCount"`
+	MatchLabels       []string `json:"matchLabels"`
+	Model             *string  `json:"model,omitempty"`
+	Provider          string   `json:"provider"`
+	RoutePath         *string  `json:"routePath,omitempty"`
+	RuleSlugs         []string `json:"ruleSlugs"`
+	StatusCode        int      `json:"statusCode"`
+	Summary           string   `json:"summary"`
+	TurnId            *string  `json:"turnId,omitempty"`
 }
 
 // ChatMessageGuardrailDirection defines model for ChatMessageGuardrail.Direction.
@@ -2013,6 +2055,24 @@ type GuardrailEventListResponse struct {
 
 // GuardrailFailureMode defines model for GuardrailFailureMode.
 type GuardrailFailureMode string
+
+// GuardrailFinding defines model for GuardrailFinding.
+type GuardrailFinding struct {
+	Action GuardrailAction `json:"action"`
+
+	// Label Built-in detector class, when available.
+	Label *string `json:"label,omitempty"`
+
+	// Path Location in the payload using protocol field names and zero-based array indices. An asterisk hides a dynamic key.
+	Path     *string `json:"path,omitempty"`
+	RuleSlug string  `json:"ruleSlug"`
+
+	// Source Source inferred from the protocol structure, when known.
+	Source *GuardrailFindingSource `json:"source,omitempty"`
+}
+
+// GuardrailFindingSource Source inferred from the protocol structure, when known.
+type GuardrailFindingSource string
 
 // GuardrailMatchMode defines model for GuardrailMatchMode.
 type GuardrailMatchMode string
