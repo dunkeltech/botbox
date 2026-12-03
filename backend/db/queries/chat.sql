@@ -101,6 +101,39 @@ SELECT * FROM messages WHERE workspace_id=$1 AND conversation_id=$2 AND position
 -- name: GetBotSession :one
 SELECT * FROM bot_sessions WHERE workspace_id=$1 AND bot_id=$2 AND conversation_id=$3;
 
+-- name: GetBotSessionResetTarget :one
+-- Match both memberships for groups and the private participant and bot for DMs.
+SELECT b.* FROM conversations c
+JOIN bots b ON b.workspace_id = c.workspace_id AND b.id = sqlc.arg(bot_id)
+WHERE c.workspace_id = sqlc.arg(workspace_id) AND c.id = sqlc.arg(conversation_id)
+  AND (
+    (c.type = 'dm' AND c.user_id = sqlc.arg(actor_id)::uuid AND c.bot_id = b.id)
+    OR (
+      c.type = 'group'
+      AND EXISTS (
+        SELECT 1 FROM conversation_members m
+        WHERE m.workspace_id = c.workspace_id AND m.conversation_id = c.id
+          AND m.member_type = 'user' AND m.member_id = sqlc.arg(actor_id)::uuid
+      )
+      AND EXISTS (
+        SELECT 1 FROM conversation_members m
+        WHERE m.workspace_id = c.workspace_id AND m.conversation_id = c.id
+          AND m.member_type = 'bot' AND m.member_id = b.id
+      )
+    )
+  )
+FOR SHARE OF c;
+
+-- name: IsBotSessionBusy :one
+SELECT EXISTS (
+  SELECT 1 FROM bot_turns
+  WHERE workspace_id = $1 AND bot_id = $2 AND conversation_id = $3
+    AND status IN ('running', 'waiting_secret')
+);
+
+-- name: DeleteBotSessionInConversation :execrows
+DELETE FROM bot_sessions WHERE workspace_id = $1 AND bot_id = $2 AND conversation_id = $3;
+
 -- name: ListRunningBotActivity :many
 SELECT t.bot_id,CASE WHEN (SELECT m.metadata->>'Kind' FROM messages m WHERE m.workspace_id=t.workspace_id
 AND m.conversation_id=t.conversation_id AND m.kind='tool' AND m.metadata->>'TurnID'=t.id::text ORDER BY m.position DESC LIMIT 1)='tool_call'

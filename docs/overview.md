@@ -45,6 +45,7 @@ Roles apply within a single workspace. This table covers common operations.
 | Read a group chat | In own groups | In own groups | In own groups | In own groups |
 | Create bots or groups and send chat messages | Yes | Yes | Yes | No |
 | Manage bots and their credentials | Any bot | Any bot | Own bots | No |
+| Reset a bot's CLI session in an accessible chat | Any bot in the chat | Any bot in the chat | Own bots in the chat | No |
 | Manage workspace secrets, budgets, GitLab and Gitea instances, MCP servers, and guardrails | Yes | Yes | No | No |
 | Manage inter-sandbox HTTP grants and decide sandbox access requests | Yes | Yes | No | No |
 | View workspace audit logs | Yes | Yes | No | No |
@@ -62,6 +63,9 @@ Roles apply within a single workspace. This table covers common operations.
   [ADR-0049](adr/0049-human-member-roles-and-handoffs.md).
 - Sending a message still requires access to the conversation. Direct messages
   are private to their human participant. Group chat reads require group membership.
+- A CLI session reset takes effect on the bot's next turn in that chat. It
+  preserves visible messages and is unavailable while that bot is running or
+  waiting for a secret there.
 - Deleting a bot removes its direct messages and group memberships. Group
   conversations retain the bot's posts. A group whose lead was deleted can
   continue without a lead.

@@ -3,6 +3,7 @@
 'use client';
 
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { Alert, BotAvatar } from '@/components/ui';
 import type { Bot, BotStatus } from '@/types/api';
@@ -55,6 +56,7 @@ export function GroupDetails({
   canManageSandbox = false,
   sandboxGrants = [],
   sandboxApprovals = [],
+  renderSessionReset,
   error,
   onPatch,
 }: {
@@ -64,6 +66,7 @@ export function GroupDetails({
   canManageSandbox?: boolean;
   sandboxGrants?: SandboxHTTPGrant[];
   sandboxApprovals?: Approval[];
+  renderSessionReset?: (botId: string) => ReactNode;
   error: string | null;
   onPatch: (patch: {
     botTalk?: boolean;
@@ -131,7 +134,7 @@ export function GroupDetails({
                     {initials(name)}
                   </span>
                 )}
-                <span className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1">
                   <span className="block font-black">{name}</span>
                   <span className="block text-[13px] text-muted">
                     {line}
@@ -146,7 +149,10 @@ export function GroupDetails({
                       />
                     </div>
                   ) : null}
-                </span>
+                  {member.type === 'bot'
+                    ? renderSessionReset?.(member.id)
+                    : null}
+                </div>
               </li>
             );
           })}

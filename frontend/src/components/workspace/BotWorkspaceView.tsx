@@ -699,6 +699,7 @@ export function BotWorkspaceView() {
         workspaceId={workspaceId}
         userId={user?.id ?? ''}
         botId={bot.id}
+        botMode={bot.llmMode}
         name={bot.name}
         avatarSeed={bot.avatarSeed}
         canChat={activeWorkspace.role !== 'viewer'}

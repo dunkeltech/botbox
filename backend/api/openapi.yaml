@@ -483,6 +483,24 @@ paths:
         '403': {description: Viewers cannot stop turns}
         '404': {description: Private conversation or turn not found}
         '503': {description: Chat service unavailable}
+  /api/workspaces/{workspaceID}/conversations/{conversationID}/bots/{botID}/session:
+    delete:
+      operationId: resetBotSession
+      summary: Start a fresh CLI session for this bot on its next turn in a DM or group chat
+      description: Requires access to the conversation and permission to manage the bot. Preserves chat history and queued turns. An absent session is a successful no-op.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: workspaceID, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: conversationID, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: botID, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '204': {description: The next turn can start without the previous CLI session}
+        '400': {description: Invalid identifier}
+        '401': {description: Authentication required}
+        '403': {description: Bot management permission required}
+        '404': {description: Bot or accessible conversation not found}
+        '409': {description: A turn is running or waiting for a secret, or the bot has no CLI session support}
+        '503': {description: Chat service unavailable}
   /api/workspaces/{workspaceID}/groups:
     parameters:
       - {name: workspaceID, in: path, required: true, schema: {type: string, format: uuid}}
