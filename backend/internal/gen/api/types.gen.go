@@ -1253,9 +1253,11 @@ type Approval struct {
 	Label              *string             `json:"label,omitempty"`
 	MessageId          *openapi_types.UUID `json:"messageId,omitempty"`
 	Protocol           *string             `json:"protocol,omitempty"`
-	Reason             *string             `json:"reason,omitempty"`
-	SourceBotId        *openapi_types.UUID `json:"sourceBotId,omitempty"`
-	Status             ApprovalStatus      `json:"status"`
+
+	// Reason The bot's explanation for a host or sandbox HTTP approval, when available.
+	Reason      *string             `json:"reason,omitempty"`
+	SourceBotId *openapi_types.UUID `json:"sourceBotId,omitempty"`
+	Status      ApprovalStatus      `json:"status"`
 }
 
 // ApprovalKind defines model for Approval.Kind.

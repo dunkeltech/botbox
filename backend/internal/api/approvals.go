@@ -336,5 +336,8 @@ func presentApproval(row db.Approval) apigen.Approval {
 			out.Reason = &payload.Reason
 		}
 	}
+	if row.Kind == "new_host" && row.EgressReason != "" {
+		out.Reason = &row.EgressReason
+	}
 	return out
 }

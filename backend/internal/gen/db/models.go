@@ -21,6 +21,7 @@ type Approval struct {
 	ConversationID pgtype.UUID        `json:"conversation_id"`
 	MessageID      pgtype.UUID        `json:"message_id"`
 	Payload        []byte             `json:"payload"`
+	EgressReason   string             `json:"egress_reason"`
 }
 
 type AuditLog struct {

@@ -1754,6 +1754,8 @@
     "chipMcpTool": "mcp command",
     "chipSandboxHttp": "sandbox_http",
     "titleNewHost": "New outbound host",
+    "egressReason": "Bot's reason",
+    "egressReasonMissing": "The bot has not provided a reason.",
     "titleBudget": "Raise the budget",
     "titlePush": "Protected push",
     "titleCustom": "Custom action",

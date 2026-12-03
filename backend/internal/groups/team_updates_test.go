@@ -45,6 +45,17 @@ func TestTeamToolArguments(t *testing.T) {
 		{"destination discovery bad cursor", SandboxDestinationsTool, `{"after_bot_id":123}`, false},
 		{"destination discovery nil cursor", SandboxDestinationsTool, `{"after_bot_id":"` + uuid.Nil.String() + `"}`, false},
 		{"destination discovery cannot select workspace", SandboxDestinationsTool, `{"workspace_id":"` + destBot.String() + `"}`, false},
+		{"egress reason", EgressExplanationTool, `{"host":"Docs.Example.org","reason":"Read the deployment instructions."}`, true},
+		{"egress reason missing", EgressExplanationTool, `{"host":"docs.example.org"}`, false},
+		{"egress reason blank", EgressExplanationTool, `{"host":"docs.example.org","reason":"  "}`, false},
+		{"egress reason is a number", EgressExplanationTool, `{"host":"docs.example.org","reason":123}`, false},
+		{"egress host missing", EgressExplanationTool, `{"reason":"Read docs."}`, false},
+		{"egress wildcard host", EgressExplanationTool, `{"host":"*.example.org","reason":"Read docs."}`, false},
+		{"egress host is a URL", EgressExplanationTool, `{"host":"https://docs.example.org/path","reason":"Read docs."}`, false},
+		{"egress cannot select bot", EgressExplanationTool, `{"host":"docs.example.org","reason":"Read docs.","bot":"Atlas"}`, false},
+		{"egress reason too long", EgressExplanationTool, `{"host":"docs.example.org","reason":"` + strings.Repeat("x", egressReasonMax+1) + `"}`, false},
+		{"egress reason contains a control character", EgressExplanationTool, `{"host":"docs.example.org","reason":"Read docs.\nThen test them."}`, false},
+		{"egress reason contains a credential", EgressExplanationTool, `{"host":"docs.example.org","reason":"Use eyJdummyheader123.eyJdummypayload123.dummysignature123"}`, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := parseTeamToolArgs(tt.tool, json.RawMessage(tt.args), turn)

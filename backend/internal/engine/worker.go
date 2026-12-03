@@ -352,7 +352,7 @@ func isTeamTool(name string) bool {
 		name = strings.TrimPrefix(name, prefix)
 	}
 	switch name {
-	case groups.TeamStatusTool, groups.TeamProgressTool, groups.SandboxAccessTool, groups.SandboxDestinationsTool:
+	case groups.TeamStatusTool, groups.TeamProgressTool, groups.SandboxAccessTool, groups.SandboxDestinationsTool, groups.EgressExplanationTool:
 		return true
 	default:
 		return false

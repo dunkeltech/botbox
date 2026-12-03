@@ -119,6 +119,8 @@ host and no other; denial leaves the list unchanged. Removing an exact explicit
 block via a `new_host` approval requires bot-management rights (`owner`,
 `admin`, or bot-owning `member`; otherwise `403`), and wildcard blocks never
 narrow or clear through approval (`409`, card remains pending).
+The bot can explain the reason for an active blocked-host request using
+the team tool described in [ADR-0051](0051-egress-approval-reasons.md).
 
 `push_protected` is enforced by the egress proxy, which holds a
 `git-receive-pack` request to a protected branch until a human approves that
