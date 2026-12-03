@@ -30,6 +30,11 @@ the API prints a generated secret once unless `BOTBOX_SETUP_SECRET` is set. The
 API keeps only the secret's digest for verification. After setup, the setup
 endpoints return `404`.
 
+The sandbox image includes devenv and Nix. In a project with a `devenv.nix`,
+bots can run `devenv shell -- <command>` from their terminal. Package and input
+downloads are subject to the bot's egress policy. See
+[ADR-0053](adr/0053-devenv-in-bot-sandboxes.md).
+
 ## Workspace permissions
 
 Roles apply within a single workspace. This table covers common operations.

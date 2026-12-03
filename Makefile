@@ -38,7 +38,8 @@ GIT_SHA := $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
 # Codex includes its native runtime and tool helpers in the sandbox image.
 # Pi adds its JavaScript runtime dependencies to the existing Node-based image.
 # Gitea CLI (gt 2.0.0) adds a ~32 MB native ELF binary to the sandbox image.
-SANDBOX_IMAGE_MAX_BYTES ?= 2650000000
+# devenv and Nix add their registered Linux runtime closures (~720 MB on arm64).
+SANDBOX_IMAGE_MAX_BYTES ?= 3450000000
 
 sandbox-image:
 	docker build --build-arg CLAUDE_CLI_VERSION=$${CLAUDE_CLI_VERSION:-2.1.323} --build-arg CODEX_CLI_VERSION -f images/sandbox/Dockerfile -t botbox/sandbox:dev -t botbox/sandbox:$(GIT_SHA) .
@@ -76,6 +77,10 @@ test-sandbox-agy:
 .PHONY: test-sandbox-chromium
 test-sandbox-chromium:
 	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user bot --entrypoint python3 -e BOTBOX_SANDBOX_DIR=/tmp/sandbox --mount "type=bind,src=$(CURDIR)/images/sandbox,dst=/tmp/sandbox,readonly" botbox/sandbox:dev /tmp/sandbox/tests/chromium_profile_contract.py
+
+.PHONY: test-sandbox-devenv
+test-sandbox-devenv:
+	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --security-opt seccomp=backend/internal/compute/docker/chromium-seccomp.json --user bot --entrypoint /bin/bash --mount "type=bind,src=$(CURDIR)/images/sandbox/tests/devenv_contract.sh,dst=/tmp/devenv_contract.sh,readonly" botbox/sandbox:dev /tmp/devenv_contract.sh
 
 .PHONY: codex-login
 codex-login:

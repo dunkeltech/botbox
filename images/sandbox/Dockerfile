@@ -4,6 +4,22 @@
 
 FROM node:24-bookworm-slim AS node-runtime
 
+FROM ghcr.io/cachix/devenv/devenv:v2.4.0@sha256:d45385cfc144d2277949462ef0219ae334b55df5805762b59e66a9a44cefdd2e AS devenv-runtime
+
+# Copy the registered runtime closures from the verified image without its
+# shell profile, build users, or unrelated packages.
+RUN --network=none set -eu; \
+    devenv_bin="$(readlink -f "$(command -v devenv)")"; \
+    nix_bin="$(readlink -f "$(command -v nix)")"; \
+    devenv_pkg="${devenv_bin%/bin/devenv}"; \
+    nix_pkg="${nix_bin%/bin/nix}"; \
+    nix copy --offline --no-check-sigs --to 'local?root=/tmp/devenv-runtime' "$devenv_pkg" "$nix_pkg"; \
+    mkdir /tmp/devenv-runtime/bin; \
+    for tool in "$devenv_bin" "$nix_pkg"/bin/nix*; do \
+        ln -s "$tool" /tmp/devenv-runtime/bin/; \
+    done; \
+    ln -s "$devenv_pkg" "$nix_pkg" /tmp/devenv-runtime/nix/var/nix/gcroots/
+
 FROM golang:1.26-bookworm AS agent-builder
 WORKDIR /src/backend
 COPY backend/go.mod backend/go.sum ./
@@ -114,6 +130,10 @@ RUN test -x /usr/local/bin/botbox-agent \
     && test -x /usr/local/bin/chromium-launch.sh \
     && test -x /usr/local/bin/claude \
     && test -x /usr/local/bin/gt
+
+COPY --from=devenv-runtime --chown=bot:bot /tmp/devenv-runtime/nix/ /nix/
+COPY --from=devenv-runtime /tmp/devenv-runtime/bin/ /usr/local/bin/
+COPY images/sandbox/nix.conf /etc/nix/nix.conf
 
 USER bot
 WORKDIR /home/bot
