@@ -387,6 +387,20 @@ describe('VNC ticket refresh while the desktop boots', () => {
     );
   });
 
+  it('cancels a scheduled ticket renewal when the user switches to Chat', async () => {
+    const { ticketPosts } = await openRunningDesktop();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    act(() => viewport.props?.onConnectFailed?.());
+    fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(VNC_TICKET_REFRESH_MS);
+    });
+    expect(ticketPosts()).toHaveLength(1);
+    expect(screen.queryByTestId('vnc-stage')).not.toBeInTheDocument();
+  });
+
   it('does not renew the ticket after the machine stops', async () => {
     const { ticketPosts } = await openRunningDesktop();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

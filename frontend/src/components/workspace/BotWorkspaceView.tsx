@@ -31,6 +31,7 @@ import {
   Card,
   type ChipStatus,
   Eyebrow,
+  SegmentedControl,
   StatusChip,
 } from '@/components/ui';
 import { ActionTimeline } from '@/components/workspace/ActionTimeline';
@@ -72,6 +73,8 @@ import type {
   EnvironmentStatus,
   StreamTicketResponse,
 } from '@/types/api';
+
+type WorkspaceView = 'computer' | 'chat';
 
 type WorkspaceTab = 'desktop' | 'terminal' | 'files' | 'actions' | 'toolCalls';
 
@@ -184,9 +187,8 @@ function DesktopControlButton({
 }
 
 /**
- * Interactive bot workspace presenting session/control lock status,
- * tabbed computer views (noVNC desktop, gRPC terminal, /home/bot file browser),
- * sandbox lifecycle controls, and live resource meters.
+ * Shows the bot conversation in a focused chat or alongside the sandbox computer.
+ * The computer view also exposes terminal, files, and sandbox controls.
  */
 export function BotWorkspaceView() {
   const t = useTranslations('workspace');
@@ -211,7 +213,9 @@ export function BotWorkspaceView() {
     useState<ErrorTranslationKey | null>(null);
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('desktop');
-  const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  const [view, setView] = useState<WorkspaceView>('computer');
+  const showComputer = view === 'computer';
+  const desktopActive = showComputer && activeTab === 'desktop';
   const [desktopFullscreen, setDesktopFullscreen] = useState(false);
   const [fullscreenChatOpen, setFullscreenChatOpen] = useState(false);
   const [browserFullscreen, setBrowserFullscreen] = useState(false);
@@ -273,6 +277,8 @@ export function BotWorkspaceView() {
     }
 
     let cancelled = false;
+    setView('computer');
+    setActiveTab('desktop');
     setLoading(true);
     setLoadErrorKey(null);
     setActionErrorKey(null);
@@ -324,24 +330,18 @@ export function BotWorkspaceView() {
   const envId = env?.envId ?? '';
   const controlHolderId = env?.controlHolder?.userId ?? '';
 
-  // A recovered desktop, a stopped machine, or another tab must not mint
-  // a ticket that would tear down the socket the viewport just opened.
+  // Only a visible desktop that has yet to connect needs a scheduled retry.
   useEffect(() => {
-    if (vncConnected || envStatus !== 'running' || activeTab !== 'desktop') {
+    if (vncConnected || envStatus !== 'running' || !desktopActive) {
       clearTicketRefresh();
     }
-  }, [vncConnected, envStatus, activeTab, clearTicketRefresh]);
+  }, [vncConnected, envStatus, desktopActive, clearTicketRefresh]);
 
   useEffect(() => clearTicketRefresh, [clearTicketRefresh]);
 
   useEffect(() => {
-    if (
-      !activeWorkspace ||
-      !bot ||
-      envStatus !== 'running' ||
-      activeTab !== 'desktop'
-    ) {
-      if (envStatus !== 'running') {
+    if (!activeWorkspace || !bot || envStatus !== 'running' || !desktopActive) {
+      if (envStatus !== 'running' || !showComputer) {
         setTicket(null);
         setVncConnected(false);
       }
@@ -371,7 +371,8 @@ export function BotWorkspaceView() {
     envStatus,
     envId,
     controlHolderId,
-    activeTab,
+    desktopActive,
+    showComputer,
     ticketNonce,
   ]);
 
@@ -380,6 +381,7 @@ export function BotWorkspaceView() {
       !activeWorkspace ||
       !bot ||
       envStatus !== 'running' ||
+      !showComputer ||
       (activeTab !== 'desktop' && activeTab !== 'actions')
     ) {
       return;
@@ -408,20 +410,24 @@ export function BotWorkspaceView() {
     return () => {
       cancelled = true;
     };
-  }, [activeWorkspace, bot, envStatus, activeTab, controlHolderId]);
+  }, [
+    activeWorkspace,
+    bot,
+    envStatus,
+    showComputer,
+    activeTab,
+    controlHolderId,
+  ]);
 
   const isFullscreen =
-    desktopFullscreen && envStatus === 'running' && activeTab === 'desktop';
+    desktopFullscreen && envStatus === 'running' && desktopActive;
 
   useEffect(() => {
-    if (
-      desktopFullscreen &&
-      (envStatus !== 'running' || activeTab !== 'desktop')
-    ) {
+    if (desktopFullscreen && (envStatus !== 'running' || !desktopActive)) {
       setDesktopFullscreen(false);
       setFullscreenChatOpen(false);
     }
-  }, [desktopFullscreen, envStatus, activeTab]);
+  }, [desktopFullscreen, envStatus, desktopActive]);
 
   useEffect(() => {
     if (typeof document === 'undefined') {
@@ -707,17 +713,21 @@ export function BotWorkspaceView() {
         role={activeWorkspace.role}
         variant="session"
         hideHeader
+        expandHistory={!showComputer}
         selectedToolTurnKey={selectedToolTurnKey}
         onToolTraceChange={setToolTrace}
         scrollRequest={scrollRequest}
-        onInspectToolTurn={(turnKey) => {
-          setSelectedToolTurnKey(turnKey);
-          setActiveTab('toolCalls');
-          setMobileChatOpen(false);
-          if (isFullscreen) {
-            exitDesktopFullscreen();
-          }
-        }}
+        onInspectToolTurn={
+          showComputer
+            ? (turnKey) => {
+                setSelectedToolTurnKey(turnKey);
+                setActiveTab('toolCalls');
+                if (isFullscreen) {
+                  exitDesktopFullscreen();
+                }
+              }
+            : undefined
+        }
       />
 
       <p className="border-t border-line pt-2.5 text-[12px] text-muted">
@@ -900,46 +910,50 @@ export function BotWorkspaceView() {
       ) : null}
 
       {!isFullscreen ? (
-        <div className="flex gap-1 rounded-md border border-line bg-paper p-1 lg:hidden">
-          <button
-            type="button"
-            aria-pressed={mobileChatOpen}
-            onClick={() => setMobileChatOpen(true)}
-            className={`inline-flex min-h-[44px] flex-1 items-center justify-center rounded-sm px-3 text-[14px] font-bold ${
-              mobileChatOpen ? 'bg-dark text-paper' : 'text-ink-2'
-            }`}
-          >
-            {t('computer.tabs.chat')}
-          </button>
-          <button
-            type="button"
-            aria-pressed={!mobileChatOpen}
-            onClick={() => setMobileChatOpen(false)}
-            className={`inline-flex min-h-[44px] flex-1 items-center justify-center rounded-sm px-3 text-[14px] font-bold ${
-              !mobileChatOpen ? 'bg-dark text-paper' : 'text-ink-2'
-            }`}
-          >
-            {t('computer.tabs.computer')}
-          </button>
-        </div>
+        <SegmentedControl<WorkspaceView>
+          ariaLabel={t('viewLabel')}
+          className="self-start"
+          value={view}
+          onChange={setView}
+          options={[
+            { value: 'computer', label: t('computer.tabs.computer') },
+            { value: 'chat', label: t('computer.tabs.chat') },
+          ]}
+        />
       ) : null}
 
-      <div className="grid gap-5 lg:min-h-[600px] lg:grid-cols-[400px_minmax(0,1fr)] lg:items-stretch">
+      <div
+        className={
+          showComputer
+            ? 'grid gap-5 lg:min-h-[600px] lg:grid-cols-[400px_minmax(0,1fr)] lg:items-stretch'
+            : ''
+        }
+      >
         {!isFullscreen ? (
           <Card
-            className={`min-h-0 flex-col gap-3 p-4 lg:max-h-[780px] ${
-              mobileChatOpen ? 'flex' : 'hidden lg:flex'
-            }`}
+            className={
+              showComputer
+                ? 'hidden min-h-0 flex-col gap-3 p-4 lg:flex lg:max-h-[780px]'
+                : 'flex h-[clamp(38rem,calc(100dvh-16rem),56rem)] flex-col p-4 sm:p-5'
+            }
           >
-            {sessionPanelContent}
+            {/* Keep one chat mounted so changing the layout keeps the draft and stream. */}
+            <div
+              className={
+                showComputer
+                  ? 'contents'
+                  : 'mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col gap-3'
+              }
+            >
+              {sessionPanelContent}
+            </div>
           </Card>
         ) : null}
 
         <section
           aria-label={t('computer.regionLabel', { name: bot.name })}
-          className={`min-w-0 flex-col gap-4 ${
-            isFullscreen ? 'flex' : mobileChatOpen ? 'hidden lg:flex' : 'flex'
-          }`}
+          hidden={!showComputer}
+          className={showComputer ? 'flex min-w-0 flex-col gap-4' : 'hidden'}
         >
           <div
             ref={computerPanelRef}
@@ -1239,7 +1253,7 @@ export function BotWorkspaceView() {
                   }
                   selectedTurnKey={selectedToolTurnKey}
                   onJumpToMessage={(messageId) => {
-                    setMobileChatOpen(true);
+                    setView('chat');
                     setScrollRequest((prev) => ({
                       messageId,
                       nonce: (prev?.nonce ?? 0) + 1,
@@ -1259,7 +1273,7 @@ export function BotWorkspaceView() {
                   <Alert tone="info">{t('computer.viewerStoppedNotice')}</Alert>
                 ) : null}
               </div>
-            ) : activeTab === 'desktop' ? (
+            ) : desktopActive ? (
               <div
                 className={
                   isFullscreen
@@ -1316,7 +1330,11 @@ export function BotWorkspaceView() {
             {/* Keep the terminal and editor state when users switch tabs. */}
             <WorkspaceTerminal
               key={`terminal-${workspaceId}-${bot.id}`}
-              active={envStatus === 'running' && activeTab === 'terminal'}
+              active={
+                showComputer &&
+                envStatus === 'running' &&
+                activeTab === 'terminal'
+              }
               workspaceId={workspaceId}
               botId={bot.id}
               canManage={canManage}
@@ -1324,7 +1342,9 @@ export function BotWorkspaceView() {
             />
             <WorkspaceFiles
               key={`files-${workspaceId}-${bot.id}`}
-              active={envStatus === 'running' && activeTab === 'files'}
+              active={
+                showComputer && envStatus === 'running' && activeTab === 'files'
+              }
               workspaceId={workspaceId}
               botId={bot.id}
               canManage={canManage}
