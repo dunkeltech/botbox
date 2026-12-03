@@ -14,6 +14,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { ChatPanel } from '@/components/chat/ChatPanel';
+import { ResetBotSessionButton } from '@/components/chat/ResetBotSessionButton';
 import { ToolCallsSidebar } from '@/components/chat/ToolCallsSidebar';
 import type { ToolTraceSummary } from '@/components/chat/toolTrace';
 import { useTeamShell } from '@/components/shell/AppShell';
@@ -443,6 +444,29 @@ export function TeamScreen({
     }
   }
 
+  function renderGroupSessionReset(botId: string) {
+    if (
+      !selectedGroup?.members.some(
+        (row) => row.type === 'bot' && row.id === botId,
+      )
+    ) {
+      return null;
+    }
+    const bot = botList.find((row) => row.id === botId);
+    if (bot?.llmMode !== 'cli' || !canManageBot(role, userId, bot)) {
+      return null;
+    }
+    return (
+      <ResetBotSessionButton
+        key={`${selectedGroup.id}/${botId}`}
+        workspaceId={workspaceId}
+        conversationId={selectedGroup.id}
+        botId={botId}
+        botName={bot.name}
+      />
+    );
+  }
+
   let main: ReactNode;
   if (groups.isPending) {
     main = <p className="p-6 text-[15px] text-ink-2">{actions('loading')}</p>;
@@ -701,6 +725,7 @@ export function TeamScreen({
             workspaceId={workspaceId}
             userId={userId}
             botId={selectedBot.id}
+            botMode={selectedBot.llmMode}
             name={selectedBot.name}
             avatarSeed={selectedBot.avatarSeed}
             canChat={canChange}
@@ -863,6 +888,7 @@ export function TeamScreen({
                   }
                 }
                 selectedTurnKey={selectedToolTurnKey}
+                renderSessionReset={renderGroupSessionReset}
                 resolveBot={(botId) => {
                   if (!botId) return null;
                   const bot = botList.find((b) => b.id === botId);
@@ -893,6 +919,7 @@ export function TeamScreen({
                     canManageSandbox={canManageSandbox}
                     sandboxGrants={sandboxGrants.data?.grants ?? []}
                     sandboxApprovals={approvals.data?.approvals ?? []}
+                    renderSessionReset={renderGroupSessionReset}
                     error={saveError ? errors(saveError) : null}
                     onPatch={(patch) => void patchGroup(selectedGroup, patch)}
                   />
@@ -957,6 +984,7 @@ export function TeamScreen({
                   }
                 }
                 selectedTurnKey={selectedToolTurnKey}
+                renderSessionReset={renderGroupSessionReset}
                 resolveBot={(botId) => {
                   if (!botId) return null;
                   const bot = botList.find((b) => b.id === botId);

@@ -10,7 +10,7 @@ import {
   ChevronRight,
   Loader2,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { ToolImage } from '@/components/chat/ToolImage';
 import {
@@ -450,11 +450,13 @@ export function ToolCallsSidebar({
   selectedTurnKey,
   resolveBot,
   onJumpToMessage,
+  renderSessionReset,
 }: {
   trace: ToolTraceSummary;
   selectedTurnKey?: string | null;
   resolveBot?: (botId?: string) => { name: string; avatarSeed: string } | null;
   onJumpToMessage?: (messageId: string) => void;
+  renderSessionReset?: (botId: string) => ReactNode;
 }) {
   const t = useTranslations('chat');
   const [filter, setFilter] = useState<TraceFilter>('all');
@@ -478,6 +480,9 @@ export function ToolCallsSidebar({
   }, [selectedTurnKey]);
 
   const newestTurnKey = trace.turns[0]?.turnKey;
+  const selectedBotId = trace.turns.find(
+    (turn) => turn.turnKey === selectedTurnKey,
+  )?.botId;
   useEffect(() => {
     if (!autoFollow || !newestTurnKey || trace.runningSteps === 0) return;
     const node = turnRefs.current.get(newestTurnKey);
@@ -522,6 +527,10 @@ export function ToolCallsSidebar({
           <span>{t('toolAutoFollow')}</span>
         </button>
       </div>
+
+      {selectedBotId && renderSessionReset
+        ? renderSessionReset(selectedBotId)
+        : null}
 
       <div
         role="group"

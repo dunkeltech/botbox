@@ -261,6 +261,7 @@ func (s *server) mountRoutes(r chi.Router) {
 			r.Get("/conversations/{conversationID}/messages", s.handleChatHistory)
 			r.Post("/conversations/{conversationID}/messages", s.handleSendChat)
 			r.Post("/conversations/{conversationID}/turns/{turnID}/stop", s.handleStopChatTurn)
+			r.Delete("/conversations/{conversationID}/bots/{botID}/session", s.handleResetBotSession)
 			r.Get("/conversations/{conversationID}/messages/{messageID}/tool-image", s.handleChatToolImage)
 			r.Get("/groups", s.handleListGroups)
 			r.Post("/groups", s.handleCreateGroup)

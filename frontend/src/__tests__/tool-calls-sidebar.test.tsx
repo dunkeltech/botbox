@@ -16,6 +16,7 @@ import { TeamScreen } from '@/components/team/TeamScreen';
 import { BotWorkspaceView } from '@/components/workspace/BotWorkspaceView';
 import { QueryProvider } from '@/components/providers/QueryProvider';
 import {
+  ApiClientError,
   getAccessToken,
   getBot,
   getBotEnvironment,
@@ -296,7 +297,17 @@ describe('Tool calls sidebar (Proposal 1)', () => {
   });
 
   it('hides inline tool lines in Team group chat and opens the Tool calls sidebar tab on chip click', async () => {
+    const resetPath =
+      '/api/workspaces/ws-1/conversations/group-1/bots/bot-1/session';
+    let activeTurn = true;
     request.mockImplementation((path: string) => {
+      if (path === resetPath) {
+        return activeTurn
+          ? Promise.reject(
+              new ApiClientError(409, 'chat.session_busy', 'session busy'),
+            )
+          : Promise.resolve(undefined);
+      }
       if (path.endsWith('/groups')) return Promise.resolve([group]);
       if (path.endsWith('/bots')) return Promise.resolve({ bots });
       if (path.endsWith('/members'))
@@ -340,6 +351,11 @@ describe('Tool calls sidebar (Proposal 1)', () => {
     // Default sidebar tab remains Details until the user clicks the chip or tab.
     const aside = screen.getByRole('complementary', { name: 'Details' });
     expect(within(aside).getByText('Configure glab CLI')).toBeInTheDocument();
+    expect(
+      within(aside).getByRole('button', {
+        name: 'Reset session for Mace Windu',
+      }),
+    ).toBeInTheDocument();
 
     const chip = screen.getByRole('button', { name: /2 tool steps/i });
     fireEvent.click(chip);
@@ -350,6 +366,40 @@ describe('Tool calls sidebar (Proposal 1)', () => {
     expect(within(toolAside).getByText('Using Bash')).toBeInTheDocument();
     expect(
       within(toolAside).getByText('Preparing desktop tools'),
+    ).toBeInTheDocument();
+
+    const reset = within(toolAside).getByRole('button', {
+      name: 'Reset session for Mace Windu',
+    });
+    fireEvent.click(reset);
+    let confirmation = screen.getByRole('dialog', {
+      name: 'Reset the session for Mace Windu?',
+    });
+    fireEvent.click(
+      within(confirmation).getByRole('button', { name: 'Cancel' }),
+    );
+    expect(request).not.toHaveBeenCalledWith(resetPath, { method: 'DELETE' });
+
+    fireEvent.click(reset);
+    confirmation = screen.getByRole('dialog', {
+      name: 'Reset the session for Mace Windu?',
+    });
+    fireEvent.click(
+      within(confirmation).getByRole('button', { name: 'Reset session' }),
+    );
+    expect(
+      await within(confirmation).findByText(messages.errors.chatSessionBusy),
+    ).toBeInTheDocument();
+    activeTurn = false;
+    fireEvent.click(
+      within(confirmation).getByRole('button', { name: 'Reset session' }),
+    );
+    expect(
+      await within(toolAside).findByText(messages.chat.resetSessionDone),
+    ).toBeInTheDocument();
+    expect(request).toHaveBeenCalledWith(resetPath, { method: 'DELETE' });
+    expect(
+      screen.getByText('HTTPS access to gitlab.inovex.de is configured.'),
     ).toBeInTheDocument();
 
     // Steps start collapsed by default; parameters and error details appear only after expanding.

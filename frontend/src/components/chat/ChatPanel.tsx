@@ -3,6 +3,7 @@
 'use client';
 
 import { turnFailureKey } from '@/components/chat/turnFailure';
+import { ResetBotSessionButton } from '@/components/chat/ResetBotSessionButton';
 import { connectConversation } from '@/lib/conversation-events';
 
 import { ArrowLeftRight, X } from 'lucide-react';
@@ -122,6 +123,7 @@ export function ChatPanel({
   workspaceId,
   userId,
   botId,
+  botMode,
   name,
   avatarSeed,
   canChat = true,
@@ -138,6 +140,7 @@ export function ChatPanel({
   workspaceId: string;
   userId: string;
   botId: string;
+  botMode?: Bot['llmMode'];
   name: string;
   avatarSeed: string;
   canChat?: boolean;
@@ -499,7 +502,17 @@ export function ChatPanel({
         </div>
       ) : null}
 
-      <p className="text-[13px] text-muted">{t('privacy')}</p>
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <p className="text-[13px] text-muted">{t('privacy')}</p>
+        {canChat && canManageMemory && conversationId && botMode === 'cli' ? (
+          <ResetBotSessionButton
+            workspaceId={workspaceId}
+            conversationId={conversationId}
+            botId={botId}
+            botName={name}
+          />
+        ) : null}
+      </div>
 
       {!canChat ? <Alert tone="warning">{t('viewer')}</Alert> : null}
       {error || conversation.isError || history.isError ? (

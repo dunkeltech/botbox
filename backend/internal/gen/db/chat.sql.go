@@ -166,6 +166,24 @@ func (q *Queries) CreateChatMessage(ctx context.Context, arg CreateChatMessagePa
 	return i, err
 }
 
+const deleteBotSessionInConversation = `-- name: DeleteBotSessionInConversation :execrows
+DELETE FROM bot_sessions WHERE workspace_id = $1 AND bot_id = $2 AND conversation_id = $3
+`
+
+type DeleteBotSessionInConversationParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	BotID          pgtype.UUID `json:"bot_id"`
+	ConversationID pgtype.UUID `json:"conversation_id"`
+}
+
+func (q *Queries) DeleteBotSessionInConversation(ctx context.Context, arg DeleteBotSessionInConversationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteBotSessionInConversation, arg.WorkspaceID, arg.BotID, arg.ConversationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const expireStaleBotTurns = `-- name: ExpireStaleBotTurns :exec
 UPDATE bot_turns SET status='interrupted',
 error_code=CASE WHEN stop_requested THEN 'engine.interrupted' ELSE 'engine.worker_lost' END,
@@ -247,6 +265,66 @@ func (q *Queries) GetBotSession(ctx context.Context, arg GetBotSessionParams) (B
 		&i.ConversationID,
 		&i.Runner,
 		&i.ExternalSessionID,
+	)
+	return i, err
+}
+
+const getBotSessionResetTarget = `-- name: GetBotSessionResetTarget :one
+SELECT b.id, b.workspace_id, b.owner_user_id, b.name, b.description, b.avatar_seed, b.llm_mode, b.llm_provider, b.llm_model, b.driver_type, b.reply_language, b.created_at, b.updated_at, b.memory_auto_save, b.turn_timeout_minutes, b.ask_before FROM conversations c
+JOIN bots b ON b.workspace_id = c.workspace_id AND b.id = $1
+WHERE c.workspace_id = $2 AND c.id = $3
+  AND (
+    (c.type = 'dm' AND c.user_id = $4::uuid AND c.bot_id = b.id)
+    OR (
+      c.type = 'group'
+      AND EXISTS (
+        SELECT 1 FROM conversation_members m
+        WHERE m.workspace_id = c.workspace_id AND m.conversation_id = c.id
+          AND m.member_type = 'user' AND m.member_id = $4::uuid
+      )
+      AND EXISTS (
+        SELECT 1 FROM conversation_members m
+        WHERE m.workspace_id = c.workspace_id AND m.conversation_id = c.id
+          AND m.member_type = 'bot' AND m.member_id = b.id
+      )
+    )
+  )
+FOR SHARE OF c
+`
+
+type GetBotSessionResetTargetParams struct {
+	BotID          pgtype.UUID `json:"bot_id"`
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	ConversationID pgtype.UUID `json:"conversation_id"`
+	ActorID        pgtype.UUID `json:"actor_id"`
+}
+
+// Match both memberships for groups and the private participant and bot for DMs.
+func (q *Queries) GetBotSessionResetTarget(ctx context.Context, arg GetBotSessionResetTargetParams) (Bot, error) {
+	row := q.db.QueryRow(ctx, getBotSessionResetTarget,
+		arg.BotID,
+		arg.WorkspaceID,
+		arg.ConversationID,
+		arg.ActorID,
+	)
+	var i Bot
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.OwnerUserID,
+		&i.Name,
+		&i.Description,
+		&i.AvatarSeed,
+		&i.LlmMode,
+		&i.LlmProvider,
+		&i.LlmModel,
+		&i.DriverType,
+		&i.ReplyLanguage,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.MemoryAutoSave,
+		&i.TurnTimeoutMinutes,
+		&i.AskBefore,
 	)
 	return i, err
 }
@@ -387,6 +465,27 @@ func (q *Queries) InterruptWaitingSecretTurnsForBot(ctx context.Context, arg Int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const isBotSessionBusy = `-- name: IsBotSessionBusy :one
+SELECT EXISTS (
+  SELECT 1 FROM bot_turns
+  WHERE workspace_id = $1 AND bot_id = $2 AND conversation_id = $3
+    AND status IN ('running', 'waiting_secret')
+)
+`
+
+type IsBotSessionBusyParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	BotID          pgtype.UUID `json:"bot_id"`
+	ConversationID pgtype.UUID `json:"conversation_id"`
+}
+
+func (q *Queries) IsBotSessionBusy(ctx context.Context, arg IsBotSessionBusyParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isBotSessionBusy, arg.WorkspaceID, arg.BotID, arg.ConversationID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const listChatMessages = `-- name: ListChatMessages :many

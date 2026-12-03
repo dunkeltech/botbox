@@ -57,6 +57,8 @@ export type ErrorTranslationKey =
   | 'secretGiteaNotAssigned'
   | 'secretPolicyUnavailable'
   | 'chatQueueFull'
+  | 'chatSessionBusy'
+  | 'chatSessionNotSupported'
   | 'chatUnavailable'
   | 'groupBusy'
   | 'groupNotFound'
@@ -131,6 +133,8 @@ const ERROR_CODE_TO_KEY: Record<string, ErrorTranslationKey> = {
   'secret_request.gitea_not_assigned': 'secretGiteaNotAssigned',
   'secret_request.policy_unavailable': 'secretPolicyUnavailable',
   'chat.queue_full': 'chatQueueFull',
+  'chat.session_busy': 'chatSessionBusy',
+  'chat.session_not_supported': 'chatSessionNotSupported',
   'chat.unavailable': 'chatUnavailable',
   'group.busy': 'groupBusy',
   'group.not_found': 'groupNotFound',
