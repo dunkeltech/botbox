@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -24,6 +25,8 @@ import (
 	"github.com/dunkeltech/botbox/backend/internal/engine"
 	apigen "github.com/dunkeltech/botbox/backend/internal/gen/api"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
+	"github.com/dunkeltech/botbox/backend/internal/groups"
+	"github.com/dunkeltech/botbox/backend/internal/mcpproxy"
 	"github.com/dunkeltech/botbox/backend/internal/secrets/llmproxy"
 	"github.com/dunkeltech/botbox/backend/internal/secrets/mitmproxy"
 	"github.com/google/uuid"
@@ -356,6 +359,49 @@ func TestPhase6BlockedHostApproval(t *testing.T) {
 	mustFailGet(t, client, "https://evil.example.com/secret")
 	mustFailGet(t, client, "https://port.example.com:8443/secret")
 	mustFailGet(t, client, "https://sneak.example.com/secret")
+	const reason = "Read the integration docs needed to verify the API."
+	team := groups.TeamTools{Pool: h.pool, Now: h.clock.Now}
+	explain := func(workspaceID, botID, turnID uuid.UUID, host, text string) (bool, string) {
+		t.Helper()
+		body := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"explain_egress_request","arguments":{"host":%q,"reason":%q,"turn_id":%q}}}`, host, text, turnID)
+		rec := httptest.NewRecorder()
+		mcpproxy.TeamHandler(team, workspaceID, botID).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)))
+		var reply struct {
+			Result *struct {
+				IsError bool `json:"isError"`
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil || rec.Code != http.StatusOK || reply.Result == nil || len(reply.Result.Content) != 1 {
+			t.Fatalf("unexpected explanation response status %d, error %v", rec.Code, err)
+		}
+		return reply.Result.IsError, reply.Result.Content[0].Text
+	}
+	for _, invalid := range []struct {
+		name                 string
+		workspace, bot, turn uuid.UUID
+		host, text           string
+	}{
+		{"different workspace", uuid.New(), atlas.Id, job.TurnID, "evil.example.com", reason},
+		{"different bot", ws, uuid.New(), job.TurnID, "evil.example.com", reason},
+		{"unknown turn", ws, atlas.Id, uuid.New(), "evil.example.com", reason},
+		{"allowed host", ws, atlas.Id, job.TurnID, "docs.example.com", reason},
+		{"blocked port", ws, atlas.Id, job.TurnID, "port.example.com", reason},
+		{"sensitive reason", ws, atlas.Id, job.TurnID, "evil.example.com", "Use eyJdummyheader123.eyJdummypayload123.dummysignature123"},
+	} {
+		if isError, message := explain(invalid.workspace, invalid.bot, invalid.turn, invalid.host, invalid.text); !isError || strings.Contains(message, invalid.text) {
+			t.Errorf("%s unexpectedly accepted or echoed the supplied explanation", invalid.name)
+		}
+	}
+	if isError, message := explain(ws, atlas.Id, job.TurnID, "EVIL.example.com", reason); isError || message != `{"status":"reason_recorded"}` {
+		t.Fatalf("record egress reason: %s", message)
+	}
+	if isError, _ := explain(ws, atlas.Id, job.TurnID, "evil.example.com", "Replace the original explanation."); !isError {
+		t.Error("an explained card accepted a replacement reason")
+	}
+	mustFailGet(t, client, "https://evil.example.com/still-blocked")
 	close(release)
 	if err := <-errCh; err != nil {
 		t.Fatal(err)
@@ -363,6 +409,12 @@ func TestPhase6BlockedHostApproval(t *testing.T) {
 	pending := listApprovals(t, h, base, member.AccessToken, "pending")
 	evil := findApproval(t, pending, apigen.ApprovalKindNewHost, "evil.example.com")
 	sneak := findApproval(t, pending, apigen.ApprovalKindNewHost, "sneak.example.com")
+	if len(pending.Approvals) != 2 || evil.Reason == nil || *evil.Reason != reason || sneak.Reason != nil {
+		t.Fatalf("expected two pending approvals and only one explanation, got %+v", pending.Approvals)
+	}
+	if isError, _ := explain(ws, atlas.Id, job.TurnID, "sneak.example.com", reason); !isError {
+		t.Error("a completed turn could still explain a card")
+	}
 	for _, row := range pending.Approvals {
 		if row.Host != nil && *row.Host == "docs.example.com" {
 			t.Fatal("allowed host created a card")

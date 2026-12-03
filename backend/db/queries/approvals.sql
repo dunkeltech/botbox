@@ -20,6 +20,26 @@ LIMIT 1;
 -- name: AttachApprovalMessage :exec
 UPDATE approvals SET message_id = $3 WHERE workspace_id = $1 AND id = $2;
 
+-- name: ExplainPendingEgressApproval :one
+-- Only the bot that encountered the denial may explain the pending card.
+UPDATE approvals AS a
+SET egress_reason = sqlc.arg(reason)
+FROM bot_turns AS t
+JOIN conversation_members AS m
+  ON m.workspace_id = t.workspace_id AND m.conversation_id = t.conversation_id
+ AND m.member_type = 'bot' AND m.member_id = t.bot_id
+LEFT JOIN bot_runtime AS r ON r.workspace_id = t.workspace_id AND r.bot_id = t.bot_id
+LEFT JOIN environments AS e ON e.bot_id = t.bot_id
+WHERE t.workspace_id = sqlc.arg(workspace_id)
+  AND t.bot_id = sqlc.arg(bot_id) AND t.id = sqlc.arg(turn_id)
+  AND t.status = 'running' AND NOT t.stop_requested AND NOT t.budget_stopped
+  AND NOT COALESCE(r.paused, false) AND e.control_holder_user_id IS NULL
+  AND a.workspace_id = t.workspace_id AND a.bot_id = t.bot_id AND a.conversation_id = t.conversation_id
+  AND a.kind = 'new_host' AND a.status = 'pending' AND a.egress_reason = ''
+  AND a.payload->>'host' = sqlc.arg(host)::text
+  AND a.payload->>'triggerMessageId' = t.message_id::text
+RETURNING a.conversation_id;
+
 -- name: PauseGroupForApproval :exec
 -- Leave a turn-limit, loop, or budget pause in place. Only an unpaused group
 -- becomes an approval pause (ADR-0015).

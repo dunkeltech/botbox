@@ -1894,6 +1894,7 @@ export interface components {
       destinationPort?: number;
       protocol?: string;
       internalUrl?: string;
+      /** @description The bot's explanation for a host or sandbox HTTP approval, when available. */
       reason?: string;
       /** Format: date-time */
       createdAt: string;

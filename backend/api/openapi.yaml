@@ -3592,7 +3592,9 @@ components:
         destinationPort: {type: integer}
         protocol: {type: string}
         internalUrl: {type: string}
-        reason: {type: string}
+        reason:
+          description: The bot's explanation for a host or sandbox HTTP approval, when available.
+          type: string
         createdAt: {type: string, format: date-time}
         decidedAt: {type: string, format: date-time}
     ApprovalList:

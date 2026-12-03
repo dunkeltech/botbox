@@ -96,6 +96,10 @@ export function ApprovalCard({
   const payload = approval ? payloadField(approval) : '';
   const detail =
     content && content !== title && content !== payload ? content : '';
+  const egressReason =
+    kind === 'new_host'
+      ? approval?.reason?.trim() || t('egressReasonMissing')
+      : '';
   const status = approval?.status;
   const statusLabel =
     status === 'approved'
@@ -229,14 +233,19 @@ export function ApprovalCard({
             <span>{t('sandboxConstraints')}</span>
           </p>
         </div>
-      ) : payload || detail ? (
+      ) : payload || detail || egressReason ? (
         <div className="flex flex-col gap-1 rounded-sm border border-line bg-paper px-3 py-2.5">
           {payload ? (
             <p className="break-all font-mono text-[13px] font-bold">
               {payload}
             </p>
           ) : null}
-          {detail ? (
+          {egressReason ? (
+            <div className="text-[14px] text-ink-2">
+              <p className="font-bold">{t('egressReason')}</p>
+              <p className="whitespace-pre-wrap break-words">{egressReason}</p>
+            </div>
+          ) : detail ? (
             <p className="whitespace-pre-wrap break-words text-[14px] text-ink-2">
               {detail}
             </p>

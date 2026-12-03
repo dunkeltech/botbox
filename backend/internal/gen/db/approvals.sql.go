@@ -104,8 +104,50 @@ func (q *Queries) DecideApproval(ctx context.Context, arg DecideApprovalParams) 
 	return result.RowsAffected(), nil
 }
 
+const explainPendingEgressApproval = `-- name: ExplainPendingEgressApproval :one
+UPDATE approvals AS a
+SET egress_reason = $1
+FROM bot_turns AS t
+JOIN conversation_members AS m
+  ON m.workspace_id = t.workspace_id AND m.conversation_id = t.conversation_id
+ AND m.member_type = 'bot' AND m.member_id = t.bot_id
+LEFT JOIN bot_runtime AS r ON r.workspace_id = t.workspace_id AND r.bot_id = t.bot_id
+LEFT JOIN environments AS e ON e.bot_id = t.bot_id
+WHERE t.workspace_id = $2
+  AND t.bot_id = $3 AND t.id = $4
+  AND t.status = 'running' AND NOT t.stop_requested AND NOT t.budget_stopped
+  AND NOT COALESCE(r.paused, false) AND e.control_holder_user_id IS NULL
+  AND a.workspace_id = t.workspace_id AND a.bot_id = t.bot_id AND a.conversation_id = t.conversation_id
+  AND a.kind = 'new_host' AND a.status = 'pending' AND a.egress_reason = ''
+  AND a.payload->>'host' = $5::text
+  AND a.payload->>'triggerMessageId' = t.message_id::text
+RETURNING a.conversation_id
+`
+
+type ExplainPendingEgressApprovalParams struct {
+	Reason      string      `json:"reason"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	BotID       pgtype.UUID `json:"bot_id"`
+	TurnID      pgtype.UUID `json:"turn_id"`
+	Host        string      `json:"host"`
+}
+
+// Only the bot that encountered the denial may explain the pending card.
+func (q *Queries) ExplainPendingEgressApproval(ctx context.Context, arg ExplainPendingEgressApprovalParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, explainPendingEgressApproval,
+		arg.Reason,
+		arg.WorkspaceID,
+		arg.BotID,
+		arg.TurnID,
+		arg.Host,
+	)
+	var conversation_id pgtype.UUID
+	err := row.Scan(&conversation_id)
+	return conversation_id, err
+}
+
 const getApprovalByWorkspaceAndID = `-- name: GetApprovalByWorkspaceAndID :one
-SELECT id, workspace_id, bot_id, budget_id, kind, status, decided_by, created_at, decided_at, conversation_id, message_id, payload FROM approvals WHERE workspace_id = $1 AND id = $2
+SELECT id, workspace_id, bot_id, budget_id, kind, status, decided_by, created_at, decided_at, conversation_id, message_id, payload, egress_reason FROM approvals WHERE workspace_id = $1 AND id = $2
 `
 
 type GetApprovalByWorkspaceAndIDParams struct {
@@ -129,6 +171,7 @@ func (q *Queries) GetApprovalByWorkspaceAndID(ctx context.Context, arg GetApprov
 		&i.ConversationID,
 		&i.MessageID,
 		&i.Payload,
+		&i.EgressReason,
 	)
 	return i, err
 }
@@ -166,7 +209,7 @@ func (q *Queries) GetApprovalConversation(ctx context.Context, arg GetApprovalCo
 }
 
 const getApprovalForUpdate = `-- name: GetApprovalForUpdate :one
-SELECT id, workspace_id, bot_id, budget_id, kind, status, decided_by, created_at, decided_at, conversation_id, message_id, payload FROM approvals WHERE workspace_id = $1 AND id = $2 FOR UPDATE
+SELECT id, workspace_id, bot_id, budget_id, kind, status, decided_by, created_at, decided_at, conversation_id, message_id, payload, egress_reason FROM approvals WHERE workspace_id = $1 AND id = $2 FOR UPDATE
 `
 
 type GetApprovalForUpdateParams struct {
@@ -190,6 +233,7 @@ func (q *Queries) GetApprovalForUpdate(ctx context.Context, arg GetApprovalForUp
 		&i.ConversationID,
 		&i.MessageID,
 		&i.Payload,
+		&i.EgressReason,
 	)
 	return i, err
 }
@@ -266,7 +310,7 @@ func (q *Queries) LatestRunnableGroupMessage(ctx context.Context, arg LatestRunn
 }
 
 const listVisibleApprovals = `-- name: ListVisibleApprovals :many
-SELECT a.id, a.workspace_id, a.bot_id, a.budget_id, a.kind, a.status, a.decided_by, a.created_at, a.decided_at, a.conversation_id, a.message_id, a.payload
+SELECT a.id, a.workspace_id, a.bot_id, a.budget_id, a.kind, a.status, a.decided_by, a.created_at, a.decided_at, a.conversation_id, a.message_id, a.payload, a.egress_reason
 FROM approvals a
 WHERE a.workspace_id = $1
   AND ($2::text IS NULL OR a.status = $2::text)
@@ -336,6 +380,7 @@ func (q *Queries) ListVisibleApprovals(ctx context.Context, arg ListVisibleAppro
 			&i.ConversationID,
 			&i.MessageID,
 			&i.Payload,
+			&i.EgressReason,
 		); err != nil {
 			return nil, err
 		}

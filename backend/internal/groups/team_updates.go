@@ -30,7 +30,9 @@ const (
 	// SandboxAccessTool requests an explicit one-way HTTP grant to another bot's computer.
 	SandboxAccessTool = "request_sandbox_http_access"
 	// SandboxDestinationsTool lists bot IDs that can be used in a sandbox access request.
-	SandboxDestinationsTool    = "list_sandbox_destination_bots"
+	SandboxDestinationsTool = "list_sandbox_destination_bots"
+	// EgressExplanationTool adds a reason to a pending host approval from the proxy.
+	EgressExplanationTool      = "explain_egress_request"
 	sandboxDestinationPageSize = 25
 	sandboxReasonMax           = 300
 	teamHeartbeatFreshness     = 45 * time.Second
@@ -53,6 +55,8 @@ var (
 	ErrSandboxAccessTarget = errors.New("destination bot not found in this workspace")
 	// ErrSandboxAccessPort means the port is outside 1..65535 or is reserved by the platform.
 	ErrSandboxAccessPort = errors.New("invalid or reserved destination port")
+	// ErrEgressApprovalUnavailable covers missing, decided, and already explained cards.
+	ErrEgressApprovalUnavailable = errors.New("no pending egress approval without a reason for this host and turn")
 )
 
 // TeamToolScope identifies the invoking bot and turn from its trusted transport.
@@ -81,7 +85,7 @@ func TeamToolResult(result string, err error) string {
 	}
 	for _, safe := range []error{
 		ErrTeamToolUnavailable, ErrTeamToolArguments, ErrTeamUpdateLimit,
-		ErrSandboxAccessTarget, ErrSandboxAccessPort, approvals.ErrSandboxApprovalTurnLimit,
+		ErrSandboxAccessTarget, ErrSandboxAccessPort, approvals.ErrSandboxApprovalTurnLimit, ErrEgressApprovalUnavailable,
 	} {
 		if errors.Is(err, safe) {
 			return safe.Error()
@@ -126,6 +130,13 @@ func TeamToolDefinitions(cli bool) []TeamToolDefinition {
 				"reason":             map[string]any{"type": "string", "minLength": 1, "maxLength": sandboxReasonMax, "description": "Short explanation of why HTTP access is needed. Never include secrets."},
 			}),
 		},
+		{
+			Name: EgressExplanationTool, Description: "Explain why you need an outbound HTTPS host after the proxy blocks it and opens an approval card in the current chat.",
+			InputSchema: schema([]string{"host", "reason"}, map[string]any{
+				"host":   map[string]any{"type": "string", "maxLength": 253, "description": "Exact blocked DNS host without a scheme, port, or path."},
+				"reason": map[string]any{"type": "string", "minLength": 1, "maxLength": egressReasonMax, "description": "One sentence naming the task step that needs access. Keep credentials and other secrets out."},
+			}),
+		},
 	}
 }
 
@@ -137,6 +148,7 @@ type teamToolArgs struct {
 	AfterBotID       *uuid.UUID      `json:"after_bot_id"`
 	Port             *int            `json:"port"`
 	Reason           *string         `json:"reason"`
+	Host             *string         `json:"host"`
 	TurnID           *uuid.UUID      `json:"turn_id"`
 }
 
@@ -167,6 +179,9 @@ func (s TeamTools) Call(ctx context.Context, scope TeamToolScope, name string, r
 	}
 	if name == SandboxAccessTool || name == SandboxDestinationsTool {
 		return s.callSandboxTool(ctx, scope, name, args)
+	}
+	if name == EgressExplanationTool {
+		return s.explainEgressApproval(ctx, scope, args)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -274,6 +289,9 @@ func parseTeamToolArgs(name string, raw json.RawMessage, turnID uuid.UUID) (team
 	if args.AfterBotID != nil && (name != SandboxDestinationsTool || *args.AfterBotID == uuid.Nil) {
 		return args, ErrTeamToolArguments
 	}
+	if args.Host != nil && name != EgressExplanationTool {
+		return args, ErrTeamToolArguments
+	}
 	switch name {
 	case TeamStatusTool:
 		if !validTeamText(args.Bot, 255) || args.Text != nil || len(args.Blocker) != 0 || args.DestinationBotID != nil || args.Port != nil || args.Reason != nil {
@@ -292,6 +310,10 @@ func parseTeamToolArgs(name string, raw json.RawMessage, turnID uuid.UUID) (team
 		}
 	case SandboxDestinationsTool:
 		if args.Bot != nil || args.Text != nil || len(args.Blocker) != 0 || args.DestinationBotID != nil || args.Port != nil || args.Reason != nil {
+			return args, ErrTeamToolArguments
+		}
+	case EgressExplanationTool:
+		if args.Bot != nil || args.Text != nil || len(args.Blocker) != 0 || args.DestinationBotID != nil || args.Port != nil || !validEgressExplanation(&args) {
 			return args, ErrTeamToolArguments
 		}
 	default:

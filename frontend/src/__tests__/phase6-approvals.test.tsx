@@ -209,6 +209,28 @@ afterEach(() => {
 });
 
 describe('Phase 6 approval cards and inbox', () => {
+  it("shows the bot's egress reason in the transcript and approvals inbox", async () => {
+    const reason = 'Read the API documentation for the current task.';
+    approvals = [{ ...hostApproval(), reason }];
+    show('member');
+    const { log, inbox } = await openSurfaces();
+
+    expect(await within(log).findByText(reason)).toBeInTheDocument();
+    expect(await within(inbox).findByText(reason)).toBeInTheDocument();
+  });
+
+  it('marks a host approval whose bot has not provided a reason', async () => {
+    show('member');
+    const { inbox } = await openSurfaces();
+
+    expect(
+      await within(inbox).findByText(messages.team.egressReasonMissing),
+    ).toBeInTheDocument();
+    expect(
+      within(inbox).getByRole('button', { name: messages.team.approveHost }),
+    ).toBeEnabled();
+  });
+
   it('approves a pending host card from the transcript and the inbox follows', async () => {
     show('member');
     const { log, inbox } = await openSurfaces();

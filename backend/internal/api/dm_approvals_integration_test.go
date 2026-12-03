@@ -4,6 +4,7 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/dunkeltech/botbox/backend/internal/engine"
 	apigen "github.com/dunkeltech/botbox/backend/internal/gen/api"
+	"github.com/dunkeltech/botbox/backend/internal/groups"
 	"github.com/google/uuid"
 )
 
@@ -249,6 +251,15 @@ func TestDirectMessageAskBeforeApprovals(t *testing.T) {
 	mustFailGet(t, client, "https://api.example.net/one")
 	mustFailGet(t, client, "https://api.example.net/two") // duplicate should not stack
 	mustFailGet(t, client, "https://port.example.net:8443/no")
+	reason := "Check the service documentation requested in the DM."
+	args, err := json.Marshal(map[string]string{"host": "api.example.net", "reason": reason})
+	if err != nil {
+		t.Fatal(err)
+	}
+	team := groups.TeamTools{Pool: h.pool}
+	if _, err := team.Call(context.Background(), groups.TeamToolScope{WorkspaceID: ws, BotID: atlas.Id, TurnID: job.TurnID}, groups.EgressExplanationTool, args); err != nil {
+		t.Errorf("explain DM host approval: %v", err)
+	}
 	close(release)
 	if err := <-errCh; err != nil {
 		t.Fatal(err)
@@ -259,7 +270,7 @@ func TestDirectMessageAskBeforeApprovals(t *testing.T) {
 		t.Fatalf("expected 1 pending DM new_host approval, got %+v", pending.Approvals)
 	}
 	card := findApproval(t, pending, apigen.ApprovalKindNewHost, "api.example.net")
-	if card.ConversationId == nil || *card.ConversationId != dm.Id || card.MessageId == nil {
+	if card.ConversationId == nil || *card.ConversationId != dm.Id || card.MessageId == nil || card.Reason == nil || *card.Reason != reason {
 		t.Fatalf("unexpected DM card fields: %+v", card)
 	}
 
