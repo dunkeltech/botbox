@@ -244,6 +244,9 @@ export function BotWorkspaceView() {
   const wasFullscreenRef = useRef(false);
   const [toolTrace, setToolTrace] = useState<ToolTraceSummary | null>(null);
   const [stripShowsTools, setStripShowsTools] = useState(false);
+  const [threadHost, setThreadHost] = useState<HTMLDivElement | null>(null);
+  const [threadOpen, setThreadOpen] = useState(false);
+  const [threadCloseSignal, setThreadCloseSignal] = useState(0);
   const wideLayout = useMediaQuery(WIDE_LAYOUT_QUERY);
   const [selectedToolTurnKey, setSelectedToolTurnKey] = useState<string | null>(
     null,
@@ -756,6 +759,9 @@ export function BotWorkspaceView() {
         variant="session"
         hideHeader
         expandHistory={!showComputer}
+        threadHost={showComputer ? null : threadHost}
+        onThreadOpenChange={setThreadOpen}
+        closeThreadSignal={threadCloseSignal}
         selectedToolTurnKey={selectedToolTurnKey}
         onToolTraceChange={setToolTrace}
         scrollRequest={scrollRequest}
@@ -772,6 +778,8 @@ export function BotWorkspaceView() {
               ? (turnKey) => {
                   setSelectedToolTurnKey(turnKey);
                   setStripShowsTools(true);
+                  // The strip shows the tool calls, so the thread gives way.
+                  setThreadCloseSignal((value) => value + 1);
                 }
               : // Small screens have no strip; ChatPanel opens its own drawer.
                 undefined
@@ -998,7 +1006,12 @@ export function BotWorkspaceView() {
             </Card>
           ) : null}
 
+          {/* In the chat view an open thread takes the activity strip's place. */}
           {!showComputer ? (
+            <div ref={setThreadHost} className="contents" />
+          ) : null}
+
+          {!showComputer && !threadOpen ? (
             <WorkspaceActivityStrip
               workspaceId={workspaceId}
               botId={bot.id}

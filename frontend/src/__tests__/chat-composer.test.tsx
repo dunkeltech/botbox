@@ -24,7 +24,8 @@ vi.mock('@/components/chat/MarkdownMessage', async (importOriginal) => {
     await importOriginal<typeof import('@/components/chat/MarkdownMessage')>();
   return { ...actual, MarkdownMessage: vi.fn(actual.MarkdownMessage) };
 });
-vi.mock('@/lib/api-client', () => ({
+vi.mock('@/lib/api-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api-client')>()),
   getAccessToken: vi.fn(() => null),
   requestJson: vi.fn(),
 }));
@@ -272,7 +273,14 @@ describe('message threads', () => {
         await within(panel).findByText('Already in the thread'),
       ).toBeInTheDocument();
       expect(
-        within(panel).getByText('Atlas is following this thread.'),
+        within(panel).getByText(
+          (_, element) =>
+            element?.tagName === 'P' &&
+            element.textContent ===
+              (kind === 'group'
+                ? 'Atlas follows this thread. Each reply here goes to Atlas.'
+                : 'Atlas answers in this thread. Replies stay out of the main chat.'),
+        ),
       ).toBeInTheDocument();
       expect(
         within(input.closest('section') ?? input.closest('form')!).queryByText(

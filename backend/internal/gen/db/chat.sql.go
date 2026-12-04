@@ -524,6 +524,51 @@ func (q *Queries) IsBotSessionBusy(ctx context.Context, arg IsBotSessionBusyPara
 	return exists, err
 }
 
+const listActiveThreadTurns = `-- name: ListActiveThreadTurns :many
+SELECT DISTINCT ON (m.thread_root_id) m.thread_root_id, t.bot_id, t.status
+FROM bot_turns t
+JOIN messages m ON m.workspace_id=t.workspace_id AND m.conversation_id=t.conversation_id AND m.id=t.message_id
+WHERE t.workspace_id=$1 AND t.conversation_id=$2
+  AND m.thread_root_id=ANY($3::uuid[])
+  AND t.status IN ('queued','running','waiting_secret')
+ORDER BY m.thread_root_id,
+  CASE t.status WHEN 'running' THEN 0 WHEN 'waiting_secret' THEN 1 ELSE 2 END, t.position
+`
+
+type ListActiveThreadTurnsParams struct {
+	WorkspaceID    pgtype.UUID   `json:"workspace_id"`
+	ConversationID pgtype.UUID   `json:"conversation_id"`
+	RootIds        []pgtype.UUID `json:"root_ids"`
+}
+
+type ListActiveThreadTurnsRow struct {
+	ThreadRootID pgtype.UUID `json:"thread_root_id"`
+	BotID        pgtype.UUID `json:"bot_id"`
+	Status       string      `json:"status"`
+}
+
+// The main transcript leaves thread turns out, so it needs this to show that a
+// bot is answering in a thread. A running turn wins over waiting and queued ones.
+func (q *Queries) ListActiveThreadTurns(ctx context.Context, arg ListActiveThreadTurnsParams) ([]ListActiveThreadTurnsRow, error) {
+	rows, err := q.db.Query(ctx, listActiveThreadTurns, arg.WorkspaceID, arg.ConversationID, arg.RootIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListActiveThreadTurnsRow
+	for rows.Next() {
+		var i ListActiveThreadTurnsRow
+		if err := rows.Scan(&i.ThreadRootID, &i.BotID, &i.Status); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listChatMessages = `-- name: ListChatMessages :many
 SELECT id, position, workspace_id, conversation_id, sender_type, sender_user_id, sender_bot_id, kind, content, metadata, created_at, thread_root_id FROM messages WHERE workspace_id=$1 AND conversation_id=$2
 AND (thread_root_id = $3::uuid
@@ -785,35 +830,92 @@ func (q *Queries) ListRunningBotActivity(ctx context.Context, workspaceID pgtype
 	return items, nil
 }
 
-const listThreadReplyCounts = `-- name: ListThreadReplyCounts :many
-SELECT thread_root_id, count(*)::bigint AS reply_count
+const listThreadRecentSenders = `-- name: ListThreadRecentSenders :many
+SELECT thread_root_id, sender_type, sender_user_id, sender_bot_id
+FROM (
+  SELECT thread_root_id, sender_type, sender_user_id, sender_bot_id,
+         max(position) AS last_position,
+         row_number() OVER (PARTITION BY thread_root_id ORDER BY max(position) DESC) AS recency
+  FROM messages
+  WHERE workspace_id=$1 AND conversation_id=$2
+    AND thread_root_id=ANY($3::uuid[]) AND kind='text'
+    AND sender_type IN ('user','bot')
+  GROUP BY thread_root_id, sender_type, sender_user_id, sender_bot_id
+) recent
+WHERE recency <= 3
+ORDER BY thread_root_id, last_position
+`
+
+type ListThreadRecentSendersParams struct {
+	WorkspaceID    pgtype.UUID   `json:"workspace_id"`
+	ConversationID pgtype.UUID   `json:"conversation_id"`
+	RootIds        []pgtype.UUID `json:"root_ids"`
+}
+
+type ListThreadRecentSendersRow struct {
+	ThreadRootID pgtype.UUID `json:"thread_root_id"`
+	SenderType   string      `json:"sender_type"`
+	SenderUserID pgtype.UUID `json:"sender_user_id"`
+	SenderBotID  pgtype.UUID `json:"sender_bot_id"`
+}
+
+// The reply summary shows at most three avatars, so only the three senders
+// who replied last are returned, oldest first.
+func (q *Queries) ListThreadRecentSenders(ctx context.Context, arg ListThreadRecentSendersParams) ([]ListThreadRecentSendersRow, error) {
+	rows, err := q.db.Query(ctx, listThreadRecentSenders, arg.WorkspaceID, arg.ConversationID, arg.RootIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListThreadRecentSendersRow
+	for rows.Next() {
+		var i ListThreadRecentSendersRow
+		if err := rows.Scan(
+			&i.ThreadRootID,
+			&i.SenderType,
+			&i.SenderUserID,
+			&i.SenderBotID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listThreadSummaries = `-- name: ListThreadSummaries :many
+SELECT thread_root_id, count(*)::bigint AS reply_count, max(created_at)::timestamptz AS last_reply_at
 FROM messages
 WHERE workspace_id=$1 AND conversation_id=$2
   AND thread_root_id=ANY($3::uuid[]) AND kind='text'
 GROUP BY thread_root_id
 `
 
-type ListThreadReplyCountsParams struct {
+type ListThreadSummariesParams struct {
 	WorkspaceID    pgtype.UUID   `json:"workspace_id"`
 	ConversationID pgtype.UUID   `json:"conversation_id"`
 	RootIds        []pgtype.UUID `json:"root_ids"`
 }
 
-type ListThreadReplyCountsRow struct {
-	ThreadRootID pgtype.UUID `json:"thread_root_id"`
-	ReplyCount   int64       `json:"reply_count"`
+type ListThreadSummariesRow struct {
+	ThreadRootID pgtype.UUID        `json:"thread_root_id"`
+	ReplyCount   int64              `json:"reply_count"`
+	LastReplyAt  pgtype.Timestamptz `json:"last_reply_at"`
 }
 
-func (q *Queries) ListThreadReplyCounts(ctx context.Context, arg ListThreadReplyCountsParams) ([]ListThreadReplyCountsRow, error) {
-	rows, err := q.db.Query(ctx, listThreadReplyCounts, arg.WorkspaceID, arg.ConversationID, arg.RootIds)
+func (q *Queries) ListThreadSummaries(ctx context.Context, arg ListThreadSummariesParams) ([]ListThreadSummariesRow, error) {
+	rows, err := q.db.Query(ctx, listThreadSummaries, arg.WorkspaceID, arg.ConversationID, arg.RootIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListThreadReplyCountsRow
+	var items []ListThreadSummariesRow
 	for rows.Next() {
-		var i ListThreadReplyCountsRow
-		if err := rows.Scan(&i.ThreadRootID, &i.ReplyCount); err != nil {
+		var i ListThreadSummariesRow
+		if err := rows.Scan(&i.ThreadRootID, &i.ReplyCount, &i.LastReplyAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

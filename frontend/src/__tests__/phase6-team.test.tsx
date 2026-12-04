@@ -1493,4 +1493,46 @@ describe('Phase 6 team chat', () => {
       formatFullDateTime(oldIso, 'en'),
     );
   });
+
+  it('swaps the details aside for an open thread and closes it for details or tool calls', async () => {
+    show();
+    const log = await screen.findByRole('log', {
+      name: messages.team.messages,
+    });
+    await waitFor(() => expect(log).toHaveTextContent('Ask @Atlas'));
+    expect(
+      screen.getByRole('complementary', { name: messages.team.details }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      within(log).getByRole('button', { name: messages.chat.thread.reply }),
+    );
+    const panel = await screen.findByRole('complementary', {
+      name: messages.chat.thread.title,
+    });
+    expect(within(panel).getByText('#Launch')).toBeInTheDocument();
+    expect(
+      within(panel).getByText('Everyone in #Launch can read this thread.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('complementary', { name: messages.team.details }),
+    ).toBeNull();
+    const toggle = screen.getByRole('button', {
+      name: messages.team.toggleDetails,
+    });
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('complementary', {
+          name: messages.chat.thread.title,
+        }),
+      ).toBeNull(),
+    );
+    expect(
+      screen.getByRole('complementary', { name: messages.team.details }),
+    ).toBeInTheDocument();
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  });
 });

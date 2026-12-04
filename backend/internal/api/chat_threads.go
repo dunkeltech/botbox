@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	apigen "github.com/dunkeltech/botbox/backend/internal/gen/api"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
@@ -42,7 +43,30 @@ func (s *server) loadThread(w http.ResponseWriter, r *http.Request, q *db.Querie
 	return root, bot, true
 }
 
-func (s *server) threadReplyCounts(ctx context.Context, workspaceID, conversationID pgtype.UUID, messages []db.Message) (map[pgtype.UUID]int64, error) {
+// threadSummary is what the transcript shows under a message that has replies.
+type threadSummary struct {
+	count       int64
+	lastReplyAt *time.Time
+	senders     []apigen.ThreadReplySender
+	activity    *apigen.ThreadActivity
+}
+
+// apply copies the summary onto a thread root. Messages without replies stay
+// unchanged so the main transcript payload does not grow for them.
+func (t threadSummary) apply(message *apigen.ChatMessage) {
+	if t.count > 0 {
+		count := t.count
+		message.ReplyCount = &count
+		message.LastReplyAt = t.lastReplyAt
+	}
+	if len(t.senders) > 0 {
+		senders := t.senders
+		message.ReplySenders = &senders
+	}
+	message.ThreadActivity = t.activity
+}
+
+func (s *server) threadSummaries(ctx context.Context, workspaceID, conversationID pgtype.UUID, messages []db.Message) (map[pgtype.UUID]threadSummary, error) {
 	roots := make([]pgtype.UUID, 0, len(messages))
 	for _, message := range messages {
 		if message.Kind == "text" && message.SenderType != "system" {
@@ -52,15 +76,48 @@ func (s *server) threadReplyCounts(ctx context.Context, workspaceID, conversatio
 	if len(roots) == 0 {
 		return nil, nil
 	}
-	rows, err := s.queries.ListThreadReplyCounts(ctx, db.ListThreadReplyCountsParams{WorkspaceID: workspaceID, ConversationID: conversationID, RootIds: roots})
+	counts, err := s.queries.ListThreadSummaries(ctx, db.ListThreadSummariesParams{WorkspaceID: workspaceID, ConversationID: conversationID, RootIds: roots})
 	if err != nil {
 		return nil, err
 	}
-	counts := make(map[pgtype.UUID]int64, len(rows))
-	for _, row := range rows {
-		counts[row.ThreadRootID] = row.ReplyCount
+	senders, err := s.queries.ListThreadRecentSenders(ctx, db.ListThreadRecentSendersParams{WorkspaceID: workspaceID, ConversationID: conversationID, RootIds: roots})
+	if err != nil {
+		return nil, err
 	}
-	return counts, nil
+	turns, err := s.queries.ListActiveThreadTurns(ctx, db.ListActiveThreadTurnsParams{WorkspaceID: workspaceID, ConversationID: conversationID, RootIds: roots})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[pgtype.UUID]threadSummary, len(counts))
+	for _, row := range counts {
+		summary := out[row.ThreadRootID]
+		summary.count = row.ReplyCount
+		if row.LastReplyAt.Valid {
+			at := row.LastReplyAt.Time
+			summary.lastReplyAt = &at
+		}
+		out[row.ThreadRootID] = summary
+	}
+	for _, row := range senders {
+		summary := out[row.ThreadRootID]
+		sender := apigen.ThreadReplySender{SenderType: apigen.ThreadReplySenderSenderType(row.SenderType)}
+		if row.SenderUserID.Valid {
+			id := fromPGUUID(row.SenderUserID)
+			sender.SenderUserId = &id
+		}
+		if row.SenderBotID.Valid {
+			id := fromPGUUID(row.SenderBotID)
+			sender.SenderBotId = &id
+		}
+		summary.senders = append(summary.senders, sender)
+		out[row.ThreadRootID] = summary
+	}
+	for _, row := range turns {
+		summary := out[row.ThreadRootID]
+		summary.activity = &apigen.ThreadActivity{BotId: fromPGUUID(row.BotID), Status: apigen.ThreadActivityStatus(row.Status)}
+		out[row.ThreadRootID] = summary
+	}
+	return out, nil
 }
 
 func (s *server) sendThreadReply(w http.ResponseWriter, r *http.Request, workspaceID, conversationID, senderID, directBotID pgtype.UUID, req apigen.SendChatMessageRequest) {

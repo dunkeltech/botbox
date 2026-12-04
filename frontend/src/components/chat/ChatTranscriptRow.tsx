@@ -3,12 +3,16 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { MessageSquare } from 'lucide-react';
+import { MessagesSquare } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { ChatTurnToolChip } from '@/components/chat/ChatTurnToolChip';
 import { MemorySavedCard } from '@/components/chat/MemorySavedCard';
 import { SecretRequestCard } from '@/components/chat/SecretRequestCard';
+import {
+  ThreadSummaryButton,
+  type ThreadPeople,
+} from '@/components/chat/ThreadSummary';
 import { ApprovalCard } from '@/components/team/ApprovalCard';
 import type { ApprovalDecision } from '@/components/team/approvals';
 import type {
@@ -32,6 +36,15 @@ export type ThreadOpener = (
   message: ToolChatMessage,
   trigger: HTMLButtonElement,
 ) => void;
+
+/** Thread controls for a transcript row that can start or reopen a thread. */
+export interface TranscriptThreadControl {
+  open: boolean;
+  onOpen: ThreadOpener;
+  people: ThreadPeople;
+  /** Right-aligned user bubbles keep their summary on the same side. */
+  align?: 'start' | 'end';
+}
 
 export interface TranscriptApprovalControl {
   matched?: Approval;
@@ -57,8 +70,7 @@ export function ChatTranscriptRow({
   refreshHistory,
   toolTurnsAfter,
   renderMessage,
-  onOpenThread,
-  threadOpen = false,
+  thread,
 }: {
   message: ToolChatMessage;
   workspaceId: string;
@@ -71,12 +83,18 @@ export function ChatTranscriptRow({
   refreshHistory: () => Promise<void>;
   toolTurnsAfter: ReactNode;
   renderMessage: () => ReactNode;
-  onOpenThread?: ThreadOpener;
-  threadOpen?: boolean;
+  thread?: TranscriptThreadControl;
 }) {
   const t = useTranslations('chat.thread');
+  // Only top-level text can start a thread; the API rejects other roots.
   const canOpenThread =
-    onOpenThread && message.kind === 'text' && message.senderType !== 'system';
+    thread &&
+    !message.threadRootId &&
+    message.kind === 'text' &&
+    message.senderType !== 'system';
+  const threadOpen = thread?.open ?? false;
+  const hasThreadSummary =
+    (message.replyCount ?? 0) > 0 || !!message.threadActivity;
   let content: ReactNode;
   if (message.kind === 'secret_request' && message.secretRequest) {
     const summary = message.secretRequest;
@@ -131,35 +149,43 @@ export function ChatTranscriptRow({
   return (
     <div
       className={
-        'group/message relative flex flex-col gap-3 ' +
+        'group/message relative flex flex-col gap-3 rounded-md transition-colors duration-150 ' +
         (canOpenThread ? '[@media(hover:none)]:pr-12 ' : '') +
-        (threadOpen ? 'rounded-md bg-mint-soft' : '')
+        (threadOpen
+          ? 'bg-mint-soft'
+          : canOpenThread
+            ? '[@media(hover:hover)]:hover:bg-paper-2'
+            : '')
       }
     >
       {content}
       {canOpenThread && (
-        <div className="absolute right-2 top-0 rounded-sm border border-line bg-paper shadow-card-hover [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/message:opacity-100 [@media(hover:hover)]:group-focus-within/message:opacity-100">
+        // Hover devices show the labelled action on hover or focus. Touch
+        // devices keep an icon button visible because they cannot hover.
+        <div className="absolute right-2 top-0 z-10 rounded-sm border border-line bg-paper p-0.5 shadow-card [@media(hover:hover)]:-top-3 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/message:opacity-100 [@media(hover:hover)]:group-hover/message:opacity-100">
           <button
             type="button"
-            className="grid h-11 w-11 place-items-center rounded-sm text-ink-2 hover:bg-mint-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-green"
-            title={t('reply')}
-            aria-label={t('reply')}
+            className="inline-flex h-11 min-w-11 items-center justify-center gap-2 rounded-xs text-[14px] font-bold text-green-600 transition-colors duration-150 hover:bg-mint-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green [@media(hover:hover)]:px-3"
             aria-expanded={threadOpen}
-            onClick={(event) => onOpenThread(message, event.currentTarget)}
+            onClick={(event) => thread.onOpen(message, event.currentTarget)}
           >
-            <MessageSquare className="h-4 w-4" aria-hidden="true" />
+            <MessagesSquare className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="[@media(hover:none)]:sr-only">{t('reply')}</span>
           </button>
         </div>
       )}
-      {canOpenThread && (message.replyCount ?? 0) > 0 && (
-        <button
-          type="button"
-          className="mx-3 min-h-11 self-start rounded-sm px-2 text-[13px] font-bold text-green-600 hover:bg-mint-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-green"
-          aria-expanded={threadOpen}
-          onClick={(event) => onOpenThread(message, event.currentTarget)}
+      {canOpenThread && hasThreadSummary && (
+        <div
+          className={`-mt-1 flex px-3 ${thread.align === 'end' ? 'justify-end' : ''}`}
         >
-          {t('replies', { count: message.replyCount ?? 0 })}
-        </button>
+          <ThreadSummaryButton
+            message={message}
+            people={thread.people}
+            open={threadOpen}
+            align={thread.align}
+            onOpen={(trigger) => thread.onOpen(message, trigger)}
+          />
+        </div>
       )}
       {toolTurnsAfter}
     </div>

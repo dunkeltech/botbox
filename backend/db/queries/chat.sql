@@ -29,12 +29,41 @@ SELECT * FROM messages
 WHERE workspace_id=$1 AND conversation_id=$2 AND id=$3
   AND thread_root_id IS NULL AND kind='text' AND sender_type IN ('user','bot');
 
--- name: ListThreadReplyCounts :many
-SELECT thread_root_id, count(*)::bigint AS reply_count
+-- name: ListThreadSummaries :many
+SELECT thread_root_id, count(*)::bigint AS reply_count, max(created_at)::timestamptz AS last_reply_at
 FROM messages
 WHERE workspace_id=$1 AND conversation_id=$2
   AND thread_root_id=ANY(sqlc.arg(root_ids)::uuid[]) AND kind='text'
 GROUP BY thread_root_id;
+
+-- name: ListThreadRecentSenders :many
+-- The reply summary shows at most three avatars, so only the three senders
+-- who replied last are returned, oldest first.
+SELECT thread_root_id, sender_type, sender_user_id, sender_bot_id
+FROM (
+  SELECT thread_root_id, sender_type, sender_user_id, sender_bot_id,
+         max(position) AS last_position,
+         row_number() OVER (PARTITION BY thread_root_id ORDER BY max(position) DESC) AS recency
+  FROM messages
+  WHERE workspace_id=$1 AND conversation_id=$2
+    AND thread_root_id=ANY(sqlc.arg(root_ids)::uuid[]) AND kind='text'
+    AND sender_type IN ('user','bot')
+  GROUP BY thread_root_id, sender_type, sender_user_id, sender_bot_id
+) recent
+WHERE recency <= 3
+ORDER BY thread_root_id, last_position;
+
+-- name: ListActiveThreadTurns :many
+-- The main transcript leaves thread turns out, so it needs this to show that a
+-- bot is answering in a thread. A running turn wins over waiting and queued ones.
+SELECT DISTINCT ON (m.thread_root_id) m.thread_root_id, t.bot_id, t.status
+FROM bot_turns t
+JOIN messages m ON m.workspace_id=t.workspace_id AND m.conversation_id=t.conversation_id AND m.id=t.message_id
+WHERE t.workspace_id=$1 AND t.conversation_id=$2
+  AND m.thread_root_id=ANY(sqlc.arg(root_ids)::uuid[])
+  AND t.status IN ('queued','running','waiting_secret')
+ORDER BY m.thread_root_id,
+  CASE t.status WHEN 'running' THEN 0 WHEN 'waiting_secret' THEN 1 ELSE 2 END, t.position;
 
 -- name: ThreadBotIsMember :one
 SELECT EXISTS (
