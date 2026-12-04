@@ -691,6 +691,11 @@ describe('Phase 6 team chat', () => {
     });
     show();
     await screen.findByRole('textbox', { name: messages.team.composer });
+    // The socket opens in an effect after the composer renders; on a busy CI
+    // runner it may not exist yet, so wait for it before sending events.
+    await waitFor(() =>
+      expect(FakeSocket.current?.onmessage).toBeTypeOf('function'),
+    );
     active = true;
     act(() =>
       FakeSocket.current.onmessage?.({
