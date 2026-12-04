@@ -15,12 +15,37 @@ SELECT c.*,b.name AS bot_name FROM conversations c JOIN bots b ON b.workspace_id
 WHERE c.workspace_id=$1 AND c.user_id=$2 ORDER BY c.created_at DESC;
 
 -- name: CreateChatMessage :one
-INSERT INTO messages(id,workspace_id,conversation_id,sender_type,sender_user_id,sender_bot_id,kind,content,metadata)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *;
+INSERT INTO messages(id,workspace_id,conversation_id,sender_type,sender_user_id,sender_bot_id,kind,content,metadata,thread_root_id)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,sqlc.narg(thread_root_id)) RETURNING *;
 
 -- name: ListChatMessages :many
 SELECT * FROM messages WHERE workspace_id=$1 AND conversation_id=$2
+AND (thread_root_id = sqlc.narg(thread_root_id)::uuid
+     OR (sqlc.narg(thread_root_id) IS NULL AND thread_root_id IS NULL))
 AND position < sqlc.arg(before_position)::bigint ORDER BY position DESC LIMIT sqlc.arg(page_limit)::int;
+
+-- name: GetThreadRoot :one
+SELECT * FROM messages
+WHERE workspace_id=$1 AND conversation_id=$2 AND id=$3
+  AND thread_root_id IS NULL AND kind='text' AND sender_type IN ('user','bot');
+
+-- name: ListThreadReplyCounts :many
+SELECT thread_root_id, count(*)::bigint AS reply_count
+FROM messages
+WHERE workspace_id=$1 AND conversation_id=$2
+  AND thread_root_id=ANY(sqlc.arg(root_ids)::uuid[]) AND kind='text'
+GROUP BY thread_root_id;
+
+-- name: ThreadBotIsMember :one
+SELECT EXISTS (
+  SELECT 1 FROM conversations c
+  WHERE c.workspace_id=$1 AND c.id=$2
+    AND (c.bot_id=sqlc.arg(bot_id)::uuid OR EXISTS (
+      SELECT 1 FROM conversation_members cm
+      WHERE cm.workspace_id=c.workspace_id AND cm.conversation_id=c.id
+        AND cm.member_type='bot' AND cm.member_id=sqlc.arg(bot_id)::uuid
+    ))
+)::boolean;
 
 -- name: CreateBotTurn :one
 INSERT INTO bot_turns(workspace_id,bot_id,conversation_id,message_id) VALUES($1,$2,$3,$4) RETURNING *;
@@ -41,7 +66,12 @@ SELECT stop_requested FROM bot_turns WHERE workspace_id=$1 AND id=$2 AND status=
 
 -- name: ListConversationTurns :many
 SELECT t.*, (SELECT count(*) FROM bot_turns q WHERE q.workspace_id=t.workspace_id AND q.bot_id=t.bot_id AND q.status IN ('queued','running') AND q.position<t.position)::bigint AS queue_ahead
-FROM bot_turns t WHERE t.workspace_id=$1 AND t.conversation_id=$2 ORDER BY t.position DESC LIMIT 100;
+FROM bot_turns t
+JOIN messages m ON m.workspace_id=t.workspace_id AND m.conversation_id=t.conversation_id AND m.id=t.message_id
+WHERE t.workspace_id=$1 AND t.conversation_id=$2
+  AND (m.thread_root_id = sqlc.narg(thread_root_id)::uuid
+       OR (sqlc.narg(thread_root_id) IS NULL AND m.thread_root_id IS NULL))
+ORDER BY t.position DESC LIMIT 100;
 
 -- name: NextQueuedBotTurn :one
 SELECT t.* FROM bot_turns t
@@ -96,7 +126,17 @@ ON CONFLICT(workspace_id,bot_id,conversation_id) DO UPDATE SET runner=EXCLUDED.r
 SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(lock_key)::text, 0));
 
 -- name: ListTurnContext :many
-SELECT * FROM messages WHERE workspace_id=$1 AND conversation_id=$2 AND position <= sqlc.arg(up_to_position)::bigint AND kind='text' ORDER BY position DESC LIMIT 50;
+SELECT * FROM messages WHERE workspace_id=$1 AND conversation_id=$2 AND kind='text'
+AND thread_root_id IS NULL AND position <= sqlc.arg(up_to_position)::bigint
+ORDER BY position DESC LIMIT 50;
+
+-- name: ListThreadTurnContext :many
+-- A bot can finish an earlier thread turn after the next reply is already stored.
+-- Include that bot output while keeping the trigger first and later human replies out.
+SELECT * FROM messages WHERE workspace_id=$1 AND conversation_id=$2 AND kind='text'
+AND thread_root_id = sqlc.arg(thread_root_id)::uuid
+AND (position <= sqlc.arg(up_to_position)::bigint OR sender_type='bot')
+ORDER BY (position = sqlc.arg(up_to_position)) DESC, position DESC LIMIT 50;
 
 -- name: GetBotSession :one
 SELECT * FROM bot_sessions WHERE workspace_id=$1 AND bot_id=$2 AND conversation_id=$3;

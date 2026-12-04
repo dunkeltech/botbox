@@ -126,6 +126,10 @@ func (s *server) privateConversation(w http.ResponseWriter, r *http.Request, sen
 func chatMessage(m db.Message) apigen.ChatMessage {
 	// A group has several humans and bots. System rows have neither id.
 	out := apigen.ChatMessage{Id: fromPGUUID(m.ID), Position: m.Position, SenderType: apigen.ChatMessageSenderType(m.SenderType), Kind: apigen.ChatMessageKind(m.Kind), Content: m.Content, CreatedAt: m.CreatedAt.Time}
+	if m.ThreadRootID.Valid {
+		id := fromPGUUID(m.ThreadRootID)
+		out.ThreadRootId = &id
+	}
 	if m.SenderUserID.Valid {
 		id := fromPGUUID(m.SenderUserID)
 		out.SenderUserId = &id
@@ -290,12 +294,12 @@ func (s *server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.writeConversationHistory(w, r, c.WorkspaceID, c.ID, false)
+	s.writeConversationHistory(w, r, c.WorkspaceID, c.ID, c.BotID, false)
 }
 
 const historyPageLimit = 50
 
-func (s *server) writeConversationHistory(w http.ResponseWriter, r *http.Request, workspaceID, conversationID pgtype.UUID, group bool) {
+func (s *server) writeConversationHistory(w http.ResponseWriter, r *http.Request, workspaceID, conversationID, directBotID pgtype.UUID, group bool) {
 	before := int64(math.MaxInt64)
 	if raw := r.URL.Query().Get("before"); raw != "" {
 		n, err := strconv.ParseInt(raw, 10, 64)
@@ -305,7 +309,21 @@ func (s *server) writeConversationHistory(w http.ResponseWriter, r *http.Request
 		}
 		before = n
 	}
-	rows, err := s.queries.ListChatMessages(r.Context(), db.ListChatMessagesParams{WorkspaceID: workspaceID, ConversationID: conversationID, BeforePosition: before, PageLimit: historyPageLimit + 1})
+	var root db.Message
+	var follower pgtype.UUID
+	if r.URL.Query().Has("thread") {
+		id, err := uuid.Parse(r.URL.Query().Get("thread"))
+		if err != nil || id == uuid.Nil {
+			writeError(w, s.logger, 400, "validation_error", "invalid thread identifier")
+			return
+		}
+		var ok bool
+		root, follower, ok = s.loadThread(w, r, s.queries, workspaceID, conversationID, directBotID, id)
+		if !ok {
+			return
+		}
+	}
+	rows, err := s.queries.ListChatMessages(r.Context(), db.ListChatMessagesParams{WorkspaceID: workspaceID, ConversationID: conversationID, BeforePosition: before, PageLimit: historyPageLimit + 1, ThreadRootID: root.ID})
 	if err != nil {
 		s.chatFailure(w)
 		return
@@ -314,14 +332,30 @@ func (s *server) writeConversationHistory(w http.ResponseWriter, r *http.Request
 	if hasMore {
 		rows = rows[:historyPageLimit]
 	}
-	turns, err := s.queries.ListConversationTurns(r.Context(), db.ListConversationTurnsParams{WorkspaceID: workspaceID, ConversationID: conversationID})
+	turns, err := s.queries.ListConversationTurns(r.Context(), db.ListConversationTurnsParams{WorkspaceID: workspaceID, ConversationID: conversationID, ThreadRootID: root.ID})
 	if err != nil {
 		s.chatFailure(w)
 		return
 	}
 	out := apigen.ChatHistory{Messages: make([]apigen.ChatMessage, 0, len(rows)), Turns: make([]apigen.ChatTurn, 0, len(turns)), HasMore: &hasMore}
+	countRoots := rows
+	if root.ID.Valid {
+		countRoots = []db.Message{root}
+	}
+	counts, err := s.threadReplyCounts(r.Context(), workspaceID, conversationID, countRoots)
+	if err != nil {
+		s.chatFailure(w)
+		return
+	}
+	if root.ID.Valid {
+		parent := chatMessage(root)
+		count := counts[root.ID]
+		parent.ReplyCount = &count
+		out.ThreadRoot = &parent
+		out.ThreadBotId = botIDPtr(follower)
+	}
 	var progress map[pgtype.UUID]*apigen.GroupInputRequest
-	if group {
+	if group && !root.ID.Valid {
 		progress, err = s.groupInputProgress(r.Context(), workspaceID, conversationID, rows)
 		if err != nil {
 			s.chatFailure(w)
@@ -331,6 +365,9 @@ func (s *server) writeConversationHistory(w http.ResponseWriter, r *http.Request
 	for i := len(rows) - 1; i >= 0; i-- {
 		message := chatMessage(rows[i])
 		message.InputRequest = progress[rows[i].ID]
+		if count := counts[rows[i].ID]; count > 0 {
+			message.ReplyCount = &count
+		}
 		out.Messages = append(out.Messages, message)
 	}
 	for _, t := range turns {
@@ -389,9 +426,13 @@ func (s *server) handleSendChat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.logger, 400, "validation_error", "message id and 1..8192 bytes of content are required")
 		return
 	}
+	if req.ThreadRootId != nil {
+		s.sendThreadReply(w, r, c.WorkspaceID, c.ID, c.UserID, c.BotID, req)
+		return
+	}
 	previous, err := s.queries.GetTurnMessage(r.Context(), db.GetTurnMessageParams{WorkspaceID: c.WorkspaceID, ID: toPGUUID(req.Id)})
 	if err == nil {
-		if previous.ConversationID != c.ID || previous.SenderUserID != c.UserID || previous.Content != req.Content {
+		if previous.ConversationID != c.ID || previous.SenderUserID != c.UserID || previous.ThreadRootID.Valid || previous.Content != req.Content {
 			writeError(w, s.logger, 409, "chat.id_conflict", "message id already used")
 			return
 		}

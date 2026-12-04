@@ -172,7 +172,7 @@ SELECT c.id, c.workspace_id, c.name, c.goal, c.lead_bot_id, c.bot_talk, c.turn_l
        c.paused, c.pause_reason, c.summary, c.rr_index, m.last_read_position,
        (SELECT count(*) FROM messages msg
          WHERE msg.workspace_id = c.workspace_id AND msg.conversation_id = c.id
-           AND msg.kind = 'text'
+           AND msg.kind = 'text' AND msg.thread_root_id IS NULL
            AND msg.position > m.last_read_position)::bigint AS unread
 FROM conversations c
 JOIN conversation_members m
@@ -475,7 +475,7 @@ func (q *Queries) ListGroupMemberRows(ctx context.Context, arg ListGroupMemberRo
 const listGroupTranscript = `-- name: ListGroupTranscript :many
 SELECT sender_type, sender_user_id, sender_bot_id, content, kind
 FROM messages
-WHERE workspace_id = $1 AND conversation_id = $2 AND kind IN ('text', 'progress')
+WHERE workspace_id = $1 AND conversation_id = $2 AND kind IN ('text', 'progress') AND thread_root_id IS NULL
 ORDER BY position ASC
 `
 
@@ -524,7 +524,7 @@ SELECT c.id, c.workspace_id, c.name, c.goal, c.lead_bot_id, c.bot_talk, c.turn_l
        c.paused, c.pause_reason, c.summary, c.rr_index, m.last_read_position,
        (SELECT count(*) FROM messages msg
          WHERE msg.workspace_id = c.workspace_id AND msg.conversation_id = c.id
-           AND msg.kind = 'text'
+           AND msg.kind = 'text' AND msg.thread_root_id IS NULL
            AND msg.position > m.last_read_position)::bigint AS unread
 FROM conversations c
 JOIN conversation_members m
@@ -600,7 +600,7 @@ func (q *Queries) ListGroupsForMember(ctx context.Context, arg ListGroupsForMemb
 const listRecentGroupBotSpeakers = `-- name: ListRecentGroupBotSpeakers :many
 SELECT sender_bot_id FROM messages
 WHERE workspace_id = $1 AND conversation_id = $2
-  AND sender_type = 'bot' AND kind = 'text' AND sender_bot_id IS NOT NULL
+  AND sender_type = 'bot' AND kind = 'text' AND sender_bot_id IS NOT NULL AND thread_root_id IS NULL
 ORDER BY position DESC
 LIMIT 4
 `
@@ -665,13 +665,13 @@ func (q *Queries) LockGroupTurnsForDelete(ctx context.Context, arg LockGroupTurn
 const markGroupRead = `-- name: MarkGroupRead :execrows
 UPDATE conversation_members
 SET last_read_position = GREATEST(last_read_position, COALESCE($4::bigint, (
-    SELECT max(position) FROM messages WHERE messages.workspace_id = $1 AND messages.conversation_id = $2
+    SELECT max(position) FROM messages WHERE messages.workspace_id = $1 AND messages.conversation_id = $2 AND thread_root_id IS NULL
 ), 0))
 WHERE workspace_id = $1 AND conversation_id = $2 AND member_type = 'user' AND member_id = $3
   AND ($4::bigint IS NULL OR EXISTS (
       SELECT 1 FROM messages msg
       WHERE msg.workspace_id = $1 AND msg.conversation_id = $2
-        AND msg.position = $4::bigint AND msg.kind = 'text'
+        AND msg.position = $4::bigint AND msg.kind = 'text' AND msg.thread_root_id IS NULL
   ))
 `
 

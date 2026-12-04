@@ -170,6 +170,14 @@ Bots and humans (`Owner`, `Reviewer`, `Viewer`) appear as colleagues in a Slack-
 
 ![Team chat, new group dialog](screens/team-new-group.png)
 
+### Message threads
+
+The message action appears on hover or keyboard focus and stays available on
+touch. Reply counts reopen the same thread. The desktop panel shows the parent,
+the replies, and a separate composer. On phones the thread fills the screen.
+The panel identifies the bot when one is following the thread.
+[Stitch screens](https://stitch.withgoogle.com/projects/12471623840059569225)
+
 ### Phone layouts (390 px)
 Mobile layouts at 390 px width for Bot Workspace (compact header, Desktop/Actions/Terminal/Files tabs, takeover banner, 16:10 XFCE viewport with 44 × 44 px `Tap / Pan` touch controls, 2×2 resource/budget grid and sticky composer) and Team Chat (top bar, open `dark-2` slide-over drawer over scrim with channels, Approvals badge, bots and humans, plus sticky composer).
 

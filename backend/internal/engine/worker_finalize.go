@@ -52,7 +52,7 @@ func (w *Worker) finalizeTurn(ctx context.Context, q *db.Queries, events *turnEv
 		content := visibleReply(kind, events.text.String())
 		reply, err = q.CreateChatMessage(finalCtx, db.CreateChatMessageParams{
 			ID: pgID(uuid.New()), WorkspaceID: turn.WorkspaceID, ConversationID: turn.ConversationID,
-			SenderType: "bot", SenderBotID: turn.BotID, Kind: "text", Content: content, Metadata: []byte("{}"),
+			ThreadRootID: nullablePGID(events.session.ThreadRootID), SenderType: "bot", SenderBotID: turn.BotID, Kind: "text", Content: content, Metadata: []byte("{}"),
 		})
 		if err != nil {
 			return fmt.Errorf("persist bot reply: %w", err)
@@ -77,7 +77,7 @@ func (w *Worker) finalizeTurn(ctx context.Context, q *db.Queries, events *turnEv
 	if err := secretrequests.CancelForTurnWithBroker(finalCtx, w.Pool, w.AuthBroker, uuidID(turn.WorkspaceID), uuidID(turn.ID)); err != nil {
 		return err
 	}
-	if kind == "group" && events.text.Len() > 0 && outcome.status == "completed" {
+	if kind == "group" && events.session.ThreadRootID == uuid.Nil && events.text.Len() > 0 && outcome.status == "completed" {
 		if err := w.routeGroupReply(finalCtx, turn, reply, events.text.String(), inputReply); err != nil {
 			return err
 		}
@@ -140,4 +140,8 @@ func (w *Worker) routeDMReply(ctx context.Context, turn db.BotTurn, content stri
 	}
 	w.Signal.Send(ctx, uuidID(turn.WorkspaceID), uuidID(turn.ConversationID), ids)
 	return nil
+}
+
+func nullablePGID(id uuid.UUID) pgtype.UUID {
+	return pgtype.UUID{Bytes: id, Valid: id != uuid.Nil}
 }

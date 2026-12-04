@@ -479,6 +479,7 @@ type Message struct {
 	Content        string             `json:"content"`
 	Metadata       []byte             `json:"metadata"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ThreadRootID   pgtype.UUID        `json:"thread_root_id"`
 }
 
 type ModelPrice struct {

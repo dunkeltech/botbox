@@ -30,9 +30,17 @@ func newTurnPublisher(send turnPublisher) turnPublisher {
 		event.RunID = runID
 		event.BotID = session.BotID.String()
 		event.TurnID = session.TurnID.String()
+		event.ThreadRootID = threadEventRoot(session.ThreadRootID)
 		event.Sequence = sequence.Add(1)
 		return send(ctx, session, event)
 	}
+}
+
+func threadEventRoot(id uuid.UUID) string {
+	if id == uuid.Nil {
+		return ""
+	}
+	return id.String()
 }
 
 var errUseSavedCredential = errors.New("continue with saved GitLab credential")
@@ -167,6 +175,7 @@ func (s *turnEvents) requestSecret(ctx context.Context, ev Event) error {
 		Broker:             s.worker.AuthBroker,
 		Now:                s.worker.now(),
 		PrecedingReply:     preceding,
+		ThreadRootID:       nullablePGID(s.session.ThreadRootID),
 	})
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
@@ -215,7 +224,7 @@ func (s *turnEvents) persistMessage(ctx context.Context, sender, kind, content s
 	}
 	_, err := s.queries.CreateChatMessage(ctx, db.CreateChatMessageParams{
 		ID: pgID(uuid.New()), WorkspaceID: s.turn.WorkspaceID, ConversationID: s.turn.ConversationID,
-		SenderType: sender, SenderBotID: botID, Kind: kind, Content: escapeChatNullBytes(content), Metadata: metadata,
+		ThreadRootID: nullablePGID(s.session.ThreadRootID), SenderType: sender, SenderBotID: botID, Kind: kind, Content: escapeChatNullBytes(content), Metadata: metadata,
 	})
 	return err
 }

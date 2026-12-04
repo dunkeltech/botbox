@@ -37,6 +37,7 @@ import { MarkdownMessage } from '@/components/chat/MarkdownMessage';
 import { SecretRequestModal } from '@/components/chat/SecretRequestModal';
 import { useSecretRequestControl } from '@/components/chat/useSecretRequestControl';
 import { useChatScroll } from '@/components/chat/useChatScroll';
+import { ThreadPanel, useMessageThread } from '@/components/chat/ThreadPanel';
 import { useConversationHistory } from '@/components/chat/useConversationHistory';
 import { turnFailureKey } from '@/components/chat/turnFailure';
 import { activeBotTurns, failedBotTurns } from '@/components/team/activity';
@@ -127,6 +128,8 @@ export function GroupConversation({
   const [historyError, setHistoryError] = useState(false);
   const readAttempt = useRef<{ key: string; position: number } | null>(null);
   const base = `/api/workspaces/${workspaceId}`;
+  const conversationPath = base + '/groups/' + group.id;
+  const thread = useMessageThread(workspaceId + '/' + userId + '/' + group.id);
   const history = useQuery({
     queryKey: ['group-messages', workspaceId, group.id],
     queryFn: () => requestJson<History>(`${base}/groups/${group.id}/messages`),
@@ -171,6 +174,9 @@ export function GroupConversation({
         queryKey: approvalsQueryKey(workspaceId),
       });
       void client.invalidateQueries({ queryKey: ['bots', workspaceId] });
+      void client.invalidateQueries({
+        queryKey: ['chat-thread', workspaceId, userId, conversationPath],
+      });
     };
     return connectConversation(
       workspaceId,
@@ -189,7 +195,7 @@ export function GroupConversation({
       },
       refresh,
     );
-  }, [client, group.id, workspaceId]);
+  }, [client, conversationPath, group.id, userId, workspaceId]);
 
   const needle = query.trim().toLowerCase();
   const preparePrependRef = useRef<() => void>(() => {});
@@ -479,7 +485,7 @@ export function GroupConversation({
   const leadingStartIso = trace.leadingUnattachedTurns[0]?.startedAt;
   const leadingDayKey = leadingStartIso ? localDayKey(leadingStartIso) : '';
 
-  return (
+  const transcript = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {historyError || history.isError ? (
         <div className="px-5 pt-3">
@@ -516,6 +522,8 @@ export function GroupConversation({
             ) : null}
             <ChatTranscriptRow
               message={message}
+              onOpenThread={thread.openThread}
+              threadOpen={thread.root?.id === message.id}
               workspaceId={workspaceId}
               role={role}
               cardClassName="mx-5"
@@ -628,7 +636,9 @@ export function GroupConversation({
           await client.invalidateQueries({
             queryKey: ['group-messages', workspaceId, group.id],
           });
-          await client.invalidateQueries({ queryKey: ['groups', workspaceId] });
+          await client.invalidateQueries({
+            queryKey: ['groups', workspaceId],
+          });
         }}
       />
 
@@ -661,6 +671,42 @@ export function GroupConversation({
           });
         }}
       />
+    </div>
+  );
+
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1">
+      {transcript}
+      {thread.root && (
+        <ThreadPanel
+          key={thread.root.id}
+          workspaceId={workspaceId}
+          userId={userId}
+          conversationPath={conversationPath}
+          root={thread.root}
+          role={role}
+          canPost={canPost}
+          secretControl={secretControl}
+          speaker={(message) =>
+            speaker(
+              message,
+              group,
+              userId,
+              t('you'),
+              t('bot'),
+              t('human'),
+              t('system'),
+            )
+          }
+          botName={(id) =>
+            group.members.find(
+              (member) => member.type === 'bot' && member.id === id,
+            )?.name || t('bot')
+          }
+          onChanged={refreshHistory}
+          onClose={thread.closeThread}
+        />
+      )}
     </div>
   );
 }

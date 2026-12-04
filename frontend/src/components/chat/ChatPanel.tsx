@@ -47,6 +47,7 @@ import { MarkdownMessage } from '@/components/chat/MarkdownMessage';
 import { SecretRequestModal } from '@/components/chat/SecretRequestModal';
 import { useSecretRequestControl } from '@/components/chat/useSecretRequestControl';
 import { useChatScroll } from '@/components/chat/useChatScroll';
+import { ThreadPanel, useMessageThread } from '@/components/chat/ThreadPanel';
 import { useConversationHistory } from '@/components/chat/useConversationHistory';
 import {
   approvalForMessage,
@@ -179,6 +180,10 @@ export function ChatPanel({
       requestJson<Conversation>(`${base}/bots/${botId}/dm`, { method: 'POST' }),
   });
   const conversationId = conversation.data?.id;
+  const conversationPath = base + '/conversations/' + conversationId;
+  const thread = useMessageThread(
+    workspaceId + '/' + userId + '/' + conversationId,
+  );
   const history = useQuery({
     queryKey: ['chat', workspaceId, userId, conversationId],
     enabled: !!conversationId,
@@ -218,6 +223,23 @@ export function ChatPanel({
       try {
         const data: unknown = JSON.parse(message.data);
         if (typeof data !== 'object' || data === null) return;
+        if ('ThreadRootID' in data) {
+          if ('Kind' in data && data.Kind !== 'text_delta') {
+            void client.invalidateQueries({
+              queryKey: [
+                'chat-thread',
+                workspaceId,
+                userId,
+                conversationPath,
+                data.ThreadRootID,
+              ],
+            });
+            void client.invalidateQueries({
+              queryKey: ['chat', workspaceId, userId, conversationId],
+            });
+          }
+          return;
+        }
         if (
           'Kind' in data &&
           (data.Kind === 'text_delta' || data.Kind === 'message') &&
@@ -282,7 +304,7 @@ export function ChatPanel({
         });
       },
     );
-  }, [conversationId, workspaceId, userId, client]);
+  }, [conversationId, conversationPath, workspaceId, userId, client]);
 
   const [localToolTurnKey, setLocalToolTurnKey] = useState<string | null>(null);
   const [localDrawerOpen, setLocalDrawerOpen] = useState(false);
@@ -487,7 +509,7 @@ export function ChatPanel({
     );
   }
 
-  return (
+  const transcript = (
     <section
       className="flex min-h-0 min-w-0 flex-1 flex-col gap-3"
       aria-label={t('title', { name })}
@@ -579,6 +601,8 @@ export function ChatPanel({
                   ) : null}
                   <ChatTranscriptRow
                     message={message}
+                    onOpenThread={thread.openThread}
+                    threadOpen={thread.root?.id === message.id}
                     workspaceId={workspaceId}
                     role={effectiveRole}
                     secretControl={secretControl}
@@ -814,5 +838,32 @@ export function ChatPanel({
         </div>
       ) : null}
     </section>
+  );
+
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 gap-3">
+      {transcript}
+      {thread.root && conversationId && (
+        <ThreadPanel
+          key={thread.root.id}
+          workspaceId={workspaceId}
+          userId={userId}
+          conversationPath={conversationPath}
+          root={thread.root}
+          role={effectiveRole}
+          canPost={canChat}
+          floating={!isSlack && !expandHistory}
+          secretControl={secretControl}
+          speaker={(message) =>
+            message.senderType === 'bot'
+              ? { name, avatarSeed }
+              : { name: tTeam('you') }
+          }
+          botName={() => name}
+          onChanged={refreshHistory}
+          onClose={thread.closeThread}
+        />
+      )}
+    </div>
   );
 }

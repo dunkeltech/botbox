@@ -193,7 +193,7 @@ func NoteClaim(ctx context.Context, q *db.Queries, workspaceID, conversationID p
 }
 
 // Preface is the group brief for one bot turn. A direct message returns an empty string.
-func Preface(ctx context.Context, q *db.Queries, workspaceID, conversationID, botID pgtype.UUID, now time.Time) (string, error) {
+func Preface(ctx context.Context, q *db.Queries, workspaceID, conversationID, botID pgtype.UUID, thread bool, now time.Time) (string, error) {
 	group, err := q.GetGroup(ctx, db.GetGroupParams{WorkspaceID: workspaceID, ID: conversationID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
@@ -206,17 +206,28 @@ func Preface(ctx context.Context, q *db.Queries, workspaceID, conversationID, bo
 		return "", err
 	}
 	roster := rosterFrom(members)
-	transcript, err := q.ListGroupTranscript(ctx, db.ListGroupTranscriptParams{WorkspaceID: workspaceID, ConversationID: conversationID})
-	if err != nil {
-		return "", err
-	}
-	recent := transcript
-	if len(recent) > 50 {
-		recent = recent[len(recent)-50:]
-	}
-	lines := make([]orchestrator.ContextMessage, 0, len(recent))
-	for _, row := range recent {
-		lines = append(lines, orchestrator.ContextMessage{Speaker: speakerName(roster, row), Body: row.Content})
+	var lines []orchestrator.ContextMessage
+	var progress string
+	if !thread {
+		transcript, err := q.ListGroupTranscript(ctx, db.ListGroupTranscriptParams{WorkspaceID: workspaceID, ConversationID: conversationID})
+		if err != nil {
+			return "", err
+		}
+		if len(transcript) > 50 {
+			transcript = transcript[len(transcript)-50:]
+		}
+		lines = make([]orchestrator.ContextMessage, 0, len(transcript))
+		for _, row := range transcript {
+			lines = append(lines, orchestrator.ContextMessage{Speaker: speakerName(roster, row), Body: row.Content})
+		}
+		progress, err = openInputProgress(ctx, q, workspaceID, conversationID, botID, now)
+		if err != nil {
+			return "", err
+		}
+	} else {
+		// Keep group rules without including unrelated chat or handoffs.
+		group.Summary = ""
+		group.BotTalk = false
 	}
 	var rules []askRule
 	if len(group.AskBefore) > 0 {
@@ -227,10 +238,6 @@ func Preface(ctx context.Context, q *db.Queries, workspaceID, conversationID, bo
 	ask := make([]orchestrator.AskRule, 0, len(rules))
 	for _, rule := range rules {
 		ask = append(ask, orchestrator.AskRule{Kind: rule.Kind, Label: rule.Label})
-	}
-	progress, err := openInputProgress(ctx, q, workspaceID, conversationID, botID, now)
-	if err != nil {
-		return "", err
 	}
 	return orchestrator.BuildContext(orchestrator.ContextInput{
 		InputProgress: progress,

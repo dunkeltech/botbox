@@ -105,6 +105,7 @@ type CreateInput struct {
 	// turn ends, so it is saved here, before the card and in the same
 	// transaction, to keep the transcript in the order the bot wrote it.
 	PrecedingReply string
+	ThreadRootID   pgtype.UUID
 }
 
 // CreateResult holds a new request and card, or safe guidance to try a saved credential.
@@ -347,7 +348,7 @@ func CreateRequest(ctx context.Context, pool *pgxpool.Pool, in CreateInput) (Cre
 		return CreateResult{}, err
 	}
 
-	if err = savePrecedingReply(ctx, q, wsPG, convPG, botPG, in.PrecedingReply); err != nil {
+	if err = savePrecedingReply(ctx, q, wsPG, convPG, botPG, in.ThreadRootID, in.PrecedingReply); err != nil {
 		return CreateResult{}, err
 	}
 	msgID := uuid.New()
@@ -357,6 +358,7 @@ func CreateRequest(ctx context.Context, pool *pgxpool.Pool, in CreateInput) (Cre
 		ConversationID: convPG,
 		SenderType:     "bot",
 		SenderBotID:    botPG,
+		ThreadRootID:   in.ThreadRootID,
 		Kind:           "secret_request",
 		Content:        reason,
 		Metadata:       cardJSON,
@@ -1119,7 +1121,7 @@ func secretRuleName(adapterID string, reqID pgtype.UUID) string {
 
 // savePrecedingReply stores the bot text written before a secret request so it
 // gets a lower message position than the request card.
-func savePrecedingReply(ctx context.Context, q *db.Queries, ws, conv, bot pgtype.UUID, content string) error {
+func savePrecedingReply(ctx context.Context, q *db.Queries, ws, conv, bot, threadRootID pgtype.UUID, content string) error {
 	if strings.TrimSpace(content) == "" {
 		return nil
 	}
@@ -1129,6 +1131,7 @@ func savePrecedingReply(ctx context.Context, q *db.Queries, ws, conv, bot pgtype
 		ConversationID: conv,
 		SenderType:     "bot",
 		SenderBotID:    bot,
+		ThreadRootID:   threadRootID,
 		Kind:           "text",
 		Content:        content,
 		Metadata:       []byte("{}"),

@@ -121,8 +121,8 @@ func (q *Queries) CreateBotTurn(ctx context.Context, arg CreateBotTurnParams) (B
 }
 
 const createChatMessage = `-- name: CreateChatMessage :one
-INSERT INTO messages(id,workspace_id,conversation_id,sender_type,sender_user_id,sender_bot_id,kind,content,metadata)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, position, workspace_id, conversation_id, sender_type, sender_user_id, sender_bot_id, kind, content, metadata, created_at
+INSERT INTO messages(id,workspace_id,conversation_id,sender_type,sender_user_id,sender_bot_id,kind,content,metadata,thread_root_id)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, position, workspace_id, conversation_id, sender_type, sender_user_id, sender_bot_id, kind, content, metadata, created_at, thread_root_id
 `
 
 type CreateChatMessageParams struct {
@@ -135,6 +135,7 @@ type CreateChatMessageParams struct {
 	Kind           string      `json:"kind"`
 	Content        string      `json:"content"`
 	Metadata       []byte      `json:"metadata"`
+	ThreadRootID   pgtype.UUID `json:"thread_root_id"`
 }
 
 func (q *Queries) CreateChatMessage(ctx context.Context, arg CreateChatMessageParams) (Message, error) {
@@ -148,6 +149,7 @@ func (q *Queries) CreateChatMessage(ctx context.Context, arg CreateChatMessagePa
 		arg.Kind,
 		arg.Content,
 		arg.Metadata,
+		arg.ThreadRootID,
 	)
 	var i Message
 	err := row.Scan(
@@ -162,6 +164,7 @@ func (q *Queries) CreateChatMessage(ctx context.Context, arg CreateChatMessagePa
 		&i.Content,
 		&i.Metadata,
 		&i.CreatedAt,
+		&i.ThreadRootID,
 	)
 	return i, err
 }
@@ -420,8 +423,40 @@ func (q *Queries) GetPrivateConversation(ctx context.Context, arg GetPrivateConv
 	return i, err
 }
 
+const getThreadRoot = `-- name: GetThreadRoot :one
+SELECT id, position, workspace_id, conversation_id, sender_type, sender_user_id, sender_bot_id, kind, content, metadata, created_at, thread_root_id FROM messages
+WHERE workspace_id=$1 AND conversation_id=$2 AND id=$3
+  AND thread_root_id IS NULL AND kind='text' AND sender_type IN ('user','bot')
+`
+
+type GetThreadRootParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	ConversationID pgtype.UUID `json:"conversation_id"`
+	ID             pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) GetThreadRoot(ctx context.Context, arg GetThreadRootParams) (Message, error) {
+	row := q.db.QueryRow(ctx, getThreadRoot, arg.WorkspaceID, arg.ConversationID, arg.ID)
+	var i Message
+	err := row.Scan(
+		&i.ID,
+		&i.Position,
+		&i.WorkspaceID,
+		&i.ConversationID,
+		&i.SenderType,
+		&i.SenderUserID,
+		&i.SenderBotID,
+		&i.Kind,
+		&i.Content,
+		&i.Metadata,
+		&i.CreatedAt,
+		&i.ThreadRootID,
+	)
+	return i, err
+}
+
 const getTurnMessage = `-- name: GetTurnMessage :one
-SELECT id, position, workspace_id, conversation_id, sender_type, sender_user_id, sender_bot_id, kind, content, metadata, created_at FROM messages WHERE workspace_id=$1 AND id=$2
+SELECT id, position, workspace_id, conversation_id, sender_type, sender_user_id, sender_bot_id, kind, content, metadata, created_at, thread_root_id FROM messages WHERE workspace_id=$1 AND id=$2
 `
 
 type GetTurnMessageParams struct {
@@ -444,6 +479,7 @@ func (q *Queries) GetTurnMessage(ctx context.Context, arg GetTurnMessageParams) 
 		&i.Content,
 		&i.Metadata,
 		&i.CreatedAt,
+		&i.ThreadRootID,
 	)
 	return i, err
 }
@@ -489,13 +525,16 @@ func (q *Queries) IsBotSessionBusy(ctx context.Context, arg IsBotSessionBusyPara
 }
 
 const listChatMessages = `-- name: ListChatMessages :many
-SELECT id, position, workspace_id, conversation_id, sender_type, sender_user_id, sender_bot_id, kind, content, metadata, created_at FROM messages WHERE workspace_id=$1 AND conversation_id=$2
-AND position < $3::bigint ORDER BY position DESC LIMIT $4::int
+SELECT id, position, workspace_id, conversation_id, sender_type, sender_user_id, sender_bot_id, kind, content, metadata, created_at, thread_root_id FROM messages WHERE workspace_id=$1 AND conversation_id=$2
+AND (thread_root_id = $3::uuid
+     OR ($3 IS NULL AND thread_root_id IS NULL))
+AND position < $4::bigint ORDER BY position DESC LIMIT $5::int
 `
 
 type ListChatMessagesParams struct {
 	WorkspaceID    pgtype.UUID `json:"workspace_id"`
 	ConversationID pgtype.UUID `json:"conversation_id"`
+	ThreadRootID   pgtype.UUID `json:"thread_root_id"`
 	BeforePosition int64       `json:"before_position"`
 	PageLimit      int32       `json:"page_limit"`
 }
@@ -504,6 +543,7 @@ func (q *Queries) ListChatMessages(ctx context.Context, arg ListChatMessagesPara
 	rows, err := q.db.Query(ctx, listChatMessages,
 		arg.WorkspaceID,
 		arg.ConversationID,
+		arg.ThreadRootID,
 		arg.BeforePosition,
 		arg.PageLimit,
 	)
@@ -526,6 +566,7 @@ func (q *Queries) ListChatMessages(ctx context.Context, arg ListChatMessagesPara
 			&i.Content,
 			&i.Metadata,
 			&i.CreatedAt,
+			&i.ThreadRootID,
 		); err != nil {
 			return nil, err
 		}
@@ -539,12 +580,18 @@ func (q *Queries) ListChatMessages(ctx context.Context, arg ListChatMessagesPara
 
 const listConversationTurns = `-- name: ListConversationTurns :many
 SELECT t.id, t.position, t.workspace_id, t.bot_id, t.conversation_id, t.message_id, t.status, t.error_code, t.created_at, t.updated_at, t.continuation_prompt, t.stop_requested, t.heartbeat_at, t.run_deadline_at, t.budget_stopped, (SELECT count(*) FROM bot_turns q WHERE q.workspace_id=t.workspace_id AND q.bot_id=t.bot_id AND q.status IN ('queued','running') AND q.position<t.position)::bigint AS queue_ahead
-FROM bot_turns t WHERE t.workspace_id=$1 AND t.conversation_id=$2 ORDER BY t.position DESC LIMIT 100
+FROM bot_turns t
+JOIN messages m ON m.workspace_id=t.workspace_id AND m.conversation_id=t.conversation_id AND m.id=t.message_id
+WHERE t.workspace_id=$1 AND t.conversation_id=$2
+  AND (m.thread_root_id = $3::uuid
+       OR ($3 IS NULL AND m.thread_root_id IS NULL))
+ORDER BY t.position DESC LIMIT 100
 `
 
 type ListConversationTurnsParams struct {
 	WorkspaceID    pgtype.UUID `json:"workspace_id"`
 	ConversationID pgtype.UUID `json:"conversation_id"`
+	ThreadRootID   pgtype.UUID `json:"thread_root_id"`
 }
 
 type ListConversationTurnsRow struct {
@@ -567,7 +614,7 @@ type ListConversationTurnsRow struct {
 }
 
 func (q *Queries) ListConversationTurns(ctx context.Context, arg ListConversationTurnsParams) ([]ListConversationTurnsRow, error) {
-	rows, err := q.db.Query(ctx, listConversationTurns, arg.WorkspaceID, arg.ConversationID)
+	rows, err := q.db.Query(ctx, listConversationTurns, arg.WorkspaceID, arg.ConversationID, arg.ThreadRootID)
 	if err != nil {
 		return nil, err
 	}
@@ -738,8 +785,103 @@ func (q *Queries) ListRunningBotActivity(ctx context.Context, workspaceID pgtype
 	return items, nil
 }
 
+const listThreadReplyCounts = `-- name: ListThreadReplyCounts :many
+SELECT thread_root_id, count(*)::bigint AS reply_count
+FROM messages
+WHERE workspace_id=$1 AND conversation_id=$2
+  AND thread_root_id=ANY($3::uuid[]) AND kind='text'
+GROUP BY thread_root_id
+`
+
+type ListThreadReplyCountsParams struct {
+	WorkspaceID    pgtype.UUID   `json:"workspace_id"`
+	ConversationID pgtype.UUID   `json:"conversation_id"`
+	RootIds        []pgtype.UUID `json:"root_ids"`
+}
+
+type ListThreadReplyCountsRow struct {
+	ThreadRootID pgtype.UUID `json:"thread_root_id"`
+	ReplyCount   int64       `json:"reply_count"`
+}
+
+func (q *Queries) ListThreadReplyCounts(ctx context.Context, arg ListThreadReplyCountsParams) ([]ListThreadReplyCountsRow, error) {
+	rows, err := q.db.Query(ctx, listThreadReplyCounts, arg.WorkspaceID, arg.ConversationID, arg.RootIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListThreadReplyCountsRow
+	for rows.Next() {
+		var i ListThreadReplyCountsRow
+		if err := rows.Scan(&i.ThreadRootID, &i.ReplyCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listThreadTurnContext = `-- name: ListThreadTurnContext :many
+SELECT id, position, workspace_id, conversation_id, sender_type, sender_user_id, sender_bot_id, kind, content, metadata, created_at, thread_root_id FROM messages WHERE workspace_id=$1 AND conversation_id=$2 AND kind='text'
+AND thread_root_id = $3::uuid
+AND (position <= $4::bigint OR sender_type='bot')
+ORDER BY (position = $4) DESC, position DESC LIMIT 50
+`
+
+type ListThreadTurnContextParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	ConversationID pgtype.UUID `json:"conversation_id"`
+	ThreadRootID   pgtype.UUID `json:"thread_root_id"`
+	UpToPosition   int64       `json:"up_to_position"`
+}
+
+// A bot can finish an earlier thread turn after the next reply is already stored.
+// Include that bot output while keeping the trigger first and later human replies out.
+func (q *Queries) ListThreadTurnContext(ctx context.Context, arg ListThreadTurnContextParams) ([]Message, error) {
+	rows, err := q.db.Query(ctx, listThreadTurnContext,
+		arg.WorkspaceID,
+		arg.ConversationID,
+		arg.ThreadRootID,
+		arg.UpToPosition,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Message
+	for rows.Next() {
+		var i Message
+		if err := rows.Scan(
+			&i.ID,
+			&i.Position,
+			&i.WorkspaceID,
+			&i.ConversationID,
+			&i.SenderType,
+			&i.SenderUserID,
+			&i.SenderBotID,
+			&i.Kind,
+			&i.Content,
+			&i.Metadata,
+			&i.CreatedAt,
+			&i.ThreadRootID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTurnContext = `-- name: ListTurnContext :many
-SELECT id, position, workspace_id, conversation_id, sender_type, sender_user_id, sender_bot_id, kind, content, metadata, created_at FROM messages WHERE workspace_id=$1 AND conversation_id=$2 AND position <= $3::bigint AND kind='text' ORDER BY position DESC LIMIT 50
+SELECT id, position, workspace_id, conversation_id, sender_type, sender_user_id, sender_bot_id, kind, content, metadata, created_at, thread_root_id FROM messages WHERE workspace_id=$1 AND conversation_id=$2 AND kind='text'
+AND thread_root_id IS NULL AND position <= $3::bigint
+ORDER BY position DESC LIMIT 50
 `
 
 type ListTurnContextParams struct {
@@ -769,6 +911,7 @@ func (q *Queries) ListTurnContext(ctx context.Context, arg ListTurnContextParams
 			&i.Content,
 			&i.Metadata,
 			&i.CreatedAt,
+			&i.ThreadRootID,
 		); err != nil {
 			return nil, err
 		}
@@ -956,6 +1099,31 @@ func (q *Queries) StartBotTurn(ctx context.Context, arg StartBotTurnParams) erro
 		arg.RunDeadlineAt,
 	)
 	return err
+}
+
+const threadBotIsMember = `-- name: ThreadBotIsMember :one
+SELECT EXISTS (
+  SELECT 1 FROM conversations c
+  WHERE c.workspace_id=$1 AND c.id=$2
+    AND (c.bot_id=$3::uuid OR EXISTS (
+      SELECT 1 FROM conversation_members cm
+      WHERE cm.workspace_id=c.workspace_id AND cm.conversation_id=c.id
+        AND cm.member_type='bot' AND cm.member_id=$3::uuid
+    ))
+)::boolean
+`
+
+type ThreadBotIsMemberParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+	BotID       pgtype.UUID `json:"bot_id"`
+}
+
+func (q *Queries) ThreadBotIsMember(ctx context.Context, arg ThreadBotIsMemberParams) (bool, error) {
+	row := q.db.QueryRow(ctx, threadBotIsMember, arg.WorkspaceID, arg.ID, arg.BotID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const touchBotTurnHeartbeat = `-- name: TouchBotTurnHeartbeat :exec

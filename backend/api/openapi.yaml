@@ -439,14 +439,16 @@ paths:
       security: [{bearerAuth: []}]
       parameters:
         - {name: before, in: query, schema: {type: integer, format: int64, minimum: 1}}
+        - {name: thread, in: query, schema: {type: string, format: uuid}, description: Load replies to this message in the same conversation.}
       responses:
         '200':
-          description: Paginated private history and current turn state
+          description: Paginated private history or thread replies with current turn state
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ChatHistory'}
+        '400': {description: Invalid history cursor or thread identifier}
         '401': {description: Authentication required}
-        '404': {description: Private conversation not found}
+        '404': {description: Private conversation or thread not found}
     post:
       operationId: sendChatMessage
       security: [{bearerAuth: []}]
@@ -457,15 +459,15 @@ paths:
             schema: {$ref: '#/components/schemas/SendChatMessageRequest'}
       responses:
         '202':
-          description: Persisted and queued
+          description: Persisted and queued for the conversation bot when applicable
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ChatMessage'}
         '400': {description: Invalid message}
         '401': {description: Authentication required}
         '403': {description: Viewers cannot send messages}
-        '404': {description: Private conversation not found}
-        '409': {description: Request ID reused with different content}
+        '404': {description: Private conversation or thread not found}
+        '409': {description: Request ID already used for a different message}
         '429': {description: Message rate limit or bot queue capacity exceeded}
         '503': {description: Queue unavailable}
   /api/workspaces/{workspaceID}/conversations/{conversationID}/turns/{turnID}/stop:
@@ -592,14 +594,16 @@ paths:
       security: [{bearerAuth: []}]
       parameters:
         - {name: before, in: query, schema: {type: integer, format: int64, minimum: 1}}
+        - {name: thread, in: query, schema: {type: string, format: uuid}, description: Load replies to this message in the same conversation.}
       responses:
         '200':
-          description: Group history
+          description: Paginated group history or thread replies
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ChatHistory'}
+        '400': {description: Invalid history cursor or thread identifier}
         '401': {description: Authentication required}
-        '404': {description: Group not found}
+        '404': {description: Group or thread not found}
     post:
       operationId: sendGroupMessage
       security: [{bearerAuth: []}]
@@ -617,7 +621,7 @@ paths:
         '400': {description: Invalid message}
         '401': {description: Authentication required}
         '403': {description: Viewers cannot post}
-        '404': {description: Group not found}
+        '404': {description: Group or thread not found}
         '409': {description: Request id reused with different content}
         '429': {description: Message rate limit exceeded}
   /api/workspaces/{workspaceID}/groups/{groupID}/turns/{turnID}/stop:
@@ -3492,6 +3496,8 @@ components:
         # A group transcript has several speakers. The ids are omitted for system rows.
         senderUserId: {type: string, format: uuid}
         senderBotId: {type: string, format: uuid}
+        threadRootId: {type: string, format: uuid, description: Parent message for a thread reply.}
+        replyCount: {type: integer, format: int64, minimum: 0, description: Number of text replies to this message.}
         kind: {type: string, enum: [text, tool, system, card, approval, secret_request, progress, team_status, memory, guardrail]}
         content: {type: string}
         secretRequest: {$ref: '#/components/schemas/SecretRequestSummary'}
@@ -3665,12 +3671,15 @@ components:
         messages: {type: array, items: {$ref: '#/components/schemas/ChatMessage'}}
         turns: {type: array, items: {$ref: '#/components/schemas/ChatTurn'}}
         hasMore: {type: boolean}
+        threadRoot: {$ref: '#/components/schemas/ChatMessage'}
+        threadBotId: {type: string, format: uuid, description: Current bot participant in this thread.}
     SendChatMessageRequest:
       type: object
       required: [id, content]
       properties:
         id: {type: string, format: uuid}
         content: {type: string, minLength: 1, maxLength: 8192}
+        threadRootId: {type: string, format: uuid, description: Reply to a top-level text message in this conversation.}
     AskBeforeRule:
       type: object
       required: [kind]

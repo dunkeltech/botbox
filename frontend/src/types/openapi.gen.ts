@@ -1754,6 +1754,16 @@ export interface components {
       senderUserId?: string;
       /** Format: uuid */
       senderBotId?: string;
+      /**
+       * Format: uuid
+       * @description Parent message for a thread reply.
+       */
+      threadRootId?: string;
+      /**
+       * Format: int64
+       * @description Number of text replies to this message.
+       */
+      replyCount?: number;
       /** @enum {string} */
       kind:
         | 'text'
@@ -1972,11 +1982,22 @@ export interface components {
       messages: components['schemas']['ChatMessage'][];
       turns: components['schemas']['ChatTurn'][];
       hasMore?: boolean;
+      threadRoot?: components['schemas']['ChatMessage'];
+      /**
+       * Format: uuid
+       * @description Current bot participant in this thread.
+       */
+      threadBotId?: string;
     };
     SendChatMessageRequest: {
       /** Format: uuid */
       id: string;
       content: string;
+      /**
+       * Format: uuid
+       * @description Reply to a top-level text message in this conversation.
+       */
+      threadRootId?: string;
     };
     AskBeforeRule: {
       /** @enum {string} */
@@ -4240,6 +4261,8 @@ export interface operations {
     parameters: {
       query?: {
         before?: number;
+        /** @description Load replies to this message in the same conversation. */
+        thread?: string;
       };
       header?: never;
       path: {
@@ -4250,7 +4273,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Paginated private history and current turn state */
+      /** @description Paginated private history or thread replies with current turn state */
       200: {
         headers: {
           [name: string]: unknown;
@@ -4259,6 +4282,13 @@ export interface operations {
           'application/json': components['schemas']['ChatHistory'];
         };
       };
+      /** @description Invalid history cursor or thread identifier */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Authentication required */
       401: {
         headers: {
@@ -4266,7 +4296,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description Private conversation not found */
+      /** @description Private conversation or thread not found */
       404: {
         headers: {
           [name: string]: unknown;
@@ -4291,7 +4321,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Persisted and queued */
+      /** @description Persisted and queued for the conversation bot when applicable */
       202: {
         headers: {
           [name: string]: unknown;
@@ -4321,14 +4351,14 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description Private conversation not found */
+      /** @description Private conversation or thread not found */
       404: {
         headers: {
           [name: string]: unknown;
         };
         content?: never;
       };
-      /** @description Request ID reused with different content */
+      /** @description Request ID already used for a different message */
       409: {
         headers: {
           [name: string]: unknown;
@@ -4737,6 +4767,8 @@ export interface operations {
     parameters: {
       query?: {
         before?: number;
+        /** @description Load replies to this message in the same conversation. */
+        thread?: string;
       };
       header?: never;
       path: {
@@ -4747,7 +4779,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Group history */
+      /** @description Paginated group history or thread replies */
       200: {
         headers: {
           [name: string]: unknown;
@@ -4756,6 +4788,13 @@ export interface operations {
           'application/json': components['schemas']['ChatHistory'];
         };
       };
+      /** @description Invalid history cursor or thread identifier */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Authentication required */
       401: {
         headers: {
@@ -4763,7 +4802,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description Group not found */
+      /** @description Group or thread not found */
       404: {
         headers: {
           [name: string]: unknown;
@@ -4818,7 +4857,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description Group not found */
+      /** @description Group or thread not found */
       404: {
         headers: {
           [name: string]: unknown;
