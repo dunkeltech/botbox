@@ -132,6 +132,7 @@ export function ChatPanel({
   transcriptQuery = '',
   variant = 'session',
   hideHeader = false,
+  expandHistory = false,
   selectedToolTurnKey = null,
   onInspectToolTurn,
   onToolTraceChange,
@@ -152,6 +153,8 @@ export function ChatPanel({
   variant?: 'session' | 'slack';
   /** Hide the panel heading when wrapped inside a parent header (e.g. Session card or DM header). */
   hideHeader?: boolean;
+  /** Let the transcript fill a height-constrained workspace chat view. */
+  expandHistory?: boolean;
   /** Highlighted turn key currently focused in the Tool Calls sidebar. */
   selectedToolTurnKey?: string | null;
   /** Open and focus the given tool turn in the parent sidebar or workspace tab. */
@@ -537,7 +540,7 @@ export function ChatPanel({
             onScroll={onScroll}
             onLoadCapture={onMediaLoad}
             className={`relative flex min-h-[220px] flex-1 flex-col gap-3 overflow-y-auto pr-1 ${
-              isSlack ? '' : 'max-h-[480px]'
+              isSlack || expandHistory ? '' : 'max-h-[480px]'
             }`}
             role="log"
             aria-label={t('history')}

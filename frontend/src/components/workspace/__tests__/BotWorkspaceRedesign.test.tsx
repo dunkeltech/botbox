@@ -366,6 +366,80 @@ describe('BotWorkspaceView redesign, loading skeleton, and desktop fullscreen', 
     ).not.toBeInTheDocument();
   });
 
+  it('defaults to Computer and keeps the same chat and draft when the desktop is hidden', async () => {
+    const fetchMock = stubWorkspaceFetch();
+
+    renderWorkspace();
+
+    const views = await screen.findByRole('group', { name: 'Workspace view' });
+    const computer = within(views).getByRole('button', { name: 'Computer' });
+    const chat = within(views).getByRole('button', { name: 'Chat' });
+    expect(computer).toHaveAttribute('aria-pressed', 'true');
+    expect(chat).toHaveAttribute('aria-pressed', 'false');
+
+    await waitFor(() => expect(rfbInstances).toHaveLength(1));
+    expect(screen.getByTestId('vnc-stage')).toBeInTheDocument();
+
+    const composer = screen.getByRole('textbox', {
+      name: enMessages.chat.message,
+    });
+    const history = screen.getByRole('log', { name: enMessages.chat.history });
+    fireEvent.change(composer, { target: { value: 'Draft for Atlas' } });
+    fireEvent.click(chat);
+
+    expect(chat).toHaveAttribute('aria-pressed', 'true');
+    expect(computer).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByTestId('vnc-stage')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('region', { name: 'Atlas computer' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(rfbInstances[0]?.disconnect).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('log', { name: enMessages.chat.history })).toBe(
+      history,
+    );
+    expect(screen.getByRole('textbox', { name: enMessages.chat.message })).toBe(
+      composer,
+    );
+    expect(composer).toHaveValue('Draft for Atlas');
+
+    fireEvent.click(computer);
+
+    await waitFor(() => expect(rfbInstances).toHaveLength(2));
+    expect(computer).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('vnc-stage')).toBeInTheDocument();
+    expect(composer).toHaveValue('Draft for Atlas');
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url]) => url === '/api/workspaces/ws-1/bots/bot-1/dm',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('keeps a viewer read-only in the Chat view even when the sandbox is stopped', async () => {
+    const fetchMock = stubWorkspaceFetch({
+      role: 'viewer',
+      env: makeEnv({ status: 'stopped', envId: '' }),
+    });
+
+    renderWorkspace();
+
+    const views = await screen.findByRole('group', { name: 'Workspace view' });
+    fireEvent.click(within(views).getByRole('button', { name: 'Chat' }));
+
+    expect(
+      screen.getByRole('textbox', { name: enMessages.chat.message }),
+    ).toBeDisabled();
+    expect(
+      screen.queryByRole('region', { name: 'Atlas computer' }),
+    ).not.toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url]) => url === '/api/workspaces/ws-1/bots/bot-1/vnc-ticket',
+      ),
+    ).toBe(false);
+  });
+
   it('keeps Fullscreen disabled when the sandbox is stopped', async () => {
     stubWorkspaceFetch({ env: makeEnv({ status: 'stopped', envId: '' }) });
 

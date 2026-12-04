@@ -727,6 +727,15 @@ describe('Tool calls sidebar (Proposal 1)', () => {
     });
     expect(screen.getByText('Using Bash')).toBeInTheDocument();
     expect(screen.getByText('Preparing desktop tools')).toBeInTheDocument();
+
+    const views = screen.getByRole('group', { name: 'Workspace view' });
+    const chat = within(views).getByRole('button', { name: 'Chat' });
+    fireEvent.click(chat);
+    fireEvent.click(chip);
+
+    const chatTrace = screen.getByRole('dialog', { name: 'Tool calls trace' });
+    expect(within(chatTrace).getByText('Using Bash')).toBeInTheDocument();
+    expect(chat).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('shows guardrail details only in Tool calls even with legacy inline notices', async () => {

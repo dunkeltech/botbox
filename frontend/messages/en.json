@@ -990,6 +990,7 @@
   },
   "workspace": {
     "eyebrow": "Bot workspace",
+    "viewLabel": "Workspace view",
     "backToFleet": "All bots",
     "settingsLink": "Settings",
     "egressChip": "Egress proxy · {count, plural, =1 {# secret} other {# secrets}}",
