@@ -78,8 +78,12 @@ function extractBotId(pathname: string): string | null {
 
 export interface AppShellProps {
   children: ReactNode;
-  /** Standard light header + 1360px container, or full-bleed dark Team chat bar. */
-  variant?: 'default' | 'team';
+  /**
+   * `default`: 1360px container that scrolls with the page. `team`: full-bleed
+   * Team chat bar. `workspace`: the whole window, width and height, with no
+   * footer, so the bot workspace scrolls inside its panels like Team chat.
+   */
+  variant?: 'default' | 'team' | 'workspace';
 }
 
 /**
@@ -250,6 +254,7 @@ export function AppShell({ children, variant = 'default' }: AppShellProps) {
 
   const activeBotId = extractBotId(pathname);
   const isTeam = variant === 'team';
+  const isWorkspace = variant === 'workspace';
 
   const navItems = [
     {
@@ -385,7 +390,9 @@ export function AppShell({ children, variant = 'default' }: AppShellProps) {
         className={
           isTeam
             ? 'flex h-screen min-h-[600px] flex-col overflow-hidden bg-paper text-ink'
-            : 'flex min-h-screen flex-col bg-paper-2 text-ink'
+            : isWorkspace
+              ? 'flex h-dvh min-h-[600px] flex-col overflow-hidden bg-paper-2 text-ink'
+              : 'flex min-h-screen flex-col bg-paper-2 text-ink'
         }
       >
         <header className="relative z-30 shrink-0 bg-terminal text-on-dark">
@@ -570,6 +577,11 @@ export function AppShell({ children, variant = 'default' }: AppShellProps) {
 
         {isTeam ? (
           <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            {children}
+          </main>
+        ) : isWorkspace ? (
+          // Below lg the content still scrolls here; on lg it fits the window.
+          <main className="flex min-h-0 w-full flex-1 flex-col overflow-y-auto px-4 py-4 sm:px-6 lg:py-5">
             {children}
           </main>
         ) : (

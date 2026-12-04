@@ -519,6 +519,31 @@ describe('BotWorkspaceView redesign, loading skeleton, and desktop fullscreen', 
     ).toHaveLength(1);
   });
 
+  it('fits both views to the window instead of fixed heights and widths', async () => {
+    stubWorkspaceFetch();
+    renderWorkspace();
+    await waitFor(() => expect(rfbInstances).toHaveLength(1));
+
+    // Split: the desktop keeps 16:10 inside the free height of its column.
+    const stageBox = screen.getByTestId('vnc-stage').parentElement;
+    expect(stageBox).toHaveClass('mx-auto', 'lg:max-w-[calc(100cqh*1.6)]');
+    expect(
+      stageBox?.closest('.lg\\:\\[container-type\\:size\\]'),
+    ).not.toBeNull();
+    const history = screen.getByRole('log', { name: enMessages.chat.history });
+    expect(history).not.toHaveClass('max-h-[480px]');
+
+    // Chat: the transcript uses the card's full width and the panels stretch.
+    await openChatView();
+    expect(history.closest('.max-w-\\[760px\\]')).toBeNull();
+    expect(history).not.toHaveClass('max-h-[480px]');
+    const strip = screen.getByRole('complementary', {
+      name: 'Atlas computer activity',
+    });
+    expect(strip).toHaveClass('min-h-0');
+    expect(strip.className).not.toMatch(/h-\[clamp/);
+  });
+
   it('keeps a viewer read-only in the Chat view even when the sandbox is stopped', async () => {
     const fetchMock = stubWorkspaceFetch({
       role: 'viewer',

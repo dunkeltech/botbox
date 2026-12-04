@@ -12,6 +12,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import { type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import BotWorkspacePage from '@/app/bots/[botId]/page';
 import FleetPage from '@/app/page';
 import TeamPage from '@/app/team/page';
 import { QueryProvider } from '@/components/providers/QueryProvider';
@@ -24,6 +25,11 @@ import enMessages from '../../messages/en.json';
 const mockPush = vi.fn();
 const mockReplace = vi.fn();
 let mockPathname = '/';
+
+// The workspace view needs live sandbox endpoints; these tests cover only its page frame.
+vi.mock('@/components/workspace/BotWorkspaceView', () => ({
+  BotWorkspaceView: () => <div>bot-workspace-view</div>,
+}));
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
@@ -288,6 +294,50 @@ describe('Horizontal top navigation shell and Fleet dashboard', () => {
       within(nav).getByRole('link', { name: enMessages.shell.navSecrets }),
     ).toHaveAttribute('href', '/bots/bot-1/secrets');
   });
+
+  it.each([
+    ['other pages keep', <AppShell key="fleet">fleet-body</AppShell>, false],
+    ['the bot workspace fills', <BotWorkspacePage key="bot" />, true],
+  ] as const)(
+    '%s the window instead of the 1360 px page',
+    async (_, page, fills) => {
+      mockPathname = '/bots/bot-1';
+      const session = makeSession();
+      installFetchMock((url) => {
+        if (url === '/api/setup/status') {
+          return jsonResponse(
+            { error: { code: 'setup.already_completed', message: 'done' } },
+            404,
+          );
+        }
+        if (url === '/api/auth/refresh') {
+          return jsonResponse(session, 200);
+        }
+        return jsonResponse({ approvals: [] }, 200);
+      });
+
+      renderWithProviders(page);
+
+      const main = await screen.findByRole('main');
+      const shell = main.parentElement;
+      // Side padding stays so content never touches the window edge.
+      expect(main).toHaveClass('px-4', 'sm:px-6');
+      if (fills) {
+        expect(main).not.toHaveClass('max-w-[1360px]');
+        expect(main).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto');
+        expect(shell).toHaveClass('h-dvh', 'overflow-hidden');
+        // Like Team chat, the window has no footer that would add a page scroll.
+        expect(screen.queryByRole('contentinfo')).toBeNull();
+      } else {
+        expect(main).toHaveClass('max-w-[1360px]');
+        expect(shell).toHaveClass('min-h-screen');
+        expect(shell).not.toHaveClass('h-dvh');
+        expect(screen.getByRole('contentinfo').firstElementChild).toHaveClass(
+          'max-w-[1360px]',
+        );
+      }
+    },
+  );
 
   it('filters Fleet bots by status tabs and degrades cleanly when optional endpoints fail', async () => {
     const session = makeSession();

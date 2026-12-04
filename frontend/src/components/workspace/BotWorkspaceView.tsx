@@ -758,7 +758,7 @@ export function BotWorkspaceView() {
         role={activeWorkspace.role}
         variant="session"
         hideHeader
-        expandHistory={!showComputer}
+        expandHistory
         threadHost={showComputer ? null : threadHost}
         onThreadOpenChange={setThreadOpen}
         closeThreadSignal={threadCloseSignal}
@@ -793,8 +793,8 @@ export function BotWorkspaceView() {
   );
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
+      <div className="flex shrink-0 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <Link
             href="/"
@@ -965,7 +965,7 @@ export function BotWorkspaceView() {
         />
       ) : null}
 
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-5">
+      <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1 lg:flex-row lg:items-stretch lg:gap-5">
         {!isFullscreen ? (
           <WorkspaceLayoutRail value={view} onChange={setView} />
         ) : null}
@@ -973,8 +973,8 @@ export function BotWorkspaceView() {
         <div
           className={
             showComputer
-              ? 'grid min-w-0 flex-1 gap-5 lg:min-h-[600px] lg:grid-cols-[400px_minmax(0,1fr)] lg:items-stretch'
-              : 'flex min-w-0 flex-1 flex-col gap-4 lg:flex-row lg:items-stretch'
+              ? 'grid min-w-0 flex-1 gap-5 lg:min-h-0 lg:grid-cols-[400px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:items-stretch'
+              : 'flex min-w-0 flex-1 flex-col gap-4 lg:min-h-0 lg:flex-row lg:items-stretch'
           }
         >
           {!isFullscreen && !showComputer ? (
@@ -989,8 +989,8 @@ export function BotWorkspaceView() {
             <Card
               className={
                 showComputer
-                  ? 'order-2 flex max-h-[40rem] min-h-0 flex-col gap-3 p-4 lg:order-none lg:max-h-[780px]'
-                  : 'flex h-[clamp(38rem,calc(100dvh-16rem),56rem)] min-w-0 flex-1 flex-col p-4 sm:p-5'
+                  ? 'order-2 flex max-h-[40rem] min-h-0 flex-col gap-3 p-4 lg:order-none lg:max-h-none'
+                  : 'flex h-[clamp(38rem,calc(100dvh-16rem),56rem)] min-w-0 flex-1 flex-col p-4 sm:p-5 lg:h-auto lg:min-h-0'
               }
             >
               {/* Keep one chat mounted so changing the layout keeps the draft and stream. */}
@@ -998,7 +998,7 @@ export function BotWorkspaceView() {
                 className={
                   showComputer
                     ? 'contents'
-                    : 'mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col gap-3'
+                    : 'flex min-h-0 w-full flex-1 flex-col gap-3'
                 }
               >
                 {sessionPanelContent}
@@ -1042,7 +1042,7 @@ export function BotWorkspaceView() {
             hidden={!showComputer}
             className={
               showComputer
-                ? 'order-1 flex min-w-0 flex-col gap-4 lg:order-none'
+                ? 'order-1 flex min-w-0 flex-col gap-4 lg:order-none lg:min-h-0'
                 : 'hidden'
             }
           >
@@ -1327,107 +1327,110 @@ export function BotWorkspaceView() {
                 </div>
               ) : null}
 
-              {activeTab === 'toolCalls' ? (
-                <div className="max-h-[560px] flex-1 overflow-y-auto p-4">
-                  <ToolCallsSidebar
-                    trace={toolTrace ?? EMPTY_TOOL_TRACE}
-                    selectedTurnKey={selectedToolTurnKey}
-                    onJumpToMessage={jumpToMessage}
+              <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                {activeTab === 'toolCalls' ? (
+                  <div className="max-h-[560px] flex-1 overflow-y-auto p-4 lg:max-h-none">
+                    <ToolCallsSidebar
+                      trace={toolTrace ?? EMPTY_TOOL_TRACE}
+                      selectedTurnKey={selectedToolTurnKey}
+                      onJumpToMessage={jumpToMessage}
+                    />
+                  </div>
+                ) : envStatus !== 'running' ? (
+                  <div className="flex min-h-[320px] flex-1 flex-col items-start justify-center gap-3 bg-paper-2 p-8">
+                    <h2 className="text-[22px] font-black text-ink">
+                      {t('computer.stoppedTitle')}
+                    </h2>
+                    <p className="max-w-lg text-[15px] leading-[1.6] text-ink-2">
+                      {t('computer.stoppedBody')}
+                    </p>
+                    {!canManage ? (
+                      <Alert tone="info">
+                        {t('computer.viewerStoppedNotice')}
+                      </Alert>
+                    ) : null}
+                  </div>
+                ) : desktopActive ? (
+                  <div
+                    className={
+                      isFullscreen
+                        ? 'flex min-h-0 flex-1 items-center justify-center overflow-auto bg-terminal p-3 sm:p-5'
+                        : 'lg:flex lg:min-h-[240px] lg:flex-1 lg:flex-col lg:justify-center lg:overflow-hidden lg:bg-terminal lg:[container-type:size]'
+                    }
+                  >
+                    <VncViewport
+                      hideHeader
+                      wsUrl={wsUrl}
+                      ticket={ticket?.ticket ?? ''}
+                      inControl={userHoldsControl}
+                      canTakeControl={canToggleControl}
+                      controlBusy={controlBusy}
+                      stageContainerClassName={
+                        isFullscreen
+                          ? userHoldsControl
+                            ? 'max-w-[calc((100vh-184px)*1.6)]'
+                            : 'max-w-[calc((100vh-116px)*1.6)]'
+                          : 'mx-auto lg:max-w-[calc(100cqh*1.6)]'
+                      }
+                      stageClassName={
+                        isFullscreen
+                          ? 'rounded-md border border-dark shadow-card-hover'
+                          : ''
+                      }
+                      onConnectionChange={setVncConnected}
+                      onConnectFailed={handleConnectFailed}
+                      showCursor={
+                        !userHoldsControl &&
+                        cursorPoint?.coordX != null &&
+                        cursorPoint.coordY != null
+                      }
+                      cursor={
+                        cursorPoint?.coordX != null &&
+                        cursorPoint.coordY != null
+                          ? {
+                              x: cursorPoint.coordX,
+                              y: cursorPoint.coordY,
+                              label: bot.name,
+                            }
+                          : null
+                      }
+                    />
+                  </div>
+                ) : activeTab === 'actions' ? (
+                  <ActionTimeline
+                    workspaceId={workspaceId}
+                    botId={bot.id}
+                    actions={desktopActions}
+                    retentionDays={retentionDays}
                   />
-                </div>
-              ) : envStatus !== 'running' ? (
-                <div className="flex min-h-[320px] flex-1 flex-col items-start justify-center gap-3 bg-paper-2 p-8">
-                  <h2 className="text-[22px] font-black text-ink">
-                    {t('computer.stoppedTitle')}
-                  </h2>
-                  <p className="max-w-lg text-[15px] leading-[1.6] text-ink-2">
-                    {t('computer.stoppedBody')}
-                  </p>
-                  {!canManage ? (
-                    <Alert tone="info">
-                      {t('computer.viewerStoppedNotice')}
-                    </Alert>
-                  ) : null}
-                </div>
-              ) : desktopActive ? (
-                <div
-                  className={
-                    isFullscreen
-                      ? 'flex min-h-0 flex-1 items-center justify-center overflow-auto bg-terminal p-3 sm:p-5'
-                      : ''
+                ) : null}
+
+                {/* Keep the terminal and editor state when users switch tabs. */}
+                <WorkspaceTerminal
+                  key={`terminal-${workspaceId}-${bot.id}`}
+                  active={
+                    showComputer &&
+                    envStatus === 'running' &&
+                    activeTab === 'terminal'
                   }
-                >
-                  <VncViewport
-                    hideHeader
-                    wsUrl={wsUrl}
-                    ticket={ticket?.ticket ?? ''}
-                    inControl={userHoldsControl}
-                    canTakeControl={canToggleControl}
-                    controlBusy={controlBusy}
-                    stageContainerClassName={
-                      isFullscreen
-                        ? userHoldsControl
-                          ? 'max-w-[calc((100vh-184px)*1.6)]'
-                          : 'max-w-[calc((100vh-116px)*1.6)]'
-                        : ''
-                    }
-                    stageClassName={
-                      isFullscreen
-                        ? 'rounded-md border border-dark shadow-card-hover'
-                        : ''
-                    }
-                    onConnectionChange={setVncConnected}
-                    onConnectFailed={handleConnectFailed}
-                    showCursor={
-                      !userHoldsControl &&
-                      cursorPoint?.coordX != null &&
-                      cursorPoint.coordY != null
-                    }
-                    cursor={
-                      cursorPoint?.coordX != null && cursorPoint.coordY != null
-                        ? {
-                            x: cursorPoint.coordX,
-                            y: cursorPoint.coordY,
-                            label: bot.name,
-                          }
-                        : null
-                    }
-                  />
-                </div>
-              ) : activeTab === 'actions' ? (
-                <ActionTimeline
                   workspaceId={workspaceId}
                   botId={bot.id}
-                  actions={desktopActions}
-                  retentionDays={retentionDays}
+                  canManage={canManage}
+                  onActionError={setActionErrorKey}
                 />
-              ) : null}
-
-              {/* Keep the terminal and editor state when users switch tabs. */}
-              <WorkspaceTerminal
-                key={`terminal-${workspaceId}-${bot.id}`}
-                active={
-                  showComputer &&
-                  envStatus === 'running' &&
-                  activeTab === 'terminal'
-                }
-                workspaceId={workspaceId}
-                botId={bot.id}
-                canManage={canManage}
-                onActionError={setActionErrorKey}
-              />
-              <WorkspaceFiles
-                key={`files-${workspaceId}-${bot.id}`}
-                active={
-                  showComputer &&
-                  envStatus === 'running' &&
-                  activeTab === 'files'
-                }
-                workspaceId={workspaceId}
-                botId={bot.id}
-                canManage={canManage}
-                onActionError={setActionErrorKey}
-              />
+                <WorkspaceFiles
+                  key={`files-${workspaceId}-${bot.id}`}
+                  active={
+                    showComputer &&
+                    envStatus === 'running' &&
+                    activeTab === 'files'
+                  }
+                  workspaceId={workspaceId}
+                  botId={bot.id}
+                  canManage={canManage}
+                  onActionError={setActionErrorKey}
+                />
+              </div>
 
               {isFullscreen ? (
                 fullscreenChatOpen ? (
@@ -1439,7 +1442,7 @@ export function BotWorkspaceView() {
                   </aside>
                 ) : null
               ) : (
-                <div className="grid gap-4 border-t border-line bg-paper px-4 py-3 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="grid shrink-0 gap-4 border-t border-line bg-paper px-4 py-3 sm:grid-cols-2 xl:grid-cols-4">
                   <div className="flex min-w-0 flex-col justify-between gap-1">
                     <Eyebrow>{t('meters.imageLabel')}</Eyebrow>
                     <p className="break-all font-mono text-[13px] font-bold text-ink">
