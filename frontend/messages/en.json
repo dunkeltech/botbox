@@ -1264,6 +1264,19 @@
     }
   },
   "chat": {
+    "thread": {
+      "title": "Thread",
+      "reply": "Reply in thread",
+      "close": "Close thread",
+      "replies": "{count, plural, one {# reply} other {# replies}}",
+      "history": "Thread replies",
+      "following": "{name} is following this thread.",
+      "empty": "No replies yet.",
+      "loading": "Loading thread…",
+      "loadError": "Could not load the thread.",
+      "placeholder": "Reply in thread…",
+      "sendError": "Could not send your reply."
+    },
     "title": "Chat with {name}",
     "privacy": "This direct message is private to you and this bot. The bot’s desktop is visible to workspace viewers.",
     "viewer": "Viewers cannot start or send direct messages.",

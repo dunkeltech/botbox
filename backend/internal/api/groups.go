@@ -237,7 +237,7 @@ func (s *server) handleListGroupMessages(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	s.writeConversationHistory(w, r, row.WorkspaceID, row.ID, true)
+	s.writeConversationHistory(w, r, row.WorkspaceID, row.ID, pgtype.UUID{}, true)
 }
 
 func (s *server) handleStopGroupTurn(w http.ResponseWriter, r *http.Request) {
@@ -339,11 +339,15 @@ func (s *server) handleSendGroupMessage(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	sender := toPGUUID(claims.Subject)
+	if req.ThreadRootId != nil {
+		s.sendThreadReply(w, r, row.WorkspaceID, row.ID, sender, pgtype.UUID{}, req)
+		return
+	}
 	if previous, found, ok := s.existingChatMessage(w, r, row.WorkspaceID, toPGUUID(req.Id)); found {
 		if !ok {
 			return
 		}
-		if previous.ConversationID != row.ID || previous.SenderUserID != sender || previous.Content != req.Content {
+		if previous.ConversationID != row.ID || previous.SenderUserID != sender || previous.ThreadRootID.Valid || previous.Content != req.Content {
 			writeError(w, s.logger, http.StatusConflict, "chat.id_conflict", "message id already used")
 			return
 		}
@@ -381,7 +385,7 @@ func (s *server) handleSendGroupMessage(w http.ResponseWriter, r *http.Request) 
 			}
 			return
 		}
-		if previous.ConversationID != row.ID || previous.SenderUserID != sender || previous.Content != req.Content {
+		if previous.ConversationID != row.ID || previous.SenderUserID != sender || previous.ThreadRootID.Valid || previous.Content != req.Content {
 			writeError(w, s.logger, http.StatusConflict, "chat.id_conflict", "message id already used")
 			return
 		}

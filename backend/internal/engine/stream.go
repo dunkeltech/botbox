@@ -60,6 +60,7 @@ type Event struct {
 	BotID        string
 	RunID        string
 	TurnID       string
+	ThreadRootID string `json:"ThreadRootID,omitempty"`
 	Sequence     uint64
 	SessionID    string
 	Kind         EventKind

@@ -63,6 +63,10 @@ Roles apply within a single workspace. This table covers common operations.
   [ADR-0049](adr/0049-human-member-roles-and-handoffs.md).
 - Sending a message still requires access to the conversation. Direct messages
   are private to their human participant. Group chat reads require group membership.
+- Threads inherit the conversation's read and post permissions. Group members
+  can discuss a human message among themselves. A thread on a bot's group
+  message sends each human reply to that bot while it is a member. In a bot
+  direct message, the bot participates in threads on either participant's messages.
 - A CLI session reset takes effect on the bot's next turn in that chat. It
   preserves visible messages and is unavailable while that bot is running or
   waiting for a secret there.

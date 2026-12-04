@@ -177,7 +177,7 @@ func createBrowserLoginRequest(ctx context.Context, pool *pgxpool.Pool, in Creat
 		return CreateResult{}, err
 	}
 
-	if err = savePrecedingReply(ctx, q, wsPG, convPG, botPG, in.PrecedingReply); err != nil {
+	if err = savePrecedingReply(ctx, q, wsPG, convPG, botPG, in.ThreadRootID, in.PrecedingReply); err != nil {
 		return CreateResult{}, err
 	}
 	msgID := uuid.New()
@@ -187,6 +187,7 @@ func createBrowserLoginRequest(ctx context.Context, pool *pgxpool.Pool, in Creat
 		ConversationID: convPG,
 		SenderType:     "bot",
 		SenderBotID:    botPG,
+		ThreadRootID:   in.ThreadRootID,
 		Kind:           "secret_request",
 		Content:        reason,
 		Metadata:       cardJSON,

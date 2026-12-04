@@ -39,11 +39,13 @@ var ErrTurnWaitingSecret = errors.New("turn waiting for secret")
 // a DM prompt is not wrapped in a second session (ADR-0015).
 type Session struct {
 	WorkspaceID, BotID, ConversationID, TurnID uuid.UUID
-	Bot                                        db.Bot
-	Messages                                   []db.Message
-	Preface                                    string
-	AskBeforePrompt                            string
-	ContinuationPrompt                         string
+	// ThreadRootID scopes a turn's history, events and replies to one thread.
+	ThreadRootID       uuid.UUID
+	Bot                db.Bot
+	Messages           []db.Message
+	Preface            string
+	AskBeforePrompt    string
+	ContinuationPrompt string
 	// MemoryPrompt injects always-in-context knowledge base entries and tool guidance.
 	MemoryPrompt string
 	// TeamTool is bound to the active turn. Group coordination requires a group.
@@ -145,16 +147,26 @@ func (w *Worker) Process(ctx context.Context, job events.TurnNotification) (err 
 	if turn.ID != notified.ID {
 		return errors.New("earlier turn is queued")
 	}
-	// Count and enforce the cap while the conversation and bot locks are held.
-	inputReply, allowed, err := groups.InputTurnClaim(ctx, q, turn, w.now())
+	input, err := q.GetTurnMessage(ctx, db.GetTurnMessageParams{WorkspaceID: turn.WorkspaceID, ID: turn.MessageID})
 	if err != nil {
 		return err
 	}
-	if allowed {
-		allowed, err = groups.NoteClaim(ctx, q, turn.WorkspaceID, turn.ConversationID)
-		if err != nil {
-			return err
+	var inputReply, allowed bool
+	if input.ThreadRootID.Valid {
+		// Each thread turn follows a human reply and cannot hand work to a bot.
+		// Recheck membership in case its author was removed after enqueue.
+		allowed, err = q.ThreadBotIsMember(ctx, db.ThreadBotIsMemberParams{
+			WorkspaceID: turn.WorkspaceID, ID: turn.ConversationID, BotID: turn.BotID,
+		})
+	} else {
+		// Count and enforce the group cap while the locks are held.
+		inputReply, allowed, err = groups.InputTurnClaim(ctx, q, turn, w.now())
+		if err == nil && allowed {
+			allowed, err = groups.NoteClaim(ctx, q, turn.WorkspaceID, turn.ConversationID)
 		}
+	}
+	if err != nil {
+		return err
 	}
 	if !allowed {
 		if err = q.UpdateBotTurn(ctx, db.UpdateBotTurnParams{WorkspaceID: turn.WorkspaceID, ID: turn.ID, Status: "interrupted", ErrorCode: "engine.interrupted"}); err != nil {
@@ -164,7 +176,7 @@ func (w *Worker) Process(ctx context.Context, job events.TurnNotification) (err 
 			return err
 		}
 		if w.Publish != nil {
-			if err = w.Publish(ctx, Session{WorkspaceID: job.WorkspaceID, BotID: job.BotID, ConversationID: uuidID(turn.ConversationID), TurnID: job.TurnID}, Event{Kind: EventKindStatus, Status: "idle", BotID: job.BotID.String(), TurnID: job.TurnID.String(), RunID: uuid.NewString(), Sequence: 1}); err != nil {
+			if err = w.Publish(ctx, Session{WorkspaceID: job.WorkspaceID, BotID: job.BotID, ConversationID: uuidID(turn.ConversationID), TurnID: job.TurnID, ThreadRootID: uuidID(input.ThreadRootID)}, Event{Kind: EventKindStatus, Status: "idle", BotID: job.BotID.String(), TurnID: job.TurnID.String(), RunID: uuid.NewString(), Sequence: 1, ThreadRootID: threadEventRoot(uuidID(input.ThreadRootID))}); err != nil {
 				return err
 			}
 		}
@@ -198,10 +210,10 @@ func (w *Worker) Process(ctx context.Context, job events.TurnNotification) (err 
 	}); err != nil {
 		return err
 	}
-	return w.executeClaimed(runCtx, cancel, tx, turn, config, inputReply)
+	return w.executeClaimed(runCtx, cancel, tx, turn, config, input, inputReply)
 }
 
-func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFunc, tx pgx.Tx, turn db.BotTurn, bot db.Bot, inputReply bool) (resultErr error) {
+func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFunc, tx pgx.Tx, turn db.BotTurn, bot db.Bot, input db.Message, inputReply bool) (resultErr error) {
 	if err := tx.Commit(runCtx); err != nil {
 		return err
 	}
@@ -220,18 +232,13 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 			status, code = "interrupted", "engine.interrupted"
 		}
 		_ = q.FinishRunningBotTurn(cleanup, db.FinishRunningBotTurnParams{WorkspaceID: turn.WorkspaceID, ID: turn.ID, Status: status, ErrorCode: code})
-		_ = publish(cleanup, Session{WorkspaceID: uuidID(turn.WorkspaceID), BotID: uuidID(turn.BotID), ConversationID: uuidID(turn.ConversationID), TurnID: uuidID(turn.ID)}, Event{Kind: EventKindStatus, Status: "idle"})
+		_ = publish(cleanup, Session{WorkspaceID: uuidID(turn.WorkspaceID), BotID: uuidID(turn.BotID), ConversationID: uuidID(turn.ConversationID), TurnID: uuidID(turn.ID), ThreadRootID: uuidID(input.ThreadRootID)}, Event{Kind: EventKindStatus, Status: "idle"})
 	}()
-	// Keep the configuration that was validated before the turn was claimed.
-	input, err := q.GetTurnMessage(runCtx, db.GetTurnMessageParams{WorkspaceID: turn.WorkspaceID, ID: turn.MessageID})
+	history, err := turnContext(runCtx, q, input)
 	if err != nil {
 		return err
 	}
-	history, err := q.ListTurnContext(runCtx, db.ListTurnContextParams{WorkspaceID: turn.WorkspaceID, ConversationID: turn.ConversationID, UpToPosition: input.Position})
-	if err != nil {
-		return err
-	}
-	preface, err := groups.Preface(runCtx, q, turn.WorkspaceID, turn.ConversationID, turn.BotID, w.now())
+	preface, err := groups.Preface(runCtx, q, turn.WorkspaceID, turn.ConversationID, turn.BotID, input.ThreadRootID.Valid, w.now())
 	if err != nil {
 		return err
 	}
@@ -240,6 +247,7 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 		BotID:              uuidID(turn.BotID),
 		ConversationID:     uuidID(turn.ConversationID),
 		TurnID:             uuidID(turn.ID),
+		ThreadRootID:       uuidID(input.ThreadRootID),
 		Bot:                bot,
 		Messages:           history,
 		Preface:            preface,
@@ -344,6 +352,28 @@ func turnBudgetStopped(ctx context.Context, q *db.Queries, turn db.BotTurn) bool
 	defer cancel()
 	state, err := q.GetBotTurnStopState(readCtx, db.GetBotTurnStopStateParams{WorkspaceID: turn.WorkspaceID, ID: turn.ID})
 	return err == nil && state.BudgetStopped
+}
+
+func turnContext(ctx context.Context, q *db.Queries, input db.Message) ([]db.Message, error) {
+	if !input.ThreadRootID.Valid {
+		return q.ListTurnContext(ctx, db.ListTurnContextParams{
+			WorkspaceID: input.WorkspaceID, ConversationID: input.ConversationID, UpToPosition: input.Position,
+		})
+	}
+	history, err := q.ListThreadTurnContext(ctx, db.ListThreadTurnContextParams{
+		WorkspaceID: input.WorkspaceID, ConversationID: input.ConversationID,
+		UpToPosition: input.Position, ThreadRootID: input.ThreadRootID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	root, err := q.GetThreadRoot(ctx, db.GetThreadRootParams{
+		WorkspaceID: input.WorkspaceID, ConversationID: input.ConversationID, ID: input.ThreadRootID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return append(history, root), nil
 }
 
 func isTeamTool(name string) bool {

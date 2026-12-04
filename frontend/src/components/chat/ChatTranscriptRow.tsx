@@ -3,6 +3,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { MessageSquare } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { ChatTurnToolChip } from '@/components/chat/ChatTurnToolChip';
@@ -26,6 +27,11 @@ type SecretRequestActions = Pick<
   ReturnType<typeof useSecretRequestControl>,
   'busyRequestId' | 'requestError' | 'openModal' | 'openTakeover' | 'deny'
 >;
+
+export type ThreadOpener = (
+  message: ToolChatMessage,
+  trigger: HTMLButtonElement,
+) => void;
 
 export interface TranscriptApprovalControl {
   matched?: Approval;
@@ -51,6 +57,8 @@ export function ChatTranscriptRow({
   refreshHistory,
   toolTurnsAfter,
   renderMessage,
+  onOpenThread,
+  threadOpen = false,
 }: {
   message: ToolChatMessage;
   workspaceId: string;
@@ -63,7 +71,12 @@ export function ChatTranscriptRow({
   refreshHistory: () => Promise<void>;
   toolTurnsAfter: ReactNode;
   renderMessage: () => ReactNode;
+  onOpenThread?: ThreadOpener;
+  threadOpen?: boolean;
 }) {
+  const t = useTranslations('chat.thread');
+  const canOpenThread =
+    onOpenThread && message.kind === 'text' && message.senderType !== 'system';
   let content: ReactNode;
   if (message.kind === 'secret_request' && message.secretRequest) {
     const summary = message.secretRequest;
@@ -116,8 +129,38 @@ export function ChatTranscriptRow({
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div
+      className={
+        'group/message relative flex flex-col gap-3 ' +
+        (canOpenThread ? '[@media(hover:none)]:pr-12 ' : '') +
+        (threadOpen ? 'rounded-md bg-mint-soft' : '')
+      }
+    >
       {content}
+      {canOpenThread && (
+        <div className="absolute right-2 top-0 rounded-sm border border-line bg-paper shadow-card-hover [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/message:opacity-100 [@media(hover:hover)]:group-focus-within/message:opacity-100">
+          <button
+            type="button"
+            className="grid h-11 w-11 place-items-center rounded-sm text-ink-2 hover:bg-mint-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-green"
+            title={t('reply')}
+            aria-label={t('reply')}
+            aria-expanded={threadOpen}
+            onClick={(event) => onOpenThread(message, event.currentTarget)}
+          >
+            <MessageSquare className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      {canOpenThread && (message.replyCount ?? 0) > 0 && (
+        <button
+          type="button"
+          className="mx-3 min-h-11 self-start rounded-sm px-2 text-[13px] font-bold text-green-600 hover:bg-mint-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-green"
+          aria-expanded={threadOpen}
+          onClick={(event) => onOpenThread(message, event.currentTarget)}
+        >
+          {t('replies', { count: message.replyCount ?? 0 })}
+        </button>
+      )}
       {toolTurnsAfter}
     </div>
   );

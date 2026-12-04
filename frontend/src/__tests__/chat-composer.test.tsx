@@ -8,6 +8,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -96,6 +97,15 @@ function show(kind: ChatKind, count: number) {
     if (url.endsWith('/approvals')) return Promise.resolve({ approvals: [] });
     if (url.endsWith('/budgets?botId=bot-1'))
       return Promise.resolve({ budgets: [] });
+    if (parsedUrl.pathname === path && parsedUrl.searchParams.has('thread')) {
+      return Promise.resolve({
+        messages: [{ ...message(1000), content: 'Already in the thread' }],
+        turns: [],
+        threadRoot: message(1),
+        threadBotId: 'bot-1',
+        hasMore: false,
+      });
+    }
     if (url === path)
       return Promise.resolve({
         ...history,
@@ -237,6 +247,73 @@ describe('chat composer', () => {
           kind === 'group' ? messages.team.sendFailed : messages.chat.error,
         ),
       ).toBeNull();
+    },
+  );
+});
+
+describe('message threads', () => {
+  it.each(['group', 'direct'] as const)(
+    'opens a %s thread, retries the same reply ID and restores focus on close',
+    async (kind) => {
+      const { input, path, send } = show(kind, 1);
+      const label = messages.chat.thread.reply;
+      const trigger = await screen.findByRole('button', { name: label });
+      fireEvent.change(input, { target: { value: 'Main chat draft' } });
+      trigger.focus();
+      fireEvent.click(trigger);
+
+      const panel = screen.getByRole('complementary', {
+        name: messages.chat.thread.title,
+      });
+      const reply = within(panel).getByRole('textbox', { name: label });
+      expect(reply).toHaveFocus();
+      expect(within(panel).getByText('Reply 1')).toBeInTheDocument();
+      expect(
+        await within(panel).findByText('Already in the thread'),
+      ).toBeInTheDocument();
+      expect(
+        within(panel).getByText('Atlas is following this thread.'),
+      ).toBeInTheDocument();
+      expect(
+        within(input.closest('section') ?? input.closest('form')!).queryByText(
+          'Already in the thread',
+        ),
+      ).toBeNull();
+
+      const submit = within(panel).getByRole('button', {
+        name: messages.chat.send,
+      });
+      expect(submit).toHaveClass('!px-0');
+      expect(submit.querySelector('svg')).toHaveClass('shrink-0');
+
+      fireEvent.change(reply, { target: { value: '   ' } });
+      fireEvent.keyDown(reply, { key: 'Enter' });
+      expect(send).not.toHaveBeenCalled();
+      send.mockRejectedValueOnce(new Error('private queue details'));
+      fireEvent.change(reply, { target: { value: 'Thread draft' } });
+      fireEvent.keyDown(reply, { key: 'Enter' });
+      expect(
+        await within(panel).findByText(messages.chat.thread.sendError),
+      ).toBeInTheDocument();
+      expect(reply).toHaveValue('Thread draft');
+      expect(screen.queryByText('private queue details')).toBeNull();
+      fireEvent.click(submit);
+      await waitFor(() => expect(reply).toHaveValue(''));
+      const posts = request.mock.calls.filter(
+        ([url, options]) => url === path && options?.method === 'POST',
+      );
+      expect(posts).toHaveLength(2);
+      expect(posts[1]?.[1]?.body).toEqual(posts[0]?.[1]?.body);
+      expect(posts[0]?.[1]?.body).toEqual({
+        id: expect.any(String) as string,
+        threadRootId: 'message-1',
+        content: 'Thread draft',
+      });
+
+      fireEvent.keyDown(reply, { key: 'Escape' });
+      expect(panel).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+      expect(input).toHaveValue('Main chat draft');
     },
   );
 });

@@ -145,7 +145,7 @@ func (q *Queries) LatestBotTurn(ctx context.Context, arg LatestBotTurnParams) (B
 }
 
 const latestConversationMessage = `-- name: LatestConversationMessage :one
-SELECT id, position, workspace_id, conversation_id, sender_type, sender_user_id, sender_bot_id, kind, content, metadata, created_at FROM messages
+SELECT id, position, workspace_id, conversation_id, sender_type, sender_user_id, sender_bot_id, kind, content, metadata, created_at, thread_root_id FROM messages
 WHERE workspace_id = $1 AND conversation_id = $2
 ORDER BY position DESC
 LIMIT 1
@@ -171,6 +171,7 @@ func (q *Queries) LatestConversationMessage(ctx context.Context, arg LatestConve
 		&i.Content,
 		&i.Metadata,
 		&i.CreatedAt,
+		&i.ThreadRootID,
 	)
 	return i, err
 }

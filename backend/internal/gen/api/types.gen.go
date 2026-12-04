@@ -1540,7 +1540,11 @@ type ChatConversation struct {
 type ChatHistory struct {
 	HasMore  *bool         `json:"hasMore,omitempty"`
 	Messages []ChatMessage `json:"messages"`
-	Turns    []ChatTurn    `json:"turns"`
+
+	// ThreadBotId Current bot participant in this thread.
+	ThreadBotId *openapi_types.UUID `json:"threadBotId,omitempty"`
+	ThreadRoot  *ChatMessage        `json:"threadRoot,omitempty"`
+	Turns       []ChatTurn          `json:"turns"`
 }
 
 // ChatMessage defines model for ChatMessage.
@@ -1554,12 +1558,18 @@ type ChatMessage struct {
 	Memory          *ChatMessageMemory    `json:"memory,omitempty"`
 	Position        int64                 `json:"position"`
 	ProgressBlocker *bool                 `json:"progressBlocker,omitempty"`
-	SecretRequest   *SecretRequestSummary `json:"secretRequest,omitempty"`
-	SenderBotId     *openapi_types.UUID   `json:"senderBotId,omitempty"`
-	SenderType      ChatMessageSenderType `json:"senderType"`
-	SenderUserId    *openapi_types.UUID   `json:"senderUserId,omitempty"`
-	TeamStatus      *TeamBotStatus        `json:"teamStatus,omitempty"`
-	Tool            *ToolCallMeta         `json:"tool,omitempty"`
+
+	// ReplyCount Number of text replies to this message.
+	ReplyCount    *int64                `json:"replyCount,omitempty"`
+	SecretRequest *SecretRequestSummary `json:"secretRequest,omitempty"`
+	SenderBotId   *openapi_types.UUID   `json:"senderBotId,omitempty"`
+	SenderType    ChatMessageSenderType `json:"senderType"`
+	SenderUserId  *openapi_types.UUID   `json:"senderUserId,omitempty"`
+	TeamStatus    *TeamBotStatus        `json:"teamStatus,omitempty"`
+
+	// ThreadRootId Parent message for a thread reply.
+	ThreadRootId *openapi_types.UUID `json:"threadRootId,omitempty"`
+	Tool         *ToolCallMeta       `json:"tool,omitempty"`
 }
 
 // ChatMessageKind defines model for ChatMessage.Kind.
@@ -2385,6 +2395,9 @@ type SecretScope string
 type SendChatMessageRequest struct {
 	Content string             `json:"content"`
 	Id      openapi_types.UUID `json:"id"`
+
+	// ThreadRootId Reply to a top-level text message in this conversation.
+	ThreadRootId *openapi_types.UUID `json:"threadRootId,omitempty"`
 }
 
 // SetBudgetRequest defines model for SetBudgetRequest.
@@ -2828,11 +2841,17 @@ type GetBudgetSummaryParams struct {
 // ListChatMessagesParams defines parameters for ListChatMessages.
 type ListChatMessagesParams struct {
 	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+
+	// Thread Load replies to this message in the same conversation.
+	Thread *openapi_types.UUID `form:"thread,omitempty" json:"thread,omitempty"`
 }
 
 // ListGroupMessagesParams defines parameters for ListGroupMessages.
 type ListGroupMessagesParams struct {
 	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+
+	// Thread Load replies to this message in the same conversation.
+	Thread *openapi_types.UUID `form:"thread,omitempty" json:"thread,omitempty"`
 }
 
 // MarkGroupReadParams defines parameters for MarkGroupRead.
