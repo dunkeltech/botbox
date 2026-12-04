@@ -31,10 +31,17 @@ import {
   Card,
   type ChipStatus,
   Eyebrow,
-  SegmentedControl,
   StatusChip,
 } from '@/components/ui';
 import { ActionTimeline } from '@/components/workspace/ActionTimeline';
+import {
+  WorkspaceActivityStrip,
+  WorkspaceComputerBar,
+} from '@/components/workspace/WorkspaceActivityStrip';
+import {
+  WorkspaceLayoutRail,
+  type WorkspaceView,
+} from '@/components/workspace/WorkspaceLayoutRail';
 import { MissingModelPriceNotice } from '@/components/bots/MissingModelPriceNotice';
 import { BotWorkspaceSkeleton } from '@/components/workspace/BotWorkspaceSkeleton';
 import { WorkspaceFiles } from '@/components/workspace/WorkspaceFiles';
@@ -60,6 +67,7 @@ import {
   takeBotControl,
 } from '@/lib/api-client';
 import { type ErrorTranslationKey, resolveErrorKey } from '@/lib/errors';
+import { useMediaQuery } from '@/lib/useMediaQuery';
 import {
   canManageBot,
   canManageMembers,
@@ -73,8 +81,6 @@ import type {
   EnvironmentStatus,
   StreamTicketResponse,
 } from '@/types/api';
-
-type WorkspaceView = 'computer' | 'chat';
 
 type WorkspaceTab = 'desktop' | 'terminal' | 'files' | 'actions' | 'toolCalls';
 
@@ -114,6 +120,20 @@ function mapEnvMood(
  * while websockify is booting.
  */
 export const VNC_TICKET_REFRESH_MS = 15_000;
+
+/** Matches Tailwind's lg breakpoint, where the activity strip is shown. */
+const WIDE_LAYOUT_QUERY = '(min-width: 1024px)';
+
+const EMPTY_TOOL_TRACE: ToolTraceSummary = {
+  chatMessages: [],
+  turns: [],
+  totalSteps: 0,
+  runningSteps: 0,
+  errorSteps: 0,
+  turnsByReplyId: new Map(),
+  unattachedTurnsByAnchor: new Map(),
+  leadingUnattachedTurns: [],
+};
 
 function buildVncWsUrl(wsPath: string): string {
   if (typeof window === 'undefined' || !wsPath) {
@@ -223,6 +243,8 @@ export function BotWorkspaceView() {
   const fullscreenTriggerRef = useRef<HTMLButtonElement | null>(null);
   const wasFullscreenRef = useRef(false);
   const [toolTrace, setToolTrace] = useState<ToolTraceSummary | null>(null);
+  const [stripShowsTools, setStripShowsTools] = useState(false);
+  const wideLayout = useMediaQuery(WIDE_LAYOUT_QUERY);
   const [selectedToolTurnKey, setSelectedToolTurnKey] = useState<string | null>(
     null,
   );
@@ -279,6 +301,7 @@ export function BotWorkspaceView() {
     let cancelled = false;
     setView('computer');
     setActiveTab('desktop');
+    setStripShowsTools(false);
     setLoading(true);
     setLoadErrorKey(null);
     setActionErrorKey(null);
@@ -376,13 +399,17 @@ export function BotWorkspaceView() {
     ticketNonce,
   ]);
 
+  // The chat view lists recent actions in its activity strip, so it needs the
+  // timeline too; inside the computer only the desktop and actions tabs do.
+  const needsDesktopActions =
+    !showComputer || activeTab === 'desktop' || activeTab === 'actions';
+
   useEffect(() => {
     if (
       !activeWorkspace ||
       !bot ||
       envStatus !== 'running' ||
-      !showComputer ||
-      (activeTab !== 'desktop' && activeTab !== 'actions')
+      !needsDesktopActions
     ) {
       return;
     }
@@ -414,6 +441,7 @@ export function BotWorkspaceView() {
     activeWorkspace,
     bot,
     envStatus,
+    needsDesktopActions,
     showComputer,
     activeTab,
     controlHolderId,
@@ -631,6 +659,20 @@ export function BotWorkspaceView() {
     void computerPanelRef.current?.requestFullscreen?.().catch(() => {});
   }
 
+  function jumpToMessage(messageId: string) {
+    setView('chat');
+    setScrollRequest((prev) => ({
+      messageId,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+  }
+
+  function openSplit(tab: 'desktop' | 'toolCalls') {
+    setActiveTab(tab);
+    setStripShowsTools(false);
+    setView('computer');
+  }
+
   const vncStatusChip = !ticket
     ? { status: 'stopped' as const, label: t('vnc.disconnected') }
     : !vncConnected
@@ -726,7 +768,13 @@ export function BotWorkspaceView() {
                   exitDesktopFullscreen();
                 }
               }
-            : undefined
+            : wideLayout
+              ? (turnKey) => {
+                  setSelectedToolTurnKey(turnKey);
+                  setStripShowsTools(true);
+                }
+              : // Small screens have no strip; ChatPanel opens its own drawer.
+                undefined
         }
       />
 
@@ -909,532 +957,552 @@ export function BotWorkspaceView() {
         />
       ) : null}
 
-      {!isFullscreen ? (
-        <SegmentedControl<WorkspaceView>
-          ariaLabel={t('viewLabel')}
-          className="self-start"
-          value={view}
-          onChange={setView}
-          options={[
-            { value: 'computer', label: t('computer.tabs.computer') },
-            { value: 'chat', label: t('computer.tabs.chat') },
-          ]}
-        />
-      ) : null}
-
-      <div
-        className={
-          showComputer
-            ? 'grid gap-5 lg:min-h-[600px] lg:grid-cols-[400px_minmax(0,1fr)] lg:items-stretch'
-            : ''
-        }
-      >
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-5">
         {!isFullscreen ? (
-          <Card
-            className={
-              showComputer
-                ? 'hidden min-h-0 flex-col gap-3 p-4 lg:flex lg:max-h-[780px]'
-                : 'flex h-[clamp(38rem,calc(100dvh-16rem),56rem)] flex-col p-4 sm:p-5'
-            }
-          >
-            {/* Keep one chat mounted so changing the layout keeps the draft and stream. */}
-            <div
-              className={
-                showComputer
-                  ? 'contents'
-                  : 'mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col gap-3'
-              }
-            >
-              {sessionPanelContent}
-            </div>
-          </Card>
+          <WorkspaceLayoutRail value={view} onChange={setView} />
         ) : null}
 
-        <section
-          aria-label={t('computer.regionLabel', { name: bot.name })}
-          hidden={!showComputer}
-          className={showComputer ? 'flex min-w-0 flex-col gap-4' : 'hidden'}
+        <div
+          className={
+            showComputer
+              ? 'grid min-w-0 flex-1 gap-5 lg:min-h-[600px] lg:grid-cols-[400px_minmax(0,1fr)] lg:items-stretch'
+              : 'flex min-w-0 flex-1 flex-col gap-4 lg:flex-row lg:items-stretch'
+          }
         >
-          <div
-            ref={computerPanelRef}
-            role={isFullscreen ? 'dialog' : undefined}
-            aria-modal={isFullscreen ? true : undefined}
-            aria-label={
-              isFullscreen
-                ? t('computer.fullscreenRegionLabel', { name: bot.name })
-                : undefined
-            }
+          {!isFullscreen && !showComputer ? (
+            <WorkspaceComputerBar
+              stateLabel={t(`status.${envStatus}`)}
+              running={envStatus === 'running'}
+              onShowComputer={() => openSplit('desktop')}
+            />
+          ) : null}
+
+          {!isFullscreen ? (
+            <Card
+              className={
+                showComputer
+                  ? 'order-2 flex max-h-[40rem] min-h-0 flex-col gap-3 p-4 lg:order-none lg:max-h-[780px]'
+                  : 'flex h-[clamp(38rem,calc(100dvh-16rem),56rem)] min-w-0 flex-1 flex-col p-4 sm:p-5'
+              }
+            >
+              {/* Keep one chat mounted so changing the layout keeps the draft and stream. */}
+              <div
+                className={
+                  showComputer
+                    ? 'contents'
+                    : 'mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col gap-3'
+                }
+              >
+                {sessionPanelContent}
+              </div>
+            </Card>
+          ) : null}
+
+          {!showComputer ? (
+            <WorkspaceActivityStrip
+              workspaceId={workspaceId}
+              botId={bot.id}
+              botName={bot.name}
+              envStatus={envStatus}
+              actions={desktopActions}
+              cpuPercent={cpuPercentRounded}
+              cpuVcpus={cpuVcpus}
+              memoryUsedMiB={stats.memoryUsedMiB}
+              memoryLimitMiB={stats.memoryLimitMiB}
+              memoryPercent={memPercent}
+              toolPanel={
+                stripShowsTools ? (
+                  <ToolCallsSidebar
+                    trace={toolTrace ?? EMPTY_TOOL_TRACE}
+                    selectedTurnKey={selectedToolTurnKey}
+                    onJumpToMessage={jumpToMessage}
+                  />
+                ) : null
+              }
+              onCloseTools={() => setStripShowsTools(false)}
+              onOpenSplit={openSplit}
+            />
+          ) : null}
+
+          <section
+            aria-label={t('computer.regionLabel', { name: bot.name })}
+            hidden={!showComputer}
             className={
-              isFullscreen
-                ? 'fixed inset-0 z-50 flex flex-col overflow-hidden bg-terminal text-on-dark'
-                : 'flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-paper shadow-card'
+              showComputer
+                ? 'order-1 flex min-w-0 flex-col gap-4 lg:order-none'
+                : 'hidden'
             }
           >
-            {isFullscreen ? (
-              <div className="flex min-h-[56px] flex-wrap items-center justify-between gap-3 border-b border-dark bg-dark-2 px-4 py-2">
-                <div className="flex min-w-0 flex-wrap items-center gap-3">
-                  <BotAvatar
-                    seed={bot.avatarSeed}
-                    mood={mapEnvMood(envStatus, bot.mood)}
-                    size={30}
-                    tile
-                    decorative
-                  />
-                  <span className="whitespace-nowrap text-[16px] font-black text-paper">
-                    {bot.name}
-                  </span>
-                  <StatusChip
-                    status={vncStatusChip.status}
-                    label={vncStatusChip.label}
-                  />
-                  <span className="hidden whitespace-nowrap font-mono text-[12px] text-on-dark-muted sm:inline">
-                    {t('vnc.resolution')}
-                  </span>
-                  <span className="hidden whitespace-nowrap rounded-xs border border-dark bg-terminal px-2.5 py-1 font-mono text-[12px] text-on-dark md:inline-flex">
-                    {t('computer.fullscreenTelemetry', {
-                      cpu: cpuPercentRounded,
-                      memUsed: stats.memoryUsedMiB,
-                      memLimit: stats.memoryLimitMiB,
-                    })}
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <DesktopControlButton
-                    inControl={userHoldsControl}
-                    busy={controlBusy}
-                    canControl={canControl}
-                    canTakeControl={canToggleControl}
-                    lockedBy={
-                      lockedByOther ? controlHolder?.displayName : undefined
-                    }
-                    onTake={handleTakeControl}
-                    onRelease={handleReleaseControl}
-                    fullscreen
-                  />
-
-                  <button
-                    type="button"
-                    aria-expanded={fullscreenChatOpen}
-                    onClick={() => setFullscreenChatOpen((open) => !open)}
-                    className={`inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-sm border px-3.5 text-[14px] font-bold transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-light ${
-                      fullscreenChatOpen
-                        ? 'border-green-light bg-green-600 text-paper'
-                        : 'border-dark bg-terminal text-paper hover:border-green-light'
-                    }`}
-                  >
-                    <MessageSquare className="h-4 w-4" aria-hidden="true" />
-                    <span>
-                      {fullscreenChatOpen
-                        ? t('computer.fullscreenChatClose')
-                        : t('computer.fullscreenChatToggle')}
+            <div
+              ref={computerPanelRef}
+              role={isFullscreen ? 'dialog' : undefined}
+              aria-modal={isFullscreen ? true : undefined}
+              aria-label={
+                isFullscreen
+                  ? t('computer.fullscreenRegionLabel', { name: bot.name })
+                  : undefined
+              }
+              className={
+                isFullscreen
+                  ? 'fixed inset-0 z-50 flex flex-col overflow-hidden bg-terminal text-on-dark'
+                  : 'flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-paper shadow-card'
+              }
+            >
+              {isFullscreen ? (
+                <div className="flex min-h-[56px] flex-wrap items-center justify-between gap-3 border-b border-dark bg-dark-2 px-4 py-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-3">
+                    <BotAvatar
+                      seed={bot.avatarSeed}
+                      mood={mapEnvMood(envStatus, bot.mood)}
+                      size={30}
+                      tile
+                      decorative
+                    />
+                    <span className="whitespace-nowrap text-[16px] font-black text-paper">
+                      {bot.name}
                     </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-label={
-                      browserFullscreen
-                        ? t('computer.exitBrowserFullscreen')
-                        : t('computer.browserFullscreen')
-                    }
-                    aria-pressed={browserFullscreen}
-                    onClick={toggleBrowserFullscreen}
-                    className="grid h-11 w-11 shrink-0 place-items-center rounded-sm border border-dark bg-terminal text-on-dark transition duration-150 hover:border-green-light hover:text-paper focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-light"
-                  >
-                    {browserFullscreen ? (
-                      <Minimize2 className="h-4 w-4" aria-hidden="true" />
-                    ) : (
-                      <Maximize2 className="h-4 w-4" aria-hidden="true" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={exitDesktopFullscreen}
-                    className="inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-sm border border-line-strong/40 bg-transparent px-3.5 text-[14px] font-bold text-paper transition duration-150 hover:border-green-light hover:bg-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-light"
-                  >
-                    <Minimize2 className="h-4 w-4" aria-hidden="true" />
-                    <span>{t('computer.exitFullscreen')}</span>
-                    <kbd className="rounded-xs border border-line-strong/40 bg-terminal px-1.5 py-0.5 font-mono text-[11px] text-on-dark-muted">
-                      {t('computer.exitFullscreenHint')}
-                    </kbd>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
-                <div
-                  role="group"
-                  aria-label={t('computer.tabsLabel')}
-                  className="flex flex-wrap gap-1 rounded-md bg-paper-2 p-1"
-                >
-                  <button
-                    type="button"
-                    aria-pressed={activeTab === 'desktop'}
-                    onClick={() => setActiveTab('desktop')}
-                    className={`inline-flex min-h-[40px] items-center gap-2 rounded-sm px-3.5 text-[14px] font-bold transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
-                      activeTab === 'desktop'
-                        ? 'bg-dark text-paper'
-                        : 'text-ink-2 hover:bg-paper hover:text-ink'
-                    }`}
-                  >
-                    <Monitor className="h-4 w-4" aria-hidden="true" />
-                    <span>{t('computer.tabs.desktop')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={t('computer.tabs.actions')}
-                    aria-pressed={activeTab === 'actions'}
-                    onClick={() => setActiveTab('actions')}
-                    className={`inline-flex min-h-[40px] items-center gap-2 rounded-sm px-3.5 text-[14px] font-bold transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
-                      activeTab === 'actions'
-                        ? 'bg-dark text-paper'
-                        : 'text-ink-2 hover:bg-paper hover:text-ink'
-                    }`}
-                  >
-                    <ListChecks className="h-4 w-4" aria-hidden="true" />
-                    <span>{t('computer.tabs.actions')}</span>
-                    {desktopActions.length > 0 ? (
-                      <span
-                        aria-hidden="true"
-                        className={`text-[12px] ${
-                          activeTab === 'actions'
-                            ? 'text-on-dark'
-                            : 'text-muted'
-                        }`}
-                      >
-                        {desktopActions.length}
-                      </span>
-                    ) : null}
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={activeTab === 'terminal'}
-                    onClick={() => setActiveTab('terminal')}
-                    className={`inline-flex min-h-[40px] items-center gap-2 rounded-sm px-3.5 text-[14px] font-bold transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
-                      activeTab === 'terminal'
-                        ? 'bg-dark text-paper'
-                        : 'text-ink-2 hover:bg-paper hover:text-ink'
-                    }`}
-                  >
-                    <TerminalIcon className="h-4 w-4" aria-hidden="true" />
-                    <span>{t('computer.tabs.terminal')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={activeTab === 'files'}
-                    onClick={() => setActiveTab('files')}
-                    className={`inline-flex min-h-[40px] items-center gap-2 rounded-sm px-3.5 text-[14px] font-bold transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
-                      activeTab === 'files'
-                        ? 'bg-dark text-paper'
-                        : 'text-ink-2 hover:bg-paper hover:text-ink'
-                    }`}
-                  >
-                    <Folder className="h-4 w-4" aria-hidden="true" />
-                    <span>{t('computer.tabs.files')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={activeTab === 'toolCalls'}
-                    onClick={() => setActiveTab('toolCalls')}
-                    className={`inline-flex min-h-[40px] items-center gap-2 rounded-sm px-3.5 text-[14px] font-bold transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
-                      activeTab === 'toolCalls'
-                        ? 'bg-dark text-paper'
-                        : 'text-ink-2 hover:bg-paper hover:text-ink'
-                    }`}
-                  >
-                    <Wrench className="h-4 w-4" aria-hidden="true" />
-                    <span>{t('computer.tabs.toolCalls')}</span>
-                    {toolTrace && toolTrace.totalSteps > 0 ? (
-                      <span
-                        aria-hidden="true"
-                        className={`text-[12px] ${
-                          activeTab === 'toolCalls'
-                            ? 'text-on-dark'
-                            : 'text-muted'
-                        }`}
-                      >
-                        {toolTrace.totalSteps}
-                      </span>
-                    ) : null}
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {activeTab === 'desktop' && envStatus === 'running' ? (
                     <StatusChip
                       status={vncStatusChip.status}
                       label={vncStatusChip.label}
                     />
-                  ) : null}
-
-                  <DesktopControlButton
-                    inControl={userHoldsControl}
-                    busy={controlBusy}
-                    canControl={canControl}
-                    canTakeControl={canToggleControl}
-                    lockedBy={
-                      lockedByOther ? controlHolder?.displayName : undefined
-                    }
-                    onTake={handleTakeControl}
-                    onRelease={handleReleaseControl}
-                  />
-
-                  {activeTab === 'desktop' ? (
-                    <Button
-                      ref={fullscreenTriggerRef}
-                      variant="secondary"
-                      aria-label={t('computer.fullscreenAria', {
-                        name: bot.name,
+                    <span className="hidden whitespace-nowrap font-mono text-[12px] text-on-dark-muted sm:inline">
+                      {t('vnc.resolution')}
+                    </span>
+                    <span className="hidden whitespace-nowrap rounded-xs border border-dark bg-terminal px-2.5 py-1 font-mono text-[12px] text-on-dark md:inline-flex">
+                      {t('computer.fullscreenTelemetry', {
+                        cpu: cpuPercentRounded,
+                        memUsed: stats.memoryUsedMiB,
+                        memLimit: stats.memoryLimitMiB,
                       })}
-                      disabled={envStatus !== 'running'}
-                      onClick={() => setDesktopFullscreen(true)}
-                      className="whitespace-nowrap"
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <DesktopControlButton
+                      inControl={userHoldsControl}
+                      busy={controlBusy}
+                      canControl={canControl}
+                      canTakeControl={canToggleControl}
+                      lockedBy={
+                        lockedByOther ? controlHolder?.displayName : undefined
+                      }
+                      onTake={handleTakeControl}
+                      onRelease={handleReleaseControl}
+                      fullscreen
+                    />
+
+                    <button
+                      type="button"
+                      aria-expanded={fullscreenChatOpen}
+                      onClick={() => setFullscreenChatOpen((open) => !open)}
+                      className={`inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-sm border px-3.5 text-[14px] font-bold transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-light ${
+                        fullscreenChatOpen
+                          ? 'border-green-light bg-green-600 text-paper'
+                          : 'border-dark bg-terminal text-paper hover:border-green-light'
+                      }`}
                     >
-                      <Maximize2 className="h-4 w-4" aria-hidden="true" />
-                      <span>{t('computer.fullscreen')}</span>
+                      <MessageSquare className="h-4 w-4" aria-hidden="true" />
+                      <span>
+                        {fullscreenChatOpen
+                          ? t('computer.fullscreenChatClose')
+                          : t('computer.fullscreenChatToggle')}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label={
+                        browserFullscreen
+                          ? t('computer.exitBrowserFullscreen')
+                          : t('computer.browserFullscreen')
+                      }
+                      aria-pressed={browserFullscreen}
+                      onClick={toggleBrowserFullscreen}
+                      className="grid h-11 w-11 shrink-0 place-items-center rounded-sm border border-dark bg-terminal text-on-dark transition duration-150 hover:border-green-light hover:text-paper focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-light"
+                    >
+                      {browserFullscreen ? (
+                        <Minimize2 className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <Maximize2 className="h-4 w-4" aria-hidden="true" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={exitDesktopFullscreen}
+                      className="inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-sm border border-line-strong/40 bg-transparent px-3.5 text-[14px] font-bold text-paper transition duration-150 hover:border-green-light hover:bg-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-light"
+                    >
+                      <Minimize2 className="h-4 w-4" aria-hidden="true" />
+                      <span>{t('computer.exitFullscreen')}</span>
+                      <kbd className="rounded-xs border border-line-strong/40 bg-terminal px-1.5 py-0.5 font-mono text-[11px] text-on-dark-muted">
+                        {t('computer.exitFullscreenHint')}
+                      </kbd>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
+                  <div
+                    role="group"
+                    aria-label={t('computer.tabsLabel')}
+                    className="flex flex-wrap gap-1 rounded-md bg-paper-2 p-1"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={activeTab === 'desktop'}
+                      onClick={() => setActiveTab('desktop')}
+                      className={`inline-flex min-h-[40px] items-center gap-2 rounded-sm px-3.5 text-[14px] font-bold transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
+                        activeTab === 'desktop'
+                          ? 'bg-dark text-paper'
+                          : 'text-ink-2 hover:bg-paper hover:text-ink'
+                      }`}
+                    >
+                      <Monitor className="h-4 w-4" aria-hidden="true" />
+                      <span>{t('computer.tabs.desktop')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={t('computer.tabs.actions')}
+                      aria-pressed={activeTab === 'actions'}
+                      onClick={() => setActiveTab('actions')}
+                      className={`inline-flex min-h-[40px] items-center gap-2 rounded-sm px-3.5 text-[14px] font-bold transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
+                        activeTab === 'actions'
+                          ? 'bg-dark text-paper'
+                          : 'text-ink-2 hover:bg-paper hover:text-ink'
+                      }`}
+                    >
+                      <ListChecks className="h-4 w-4" aria-hidden="true" />
+                      <span>{t('computer.tabs.actions')}</span>
+                      {desktopActions.length > 0 ? (
+                        <span
+                          aria-hidden="true"
+                          className={`text-[12px] ${
+                            activeTab === 'actions'
+                              ? 'text-on-dark'
+                              : 'text-muted'
+                          }`}
+                        >
+                          {desktopActions.length}
+                        </span>
+                      ) : null}
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={activeTab === 'terminal'}
+                      onClick={() => setActiveTab('terminal')}
+                      className={`inline-flex min-h-[40px] items-center gap-2 rounded-sm px-3.5 text-[14px] font-bold transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
+                        activeTab === 'terminal'
+                          ? 'bg-dark text-paper'
+                          : 'text-ink-2 hover:bg-paper hover:text-ink'
+                      }`}
+                    >
+                      <TerminalIcon className="h-4 w-4" aria-hidden="true" />
+                      <span>{t('computer.tabs.terminal')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={activeTab === 'files'}
+                      onClick={() => setActiveTab('files')}
+                      className={`inline-flex min-h-[40px] items-center gap-2 rounded-sm px-3.5 text-[14px] font-bold transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
+                        activeTab === 'files'
+                          ? 'bg-dark text-paper'
+                          : 'text-ink-2 hover:bg-paper hover:text-ink'
+                      }`}
+                    >
+                      <Folder className="h-4 w-4" aria-hidden="true" />
+                      <span>{t('computer.tabs.files')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={activeTab === 'toolCalls'}
+                      onClick={() => setActiveTab('toolCalls')}
+                      className={`inline-flex min-h-[40px] items-center gap-2 rounded-sm px-3.5 text-[14px] font-bold transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
+                        activeTab === 'toolCalls'
+                          ? 'bg-dark text-paper'
+                          : 'text-ink-2 hover:bg-paper hover:text-ink'
+                      }`}
+                    >
+                      <Wrench className="h-4 w-4" aria-hidden="true" />
+                      <span>{t('computer.tabs.toolCalls')}</span>
+                      {toolTrace && toolTrace.totalSteps > 0 ? (
+                        <span
+                          aria-hidden="true"
+                          className={`text-[12px] ${
+                            activeTab === 'toolCalls'
+                              ? 'text-on-dark'
+                              : 'text-muted'
+                          }`}
+                        >
+                          {toolTrace.totalSteps}
+                        </span>
+                      ) : null}
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {activeTab === 'desktop' && envStatus === 'running' ? (
+                      <StatusChip
+                        status={vncStatusChip.status}
+                        label={vncStatusChip.label}
+                      />
+                    ) : null}
+
+                    <DesktopControlButton
+                      inControl={userHoldsControl}
+                      busy={controlBusy}
+                      canControl={canControl}
+                      canTakeControl={canToggleControl}
+                      lockedBy={
+                        lockedByOther ? controlHolder?.displayName : undefined
+                      }
+                      onTake={handleTakeControl}
+                      onRelease={handleReleaseControl}
+                    />
+
+                    {activeTab === 'desktop' ? (
+                      <Button
+                        ref={fullscreenTriggerRef}
+                        variant="secondary"
+                        aria-label={t('computer.fullscreenAria', {
+                          name: bot.name,
+                        })}
+                        disabled={envStatus !== 'running'}
+                        onClick={() => setDesktopFullscreen(true)}
+                        className="whitespace-nowrap"
+                      >
+                        <Maximize2 className="h-4 w-4" aria-hidden="true" />
+                        <span>{t('computer.fullscreen')}</span>
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              )}
+
+              {userHoldsControl ? (
+                <div
+                  role="region"
+                  aria-label={t('computer.takeoverBannerTitle', {
+                    name: bot.name,
+                  })}
+                  className="flex flex-wrap items-center gap-3 border-b border-mint-line bg-mint-soft px-4 py-3 text-ink"
+                >
+                  <p className="flex-1 text-[13px] font-bold text-ink">
+                    {t('computer.takeoverBannerTitle', { name: bot.name })}
+                  </p>
+                  <div className="flex min-w-[240px] flex-1 items-center gap-2">
+                    <label htmlFor="handback-note-input" className="sr-only">
+                      {t('computer.handbackNoteLabel')}
+                    </label>
+                    <input
+                      id="handback-note-input"
+                      type="text"
+                      value={handbackNote}
+                      onChange={(e) => setHandbackNote(e.target.value)}
+                      placeholder={t('computer.handbackNotePlaceholder')}
+                      maxLength={500}
+                      className="min-h-[44px] w-full rounded-sm border-[1.5px] border-mint-line bg-paper px-3 text-[13px] text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green"
+                    />
+                    <Button
+                      variant="primary"
+                      arrow
+                      disabled={controlBusy}
+                      onClick={() => void handleReleaseControl()}
+                    >
+                      {t('computer.releaseWithArrow', { name: bot.name })}
                     </Button>
+                  </div>
+                </div>
+              ) : null}
+
+              {activeTab === 'toolCalls' ? (
+                <div className="max-h-[560px] flex-1 overflow-y-auto p-4">
+                  <ToolCallsSidebar
+                    trace={toolTrace ?? EMPTY_TOOL_TRACE}
+                    selectedTurnKey={selectedToolTurnKey}
+                    onJumpToMessage={jumpToMessage}
+                  />
+                </div>
+              ) : envStatus !== 'running' ? (
+                <div className="flex min-h-[320px] flex-1 flex-col items-start justify-center gap-3 bg-paper-2 p-8">
+                  <h2 className="text-[22px] font-black text-ink">
+                    {t('computer.stoppedTitle')}
+                  </h2>
+                  <p className="max-w-lg text-[15px] leading-[1.6] text-ink-2">
+                    {t('computer.stoppedBody')}
+                  </p>
+                  {!canManage ? (
+                    <Alert tone="info">
+                      {t('computer.viewerStoppedNotice')}
+                    </Alert>
                   ) : null}
                 </div>
-              </div>
-            )}
-
-            {userHoldsControl ? (
-              <div
-                role="region"
-                aria-label={t('computer.takeoverBannerTitle', {
-                  name: bot.name,
-                })}
-                className="flex flex-wrap items-center gap-3 border-b border-mint-line bg-mint-soft px-4 py-3 text-ink"
-              >
-                <p className="flex-1 text-[13px] font-bold text-ink">
-                  {t('computer.takeoverBannerTitle', { name: bot.name })}
-                </p>
-                <div className="flex min-w-[240px] flex-1 items-center gap-2">
-                  <label htmlFor="handback-note-input" className="sr-only">
-                    {t('computer.handbackNoteLabel')}
-                  </label>
-                  <input
-                    id="handback-note-input"
-                    type="text"
-                    value={handbackNote}
-                    onChange={(e) => setHandbackNote(e.target.value)}
-                    placeholder={t('computer.handbackNotePlaceholder')}
-                    maxLength={500}
-                    className="min-h-[44px] w-full rounded-sm border-[1.5px] border-mint-line bg-paper px-3 text-[13px] text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green"
-                  />
-                  <Button
-                    variant="primary"
-                    arrow
-                    disabled={controlBusy}
-                    onClick={() => void handleReleaseControl()}
-                  >
-                    {t('computer.releaseWithArrow', { name: bot.name })}
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-
-            {activeTab === 'toolCalls' ? (
-              <div className="max-h-[560px] flex-1 overflow-y-auto p-4">
-                <ToolCallsSidebar
-                  trace={
-                    toolTrace ?? {
-                      chatMessages: [],
-                      turns: [],
-                      totalSteps: 0,
-                      runningSteps: 0,
-                      errorSteps: 0,
-                      turnsByReplyId: new Map(),
-                      unattachedTurnsByAnchor: new Map(),
-                      leadingUnattachedTurns: [],
+              ) : desktopActive ? (
+                <div
+                  className={
+                    isFullscreen
+                      ? 'flex min-h-0 flex-1 items-center justify-center overflow-auto bg-terminal p-3 sm:p-5'
+                      : ''
+                  }
+                >
+                  <VncViewport
+                    hideHeader
+                    wsUrl={wsUrl}
+                    ticket={ticket?.ticket ?? ''}
+                    inControl={userHoldsControl}
+                    canTakeControl={canToggleControl}
+                    controlBusy={controlBusy}
+                    stageContainerClassName={
+                      isFullscreen
+                        ? userHoldsControl
+                          ? 'max-w-[calc((100vh-184px)*1.6)]'
+                          : 'max-w-[calc((100vh-116px)*1.6)]'
+                        : ''
                     }
-                  }
-                  selectedTurnKey={selectedToolTurnKey}
-                  onJumpToMessage={(messageId) => {
-                    setView('chat');
-                    setScrollRequest((prev) => ({
-                      messageId,
-                      nonce: (prev?.nonce ?? 0) + 1,
-                    }));
-                  }}
+                    stageClassName={
+                      isFullscreen
+                        ? 'rounded-md border border-dark shadow-card-hover'
+                        : ''
+                    }
+                    onConnectionChange={setVncConnected}
+                    onConnectFailed={handleConnectFailed}
+                    showCursor={
+                      !userHoldsControl &&
+                      cursorPoint?.coordX != null &&
+                      cursorPoint.coordY != null
+                    }
+                    cursor={
+                      cursorPoint?.coordX != null && cursorPoint.coordY != null
+                        ? {
+                            x: cursorPoint.coordX,
+                            y: cursorPoint.coordY,
+                            label: bot.name,
+                          }
+                        : null
+                    }
+                  />
+                </div>
+              ) : activeTab === 'actions' ? (
+                <ActionTimeline
+                  workspaceId={workspaceId}
+                  botId={bot.id}
+                  actions={desktopActions}
+                  retentionDays={retentionDays}
                 />
-              </div>
-            ) : envStatus !== 'running' ? (
-              <div className="flex min-h-[320px] flex-1 flex-col items-start justify-center gap-3 bg-paper-2 p-8">
-                <h2 className="text-[22px] font-black text-ink">
-                  {t('computer.stoppedTitle')}
-                </h2>
-                <p className="max-w-lg text-[15px] leading-[1.6] text-ink-2">
-                  {t('computer.stoppedBody')}
-                </p>
-                {!canManage ? (
-                  <Alert tone="info">{t('computer.viewerStoppedNotice')}</Alert>
-                ) : null}
-              </div>
-            ) : desktopActive ? (
-              <div
-                className={
-                  isFullscreen
-                    ? 'flex min-h-0 flex-1 items-center justify-center overflow-auto bg-terminal p-3 sm:p-5'
-                    : ''
+              ) : null}
+
+              {/* Keep the terminal and editor state when users switch tabs. */}
+              <WorkspaceTerminal
+                key={`terminal-${workspaceId}-${bot.id}`}
+                active={
+                  showComputer &&
+                  envStatus === 'running' &&
+                  activeTab === 'terminal'
                 }
-              >
-                <VncViewport
-                  hideHeader
-                  wsUrl={wsUrl}
-                  ticket={ticket?.ticket ?? ''}
-                  inControl={userHoldsControl}
-                  canTakeControl={canToggleControl}
-                  controlBusy={controlBusy}
-                  stageContainerClassName={
-                    isFullscreen
-                      ? userHoldsControl
-                        ? 'max-w-[calc((100vh-184px)*1.6)]'
-                        : 'max-w-[calc((100vh-116px)*1.6)]'
-                      : ''
-                  }
-                  stageClassName={
-                    isFullscreen
-                      ? 'rounded-md border border-dark shadow-card-hover'
-                      : ''
-                  }
-                  onConnectionChange={setVncConnected}
-                  onConnectFailed={handleConnectFailed}
-                  showCursor={
-                    !userHoldsControl &&
-                    cursorPoint?.coordX != null &&
-                    cursorPoint.coordY != null
-                  }
-                  cursor={
-                    cursorPoint?.coordX != null && cursorPoint.coordY != null
-                      ? {
-                          x: cursorPoint.coordX,
-                          y: cursorPoint.coordY,
-                          label: bot.name,
-                        }
-                      : null
-                  }
-                />
-              </div>
-            ) : activeTab === 'actions' ? (
-              <ActionTimeline
                 workspaceId={workspaceId}
                 botId={bot.id}
-                actions={desktopActions}
-                retentionDays={retentionDays}
+                canManage={canManage}
+                onActionError={setActionErrorKey}
               />
-            ) : null}
+              <WorkspaceFiles
+                key={`files-${workspaceId}-${bot.id}`}
+                active={
+                  showComputer &&
+                  envStatus === 'running' &&
+                  activeTab === 'files'
+                }
+                workspaceId={workspaceId}
+                botId={bot.id}
+                canManage={canManage}
+                onActionError={setActionErrorKey}
+              />
 
-            {/* Keep the terminal and editor state when users switch tabs. */}
-            <WorkspaceTerminal
-              key={`terminal-${workspaceId}-${bot.id}`}
-              active={
-                showComputer &&
-                envStatus === 'running' &&
-                activeTab === 'terminal'
-              }
-              workspaceId={workspaceId}
-              botId={bot.id}
-              canManage={canManage}
-              onActionError={setActionErrorKey}
-            />
-            <WorkspaceFiles
-              key={`files-${workspaceId}-${bot.id}`}
-              active={
-                showComputer && envStatus === 'running' && activeTab === 'files'
-              }
-              workspaceId={workspaceId}
-              botId={bot.id}
-              canManage={canManage}
-              onActionError={setActionErrorKey}
-            />
-
-            {isFullscreen ? (
-              fullscreenChatOpen ? (
-                <aside
-                  aria-label={t('session.title')}
-                  className="fixed inset-y-0 right-0 top-[56px] z-20 flex w-full max-w-[400px] flex-col gap-3 border-l border-line bg-paper p-4 text-ink shadow-card-hover"
-                >
-                  {sessionPanelContent}
-                </aside>
-              ) : null
-            ) : (
-              <div className="grid gap-4 border-t border-line bg-paper px-4 py-3 sm:grid-cols-2 xl:grid-cols-4">
-                <div className="flex min-w-0 flex-col justify-between gap-1">
-                  <Eyebrow>{t('meters.imageLabel')}</Eyebrow>
-                  <p className="break-all font-mono text-[13px] font-bold text-ink">
-                    {env?.image ?? bot.driverType}
-                  </p>
-                </div>
-
-                {[
-                  {
-                    key: 'cpu',
-                    label: t('meters.cpuLabel'),
-                    value: t('meters.cpuValue', { percent: cpuPercentRounded }),
-                    detail: t('meters.cpuDetail', { vcpus: cpuVcpus }),
-                    percent: cpuPercentRounded,
-                    barClass: 'bg-green',
-                  },
-                  {
-                    key: 'memory',
-                    label: t('meters.memoryLabel'),
-                    value: t('meters.memoryValue', {
-                      used: stats.memoryUsedMiB,
-                    }),
-                    detail: t('meters.memoryDetail', {
-                      limit: stats.memoryLimitMiB,
-                    }),
-                    percent: memPercent,
-                    barClass: 'bg-blue',
-                  },
-                  {
-                    key: 'volume',
-                    label: t('meters.volumeLabel'),
-                    value: t('meters.volumeValue', {
-                      used: stats.volumeUsedMiB,
-                    }),
-                    detail: t('meters.volumeDetail', {
-                      limit: stats.volumeLimitMiB,
-                    }),
-                    percent: volPercent,
-                    barClass: 'bg-dark',
-                  },
-                ].map((meter) => (
-                  <div
-                    key={meter.key}
-                    className="flex min-w-0 flex-col justify-between gap-1.5"
+              {isFullscreen ? (
+                fullscreenChatOpen ? (
+                  <aside
+                    aria-label={t('session.title')}
+                    className="fixed inset-y-0 right-0 top-[56px] z-20 flex w-full max-w-[400px] flex-col gap-3 border-l border-line bg-paper p-4 text-ink shadow-card-hover"
                   >
-                    <div className="flex items-baseline justify-between gap-2">
-                      <Eyebrow>{meter.label}</Eyebrow>
-                      <p className="text-[13px] font-black text-ink">
-                        {meter.value}{' '}
-                        <span className="font-normal text-muted">
-                          {meter.detail}
-                        </span>
-                      </p>
-                    </div>
-                    <div
-                      role="progressbar"
-                      aria-label={meter.label}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-valuenow={meter.percent}
-                      className="h-1.5 overflow-hidden rounded-pill bg-line"
-                    >
-                      <div
-                        className={`h-full ${meter.barClass}`}
-                        style={{ width: `${meter.percent}%` }}
-                      />
-                    </div>
+                    {sessionPanelContent}
+                  </aside>
+                ) : null
+              ) : (
+                <div className="grid gap-4 border-t border-line bg-paper px-4 py-3 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="flex min-w-0 flex-col justify-between gap-1">
+                    <Eyebrow>{t('meters.imageLabel')}</Eyebrow>
+                    <p className="break-all font-mono text-[13px] font-bold text-ink">
+                      {env?.image ?? bot.driverType}
+                    </p>
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
+
+                  {[
+                    {
+                      key: 'cpu',
+                      label: t('meters.cpuLabel'),
+                      value: t('meters.cpuValue', {
+                        percent: cpuPercentRounded,
+                      }),
+                      detail: t('meters.cpuDetail', { vcpus: cpuVcpus }),
+                      percent: cpuPercentRounded,
+                      barClass: 'bg-green',
+                    },
+                    {
+                      key: 'memory',
+                      label: t('meters.memoryLabel'),
+                      value: t('meters.memoryValue', {
+                        used: stats.memoryUsedMiB,
+                      }),
+                      detail: t('meters.memoryDetail', {
+                        limit: stats.memoryLimitMiB,
+                      }),
+                      percent: memPercent,
+                      barClass: 'bg-blue',
+                    },
+                    {
+                      key: 'volume',
+                      label: t('meters.volumeLabel'),
+                      value: t('meters.volumeValue', {
+                        used: stats.volumeUsedMiB,
+                      }),
+                      detail: t('meters.volumeDetail', {
+                        limit: stats.volumeLimitMiB,
+                      }),
+                      percent: volPercent,
+                      barClass: 'bg-dark',
+                    },
+                  ].map((meter) => (
+                    <div
+                      key={meter.key}
+                      className="flex min-w-0 flex-col justify-between gap-1.5"
+                    >
+                      <div className="flex items-baseline justify-between gap-2">
+                        <Eyebrow>{meter.label}</Eyebrow>
+                        <p className="text-[13px] font-black text-ink">
+                          {meter.value}{' '}
+                          <span className="font-normal text-muted">
+                            {meter.detail}
+                          </span>
+                        </p>
+                      </div>
+                      <div
+                        role="progressbar"
+                        aria-label={meter.label}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={meter.percent}
+                        className="h-1.5 overflow-hidden rounded-pill bg-line"
+                      >
+                        <div
+                          className={`h-full ${meter.barClass}`}
+                          style={{ width: `${meter.percent}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
       </div>
     </div>
   );

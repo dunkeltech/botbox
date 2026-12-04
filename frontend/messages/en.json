@@ -991,6 +991,29 @@
   "workspace": {
     "eyebrow": "Bot workspace",
     "viewLabel": "Workspace view",
+    "layout": {
+      "chat": "Chat",
+      "split": "Split"
+    },
+    "activity": {
+      "regionLabel": "{name} computer activity",
+      "eyebrow": "Computer",
+      "toolsEyebrow": "Tool calls",
+      "back": "Back",
+      "openSplit": "Open split view",
+      "openToolsInSplit": "Open in split view",
+      "previewAlt": "Latest screenshot from the computer of {name}",
+      "previewEmpty": "No screenshot yet",
+      "previewStopped": "Sandbox stopped",
+      "recentActions": "Recent actions",
+      "noActions": "No desktop actions yet.",
+      "actionDone": "Done",
+      "actionFailed": "Failed",
+      "cpuValue": "{percent}% of {vcpus} vCPU",
+      "memoryValue": "{used} of {limit} MiB",
+      "barLabel": "Computer · {state}",
+      "showComputer": "Show computer"
+    },
     "backToFleet": "All bots",
     "settingsLink": "Settings",
     "egressChip": "Egress proxy · {count, plural, =1 {# secret} other {# secrets}}",
@@ -1041,8 +1064,6 @@
       "regionLabel": "{name} computer",
       "tabsLabel": "Computer views",
       "tabs": {
-        "chat": "Chat",
-        "computer": "Computer",
         "desktop": "Desktop",
         "terminal": "Terminal",
         "files": "Files",
