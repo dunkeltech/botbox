@@ -65,6 +65,7 @@ import { setAccessToken } from '@/lib/api-client';
 import type {
   AuthSessionResponse,
   Bot,
+  DesktopAction,
   EnvironmentStateResponse,
   StreamTicketResponse,
   WorkspaceRole,
@@ -162,6 +163,56 @@ function makeEnv(
   };
 }
 
+function makeAction(
+  id: string,
+  overrides: Partial<DesktopAction> = {},
+): DesktopAction {
+  return {
+    id,
+    botId: 'bot-1',
+    kind: 'left_click',
+    result: 'ok',
+    errorCode: '',
+    hasScreenshot: false,
+    hasCoord: false,
+    createdAt: '2026-11-18T12:05:00Z',
+    ...overrides,
+  };
+}
+
+const objectUrlDescriptors = {
+  createObjectURL: Object.getOwnPropertyDescriptor(URL, 'createObjectURL'),
+  revokeObjectURL: Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL'),
+};
+
+function restoreObjectUrls() {
+  for (const [key, descriptor] of Object.entries(objectUrlDescriptors)) {
+    if (descriptor) {
+      Object.defineProperty(URL, key, descriptor);
+    } else {
+      Reflect.deleteProperty(URL, key);
+    }
+  }
+}
+
+function stubObjectUrls() {
+  const create = vi.fn(() => 'blob:atlas-preview');
+  const revoke = vi.fn();
+  URL.createObjectURL = create;
+  URL.revokeObjectURL = revoke;
+  return { create, revoke };
+}
+
+function callsTo(fetchMock: ReturnType<typeof vi.fn>, match: string) {
+  return fetchMock.mock.calls.filter(([url]) => String(url).includes(match));
+}
+
+async function openChatView() {
+  const views = await screen.findByRole('group', { name: 'Workspace view' });
+  fireEvent.click(within(views).getByRole('button', { name: 'Chat' }));
+  return views;
+}
+
 function renderWorkspace() {
   return render(
     <NextIntlClientProvider locale="en" messages={enMessages}>
@@ -179,6 +230,9 @@ function stubWorkspaceFetch(options?: {
   env?: EnvironmentStateResponse;
   holdBotFetch?: Promise<Response>;
   botStatus?: number;
+  desktopActions?: DesktopAction[];
+  desktopActionsStatus?: number;
+  screenshotStatus?: number;
 }) {
   const role = options?.role ?? 'owner';
   const session = makeSession(role);
@@ -305,6 +359,48 @@ function stubWorkspaceFetch(options?: {
       ) {
         return Promise.resolve(jsonResponse({ messages: [], turns: [] }, 200));
       }
+      if (
+        url === '/api/workspaces/ws-1/bots/bot-1/desktop-actions' &&
+        method === 'GET'
+      ) {
+        if (options?.desktopActionsStatus) {
+          return Promise.resolve(
+            jsonResponse(
+              { error: { code: 'internal', message: 'boom' } },
+              options.desktopActionsStatus,
+            ),
+          );
+        }
+        return Promise.resolve(
+          jsonResponse(
+            {
+              actions: options?.desktopActions ?? [],
+              screenshotRetentionDays: 7,
+            },
+            200,
+          ),
+        );
+      }
+      if (
+        url.startsWith('/api/workspaces/ws-1/bots/bot-1/desktop-actions/') &&
+        url.endsWith('/screenshot')
+      ) {
+        const status = options?.screenshotStatus ?? 200;
+        if (status !== 200) {
+          return Promise.resolve(
+            jsonResponse(
+              { error: { code: 'screenshot.expired', message: 'gone' } },
+              status,
+            ),
+          );
+        }
+        return Promise.resolve(
+          new Response(new Blob(['png-bytes'], { type: 'image/png' }), {
+            status: 200,
+            headers: { 'Content-Type': 'image/png' },
+          }),
+        );
+      }
       if (url === '/api/workspaces/ws-1/budgets' && method === 'GET') {
         return Promise.resolve(jsonResponse({ budgets: [] }, 200));
       }
@@ -327,6 +423,7 @@ describe('BotWorkspaceView redesign, loading skeleton, and desktop fullscreen', 
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     document.body.style.overflow = '';
+    restoreObjectUrls();
   });
 
   it('renders the structural skeleton and branded hexagon loader while bot data is loading, then transitions cleanly on 404', async () => {
@@ -366,13 +463,13 @@ describe('BotWorkspaceView redesign, loading skeleton, and desktop fullscreen', 
     ).not.toBeInTheDocument();
   });
 
-  it('defaults to Computer and keeps the same chat and draft when the desktop is hidden', async () => {
+  it('defaults to Split and keeps the same chat and draft when the desktop is hidden', async () => {
     const fetchMock = stubWorkspaceFetch();
 
     renderWorkspace();
 
     const views = await screen.findByRole('group', { name: 'Workspace view' });
-    const computer = within(views).getByRole('button', { name: 'Computer' });
+    const computer = within(views).getByRole('button', { name: 'Split' });
     const chat = within(views).getByRole('button', { name: 'Chat' });
     expect(computer).toHaveAttribute('aria-pressed', 'true');
     expect(chat).toHaveAttribute('aria-pressed', 'false');
@@ -393,7 +490,13 @@ describe('BotWorkspaceView redesign, loading skeleton, and desktop fullscreen', 
     expect(
       screen.queryByRole('region', { name: 'Atlas computer' }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    // Only the activity strip meters remain; the docked computer bar is gone.
+    const strip = screen.getByRole('complementary', {
+      name: 'Atlas computer activity',
+    });
+    expect(screen.getAllByRole('progressbar')).toEqual(
+      within(strip).getAllByRole('progressbar'),
+    );
     expect(rfbInstances[0]?.disconnect).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('log', { name: enMessages.chat.history })).toBe(
       history,
@@ -432,6 +535,12 @@ describe('BotWorkspaceView redesign, loading skeleton, and desktop fullscreen', 
     ).toBeDisabled();
     expect(
       screen.queryByRole('region', { name: 'Atlas computer' }),
+    ).not.toBeInTheDocument();
+    const strip = screen.getByRole('complementary', {
+      name: 'Atlas computer activity',
+    });
+    expect(
+      within(strip).queryByRole('button', { name: /control/i }),
     ).not.toBeInTheDocument();
     expect(
       fetchMock.mock.calls.some(
@@ -673,6 +782,174 @@ describe('BotWorkspaceView redesign, loading skeleton, and desktop fullscreen', 
     );
     expect(
       await screen.findByText('Finished manual check'),
+    ).toBeInTheDocument();
+  });
+  it('shows recent actions, meters, and the newest screenshot in the Chat strip without opening a desktop stream', async () => {
+    const { revoke } = stubObjectUrls();
+    const fetchMock = stubWorkspaceFetch({
+      desktopActions: [
+        makeAction('act-4', { kind: 'type', hasScreenshot: true }),
+        makeAction('act-3', { kind: 'key', errorCode: 'control.locked' }),
+        makeAction('act-2', { kind: 'left_click', hasScreenshot: true }),
+        makeAction('act-1', { kind: 'scroll' }),
+      ],
+    });
+
+    renderWorkspace();
+    await waitFor(() => expect(rfbInstances).toHaveLength(1));
+    const ticketsBefore = callsTo(fetchMock, '/vnc-ticket').length;
+
+    const views = await openChatView();
+    const strip = screen.getByRole('complementary', {
+      name: 'Atlas computer activity',
+    });
+
+    const recent = within(strip).getByRole('region', {
+      name: enMessages.workspace.activity.recentActions,
+    });
+    await waitFor(() =>
+      expect(within(recent).getAllByRole('listitem')).toHaveLength(3),
+    );
+    // Only the three newest actions are listed.
+    expect(within(recent).queryByText('scroll')).not.toBeInTheDocument();
+    // A failed action is named in text, not only by its amber colour.
+    const failed = within(recent).getByText('key').closest('li');
+    expect(failed).not.toBeNull();
+    expect(
+      within(failed as HTMLElement).getByText(
+        enMessages.workspace.activity.actionFailed,
+      ),
+    ).toBeInTheDocument();
+
+    expect(
+      within(strip).getByRole('progressbar', {
+        name: enMessages.workspace.meters.cpuLabel,
+      }),
+    ).toHaveAttribute('aria-valuenow', '24');
+    expect(
+      within(strip).getByRole('progressbar', {
+        name: enMessages.workspace.meters.memoryLabel,
+      }),
+    ).toHaveAttribute('aria-valuenow', '25');
+
+    const preview = await within(strip).findByRole('img', {
+      name: 'Latest screenshot from the computer of Atlas',
+    });
+    expect(preview).toHaveAttribute('src', 'blob:atlas-preview');
+    expect(
+      callsTo(fetchMock, '/screenshot').map(([url]) => String(url)),
+    ).toEqual([
+      '/api/workspaces/ws-1/bots/bot-1/desktop-actions/act-4/screenshot',
+    ]);
+    // The chat view must not ask for a new VNC ticket.
+    expect(callsTo(fetchMock, '/vnc-ticket')).toHaveLength(ticketsBefore);
+
+    fireEvent.click(
+      within(strip).getByRole('button', {
+        name: new RegExp(enMessages.workspace.activity.openSplit),
+      }),
+    );
+
+    expect(
+      within(views).getByRole('button', { name: 'Split' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      screen.queryByRole('complementary', { name: 'Atlas computer activity' }),
+    ).not.toBeInTheDocument();
+    // Leaving the strip drops the screenshot bytes from memory.
+    expect(revoke).toHaveBeenCalledWith('blob:atlas-preview');
+    await waitFor(() => expect(rfbInstances).toHaveLength(2));
+    expect(
+      screen.getByRole('button', {
+        name: enMessages.workspace.computer.tabs.desktop,
+      }),
+    ).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('keeps the Chat strip offline when the sandbox is stopped', async () => {
+    const { create } = stubObjectUrls();
+    const fetchMock = stubWorkspaceFetch({
+      env: makeEnv({ status: 'stopped', envId: '' }),
+      desktopActions: [makeAction('act-1', { hasScreenshot: true })],
+    });
+
+    renderWorkspace();
+    const views = await openChatView();
+    const strip = screen.getByRole('complementary', {
+      name: 'Atlas computer activity',
+    });
+
+    expect(
+      within(strip).getByText(enMessages.workspace.activity.previewStopped),
+    ).toBeInTheDocument();
+    expect(
+      within(strip).getByText(enMessages.workspace.activity.noActions),
+    ).toBeInTheDocument();
+    expect(callsTo(fetchMock, '/desktop-actions')).toHaveLength(0);
+    expect(callsTo(fetchMock, '/vnc-ticket')).toHaveLength(0);
+    expect(create).not.toHaveBeenCalled();
+
+    // The small-screen bar names the state in text and leads back to Split.
+    expect(screen.getByText('Computer · Stopped')).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: enMessages.workspace.activity.showComputer,
+      }),
+    );
+    expect(
+      within(views).getByRole('button', { name: 'Split' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      screen.getByText(enMessages.workspace.computer.stoppedTitle),
+    ).toBeInTheDocument();
+  });
+
+  it('falls back to the placeholder without an error banner when the screenshot cannot be loaded', async () => {
+    const { create } = stubObjectUrls();
+    const fetchMock = stubWorkspaceFetch({
+      desktopActions: [makeAction('act-1', { hasScreenshot: true })],
+      screenshotStatus: 410,
+    });
+
+    renderWorkspace();
+    await openChatView();
+    const strip = screen.getByRole('complementary', {
+      name: 'Atlas computer activity',
+    });
+
+    await waitFor(() =>
+      expect(callsTo(fetchMock, '/screenshot')).toHaveLength(1),
+    );
+    expect(
+      within(strip).getByText(enMessages.workspace.activity.previewEmpty),
+    ).toBeInTheDocument();
+    expect(within(strip).queryByRole('img')).not.toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('treats a missing action timeline as empty but reports other timeline failures with translated copy', async () => {
+    stubWorkspaceFetch({ desktopActionsStatus: 404 });
+    const { unmount } = renderWorkspace();
+    await openChatView();
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(enMessages.workspace.activity.noActions),
+      ).toBeInTheDocument(),
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    unmount();
+
+    stubWorkspaceFetch({ desktopActionsStatus: 500 });
+    renderWorkspace();
+    await openChatView();
+
+    const alert = await screen.findByRole('alert');
+    // Raw dependency errors never reach the UI.
+    expect(alert).not.toHaveTextContent('boom');
+    expect(
+      screen.getByText(enMessages.workspace.activity.noActions),
     ).toBeInTheDocument();
   });
 });

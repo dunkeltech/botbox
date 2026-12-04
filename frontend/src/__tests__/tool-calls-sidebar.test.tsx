@@ -738,6 +738,126 @@ describe('Tool calls sidebar (Proposal 1)', () => {
     expect(chat).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('opens the tool trace in the Chat activity strip on wide screens and hands it to Split', async () => {
+    const previousMatchMedia = Object.getOwnPropertyDescriptor(
+      window,
+      'matchMedia',
+    );
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query === '(min-width: 1024px)',
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+
+    try {
+      const maceBot = bots[0]!;
+      vi.mocked(getBot).mockResolvedValue(maceBot);
+      vi.mocked(getBotEnvironment).mockResolvedValue({
+        botId: 'bot-1',
+        workspaceId: 'ws-1',
+        envId: 'env-1',
+        driver: 'docker',
+        status: 'stopped',
+        controlHolder: null,
+        controlNote: '',
+        watchers: [],
+        stats: {
+          cpuPercent: 0,
+          memoryUsedMiB: 0,
+          memoryLimitMiB: 2048,
+          volumeUsedMiB: 0,
+          volumeLimitMiB: 10240,
+        },
+        image: 'botbox/desktop:dev',
+        cpuMillis: 2000,
+        memoryMiB: 2048,
+        volumeRef: 'vol-1',
+        startedAt: null,
+        updatedAt: '2026-11-15T00:00:00Z',
+      });
+      vi.mocked(listBotSecrets).mockResolvedValue({ secrets: [] });
+      vi.mocked(getWorkspaceGuardrails).mockResolvedValue(null as never);
+      vi.mocked(listDesktopActions).mockResolvedValue({
+        actions: [],
+        screenshotRetentionDays: 7,
+      });
+      request.mockImplementation((path: string) => {
+        if (path.endsWith('/runtime'))
+          return Promise.resolve({ paused: false });
+        if (path.endsWith('/dm')) {
+          return Promise.resolve({ id: 'conv-1', botId: 'bot-1' });
+        }
+        if (path.includes('/conversations/conv-1/messages')) {
+          return Promise.resolve({
+            messages: sampleMessages,
+            turns: [
+              {
+                id: 'turn-1',
+                status: 'completed',
+                queueAhead: 0,
+                errorCode: '',
+              },
+            ],
+          });
+        }
+        if (path.includes('/budgets')) {
+          return Promise.resolve({ spendTodayMicros: 0, budgets: [] });
+        }
+        return Promise.resolve({});
+      });
+
+      renderWithIntl(<BotWorkspaceView />);
+
+      const views = await screen.findByRole('group', {
+        name: 'Workspace view',
+      });
+      fireEvent.click(within(views).getByRole('button', { name: 'Chat' }));
+      fireEvent.click(
+        await screen.findByRole('button', { name: /2 tool steps/i }),
+      );
+
+      // Wide screens show the trace beside the chat, not in a modal drawer.
+      const strip = screen.getByRole('complementary', {
+        name: /computer activity/,
+      });
+      expect(within(strip).getByText('Using Bash')).toBeInTheDocument();
+      expect(
+        screen.queryByRole('dialog', { name: 'Tool calls trace' }),
+      ).toBeNull();
+
+      fireEvent.click(within(strip).getByRole('button', { name: 'Back' }));
+      expect(within(strip).queryByText('Using Bash')).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: /2 tool steps/i }));
+      fireEvent.click(
+        within(strip).getByRole('button', { name: /Open in split view/ }),
+      );
+
+      expect(
+        within(views).getByRole('button', { name: 'Split' }),
+      ).toHaveAttribute('aria-pressed', 'true');
+      expect(
+        screen.getByRole('button', { name: /Tool calls/i }),
+      ).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByText('Using Bash')).toBeInTheDocument();
+    } finally {
+      if (previousMatchMedia) {
+        Object.defineProperty(window, 'matchMedia', previousMatchMedia);
+      } else {
+        Reflect.deleteProperty(window, 'matchMedia');
+      }
+    }
+  });
+
   it('shows guardrail details only in Tool calls even with legacy inline notices', async () => {
     const maceBot = bots[0]!;
     vi.mocked(getBot).mockResolvedValue(maceBot);
