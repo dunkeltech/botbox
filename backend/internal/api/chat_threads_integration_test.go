@@ -280,8 +280,9 @@ func TestThreadSummariesInHistory(t *testing.T) {
 	}{{"user", owner.User.Id}, {"user", member.User.Id}, {"bot", atlas.Id}, {"bot", nova.Id}, {"user", member.User.Id}} {
 		last = insert(group.Id, &id, sender.kind, sender.id, "text")
 	}
-	// Non-text rows in a thread neither count nor change the summary.
-	insert(group.Id, &id, "bot", owner.User.Id, "tool")
+	// Non-text rows in a thread neither count nor change the summary. Atlas
+	// would move to the newest sender if the tool row were counted.
+	insert(group.Id, &id, "bot", atlas.Id, "tool")
 	otherRoot := insert(other.Id, nil, "user", owner.User.Id, "text")
 	otherID := rootID(otherRoot)
 	insert(other.Id, &otherID, "user", owner.User.Id, "text")
