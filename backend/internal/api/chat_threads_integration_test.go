@@ -13,6 +13,7 @@ import (
 	apigen "github.com/dunkeltech/botbox/backend/internal/gen/api"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 func TestGroupMessageThreads(t *testing.T) {
@@ -227,4 +228,169 @@ func TestDirectMessageThreadQueueFailureAndRetry(t *testing.T) {
 	if len(queue.jobs) != 1 || queue.jobs[0].BotID != bot.Id {
 		t.Fatalf("retry expected one turn for DM bot, got %+v", queue.jobs)
 	}
+}
+
+func TestThreadSummariesInHistory(t *testing.T) {
+	queue := &fakeTurnQueue{}
+	h := newTestHarness(t, nil, harnessOpts{turnQueue: queue})
+	owner, _ := h.completeSetup("owner@example.com", "CorrectHorse123!", "Owner", "Workspace", "workspace")
+	ws := owner.ActiveWorkspace.Id
+	base := "/api/workspaces/" + ws.String()
+	member, _ := h.inviteAndAcceptNewUser(owner.AccessToken, ws, "member@example.com", "member", "Member", "CorrectHorse123!")
+	viewer, _ := h.inviteAndAcceptNewUser(owner.AccessToken, ws, "viewer@example.com", "viewer", "Viewer", "CorrectHorse123!")
+	atlas := createPiBot(t, h, base, owner.AccessToken, "Atlas", "atlas-summary")
+	nova := createPiBot(t, h, base, owner.AccessToken, "Nova", "nova-summary")
+	group := createGroup(t, h, base, owner.AccessToken, groupSettings{
+		name: "Summaries", lead: nova.Id, turnLimit: 10,
+		members: []any{groupBot(atlas.Id, ""), groupBot(nova.Id, ""), groupUser(member.User.Id, ""), groupUser(viewer.User.Id, "")},
+	})
+	other := createGroup(t, h, base, owner.AccessToken, groupSettings{
+		name: "Elsewhere", lead: nova.Id, turnLimit: 10, members: []any{groupBot(nova.Id, "")},
+	})
+	insert := func(conversation uuid.UUID, root *uuid.UUID, senderType string, sender uuid.UUID, kind string) db.Message {
+		t.Helper()
+		params := db.CreateChatMessageParams{
+			ID: pgUUID(uuid.New()), WorkspaceID: pgUUID(ws), ConversationID: pgUUID(conversation),
+			SenderType: senderType, Kind: kind, Content: "Summary " + kind, Metadata: []byte("{}"),
+		}
+		if root != nil {
+			params.ThreadRootID = pgUUID(*root)
+		}
+		if senderType == "bot" {
+			params.SenderBotID = pgUUID(sender)
+		} else {
+			params.SenderUserID = pgUUID(sender)
+		}
+		msg, err := h.queries.CreateChatMessage(t.Context(), params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return msg
+	}
+	rootID := func(m db.Message) uuid.UUID { return uuid.UUID(m.ID.Bytes) }
+
+	root := insert(group.Id, nil, "user", owner.User.Id, "text")
+	quiet := insert(group.Id, nil, "user", owner.User.Id, "text")
+	id := rootID(root)
+	var last db.Message
+	// Member writes twice, so only the three most recent distinct senders remain.
+	for _, sender := range []struct {
+		kind string
+		id   uuid.UUID
+	}{{"user", owner.User.Id}, {"user", member.User.Id}, {"bot", atlas.Id}, {"bot", nova.Id}, {"user", member.User.Id}} {
+		last = insert(group.Id, &id, sender.kind, sender.id, "text")
+	}
+	// Non-text rows in a thread neither count nor change the summary.
+	insert(group.Id, &id, "bot", owner.User.Id, "tool")
+	otherRoot := insert(other.Id, nil, "user", owner.User.Id, "text")
+	otherID := rootID(otherRoot)
+	insert(other.Id, &otherID, "user", owner.User.Id, "text")
+
+	findMessage := func(history apigen.ChatHistory, id uuid.UUID) apigen.ChatMessage {
+		t.Helper()
+		for _, message := range history.Messages {
+			if message.Id == id {
+				return message
+			}
+		}
+		t.Fatalf("message %s missing from %+v", id, history.Messages)
+		return apigen.ChatMessage{}
+	}
+	wantSenders := []apigen.ThreadReplySender{
+		{SenderType: apigen.ThreadReplySenderSenderTypeBot, SenderBotId: &atlas.Id},
+		{SenderType: apigen.ThreadReplySenderSenderTypeBot, SenderBotId: &nova.Id},
+		{SenderType: apigen.ThreadReplySenderSenderTypeUser, SenderUserId: &member.User.Id},
+	}
+	checkSummary := func(name string, message apigen.ChatMessage) {
+		t.Helper()
+		if message.ReplyCount == nil || *message.ReplyCount != 5 {
+			t.Errorf("%s: reply count = %v, want 5", name, message.ReplyCount)
+		}
+		if message.LastReplyAt == nil || !message.LastReplyAt.Equal(last.CreatedAt.Time) {
+			t.Errorf("%s: last reply = %v, want %v", name, message.LastReplyAt, last.CreatedAt.Time)
+		}
+		if message.ReplySenders == nil || len(*message.ReplySenders) != len(wantSenders) {
+			t.Fatalf("%s: reply senders = %+v", name, message.ReplySenders)
+		}
+		for i, got := range *message.ReplySenders {
+			want := wantSenders[i]
+			if got.SenderType != want.SenderType || !sameUUID(got.SenderBotId, want.SenderBotId) || !sameUUID(got.SenderUserId, want.SenderUserId) {
+				t.Errorf("%s: sender %d = %+v, want %+v", name, i, got, want)
+			}
+		}
+		if message.ThreadActivity != nil {
+			t.Errorf("%s: human thread has activity %+v", name, message.ThreadActivity)
+		}
+	}
+
+	// Viewers can read the conversation, so they see the same summary.
+	history := groupHistory(t, h, base, viewer.AccessToken, group.Id)
+	checkSummary("main history", findMessage(history, id))
+	if plain := findMessage(history, rootID(quiet)); plain.ReplyCount != nil || plain.LastReplyAt != nil || plain.ReplySenders != nil || plain.ThreadActivity != nil {
+		t.Errorf("message without replies got a summary: %+v", plain)
+	}
+	var thread apigen.ChatHistory
+	h.request(http.MethodGet, base+"/groups/"+group.Id.String()+"/messages?thread="+id.String(), nil, viewer.AccessToken, nil, true).decode(t, &thread)
+	if thread.ThreadRoot == nil {
+		t.Fatal("thread view lost its root")
+	}
+	checkSummary("thread root", *thread.ThreadRoot)
+
+	// Replies in another group stay in that group.
+	elsewhere := findMessage(groupHistory(t, h, base, owner.AccessToken, other.Id), otherID)
+	if elsewhere.ReplyCount == nil || *elsewhere.ReplyCount != 1 || elsewhere.ReplySenders == nil || len(*elsewhere.ReplySenders) != 1 {
+		t.Errorf("other group summary = %+v", elsewhere)
+	}
+
+	// The summary carries ids only, never the repliers' account details.
+	raw := h.request(http.MethodGet, base+"/groups/"+group.Id.String()+"/messages", nil, owner.AccessToken, nil, true)
+	if strings.Contains(string(raw.body), "member@example.com") {
+		t.Error("history leaked a replier's email address")
+	}
+
+	// A human reply to a bot message queues a turn that the main transcript shows.
+	botRoot := insert(group.Id, nil, "bot", atlas.Id, "text")
+	botID := rootID(botRoot)
+	path := base + "/groups/" + group.Id.String() + "/messages"
+	if resp := h.request(http.MethodPost, path, map[string]any{"id": uuid.New(), "threadRootId": botID, "content": "Can you batch it?"}, member.AccessToken, nil, true); resp.status != 202 {
+		t.Fatalf("reply status %d, want 202", resp.status)
+	}
+	activity := findMessage(groupHistory(t, h, base, owner.AccessToken, group.Id), botID).ThreadActivity
+	if activity == nil || activity.BotId != atlas.Id || activity.Status != apigen.ThreadActivityStatusQueued {
+		t.Fatalf("queued thread activity = %+v", activity)
+	}
+	if len(groupHistory(t, h, base, owner.AccessToken, group.Id).Turns) != 0 {
+		t.Fatal("thread turn leaked into the main turn list")
+	}
+	worker := &engine.Worker{
+		Pool: h.pool,
+		Now:  h.clock.Now,
+		Execute: func(ctx context.Context, _ engine.Session, emit func(engine.Event) error) error {
+			running, err := h.queries.ListActiveThreadTurns(ctx, db.ListActiveThreadTurnsParams{
+				WorkspaceID: pgUUID(ws), ConversationID: pgUUID(group.Id), RootIds: []pgtype.UUID{pgUUID(botID)},
+			})
+			if err != nil || len(running) != 1 || running[0].Status != "running" || running[0].BotID != pgUUID(atlas.Id) {
+				t.Errorf("running thread activity = %+v, %v", running, err)
+			}
+			return emit(engine.Event{Kind: engine.EventKindTextDelta, Text: "Batched."})
+		},
+		Publish: func(context.Context, engine.Session, engine.Event) error { return nil },
+	}
+	if err := worker.Process(t.Context(), queue.jobs[0]); err != nil {
+		t.Fatal(err)
+	}
+	done := findMessage(groupHistory(t, h, base, owner.AccessToken, group.Id), botID)
+	if done.ThreadActivity != nil {
+		t.Errorf("finished turn still shows activity %+v", done.ThreadActivity)
+	}
+	if done.ReplySenders == nil || len(*done.ReplySenders) != 2 || (*done.ReplySenders)[1].SenderBotId == nil || *(*done.ReplySenders)[1].SenderBotId != atlas.Id {
+		t.Errorf("bot reply missing from senders: %+v", done.ReplySenders)
+	}
+}
+
+func sameUUID(a, b *uuid.UUID) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }

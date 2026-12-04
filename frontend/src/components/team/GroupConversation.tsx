@@ -38,6 +38,10 @@ import { SecretRequestModal } from '@/components/chat/SecretRequestModal';
 import { useSecretRequestControl } from '@/components/chat/useSecretRequestControl';
 import { useChatScroll } from '@/components/chat/useChatScroll';
 import { ThreadPanel, useMessageThread } from '@/components/chat/ThreadPanel';
+import {
+  ThreadActivityNotice,
+  type ThreadPeople,
+} from '@/components/chat/ThreadSummary';
 import { useConversationHistory } from '@/components/chat/useConversationHistory';
 import { turnFailureKey } from '@/components/chat/turnFailure';
 import { activeBotTurns, failedBotTurns } from '@/components/team/activity';
@@ -75,7 +79,9 @@ function targets(members: Group['members']): MentionTarget[] {
 }
 
 function speaker(
-  message: ChatMessage,
+  message: Pick<ChatMessage, 'senderType' | 'senderUserId' | 'senderBotId'> & {
+    kind?: ChatMessage['kind'];
+  },
   group: Group,
   userId: string,
   you: string,
@@ -110,6 +116,9 @@ export function GroupConversation({
   onInspectToolTurn,
   onToolTraceChange,
   scrollRequest = null,
+  threadHost,
+  onThreadOpenChange,
+  closeThreadSignal,
 }: {
   workspaceId: string;
   userId: string;
@@ -120,6 +129,12 @@ export function GroupConversation({
   selectedToolTurnKey?: string | null;
   onInspectToolTurn?: (turnKey: string) => void;
   onToolTraceChange?: (trace: ToolTraceSummary) => void;
+  /** Column the page reserves for an open thread. Without it the thread sits beside the transcript. */
+  threadHost?: HTMLElement | null;
+  /** Lets the page hide its details aside while a thread uses that space. */
+  onThreadOpenChange?: (open: boolean) => void;
+  /** Each new value closes an open thread. */
+  closeThreadSignal?: number;
   scrollRequest?: { messageId: string; nonce: number } | null;
 }) {
   const t = useTranslations('team');
@@ -129,7 +144,39 @@ export function GroupConversation({
   const readAttempt = useRef<{ key: string; position: number } | null>(null);
   const base = `/api/workspaces/${workspaceId}`;
   const conversationPath = base + '/groups/' + group.id;
-  const thread = useMessageThread(workspaceId + '/' + userId + '/' + group.id);
+  const thread = useMessageThread(
+    workspaceId + '/' + userId + '/' + group.id,
+    onThreadOpenChange,
+    closeThreadSignal,
+  );
+  const groupBotName = (id: string) =>
+    group.members.find((member) => member.type === 'bot' && member.id === id)
+      ?.name || t('bot');
+  // A bot follows a thread on its own message while it is still a member.
+  const threadPeople: ThreadPeople = {
+    sender: (sender) => ({
+      name: speaker(
+        sender,
+        group,
+        userId,
+        t('you'),
+        t('bot'),
+        t('human'),
+        t('system'),
+      ).name,
+      avatarSeed: sender.senderBotId,
+    }),
+    botName: groupBotName,
+    botAvatarSeed: (id) => id,
+    follower: (message) =>
+      message.senderType === 'bot' &&
+      message.senderBotId &&
+      group.members.some(
+        (member) => member.type === 'bot' && member.id === message.senderBotId,
+      )
+        ? message.senderBotId
+        : undefined,
+  };
   const history = useQuery({
     queryKey: ['group-messages', workspaceId, group.id],
     queryFn: () => requestJson<History>(`${base}/groups/${group.id}/messages`),
@@ -522,8 +569,11 @@ export function GroupConversation({
             ) : null}
             <ChatTranscriptRow
               message={message}
-              onOpenThread={thread.openThread}
-              threadOpen={thread.root?.id === message.id}
+              thread={{
+                open: thread.root?.id === message.id,
+                onOpen: thread.openThread,
+                people: threadPeople,
+              }}
               workspaceId={workspaceId}
               role={role}
               cardClassName="mx-5"
@@ -621,6 +671,12 @@ export function GroupConversation({
             />
           );
         })}
+        <ThreadActivityNotice
+          messages={messages}
+          people={threadPeople}
+          openRootId={thread.root?.id}
+          onOpen={thread.openThread}
+        />
       </div>
       <GroupMessageComposer
         canPost={canPost}
@@ -686,9 +742,14 @@ export function GroupConversation({
           root={thread.root}
           role={role}
           canPost={canPost}
+          context="group"
+          layout="column"
+          host={threadHost}
+          subtitle={tChat('thread.subtitleGroup', { name: group.name })}
+          hint={tChat('thread.hintGroup', { name: group.name })}
           secretControl={secretControl}
-          speaker={(message) =>
-            speaker(
+          speaker={(message) => {
+            const who = speaker(
               message,
               group,
               userId,
@@ -696,13 +757,15 @@ export function GroupConversation({
               t('bot'),
               t('human'),
               t('system'),
-            )
-          }
-          botName={(id) =>
-            group.members.find(
-              (member) => member.type === 'bot' && member.id === id,
-            )?.name || t('bot')
-          }
+            );
+            return {
+              name: who.name,
+              kind: who.kind,
+              avatarSeed: message.senderBotId,
+            };
+          }}
+          botName={groupBotName}
+          botAvatarSeed={(id) => id}
           onChanged={refreshHistory}
           onClose={thread.closeThread}
         />

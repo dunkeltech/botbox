@@ -120,6 +120,15 @@ export function TeamScreen({
   const [localQuery, setLocalQuery] = useState('');
   const [localDrawerOpen, setLocalDrawerOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(true);
+  // An open thread takes the place of the details aside (design: threads).
+  const [threadHost, setThreadHost] = useState<HTMLDivElement | null>(null);
+  const [threadOpen, setThreadOpen] = useState(false);
+  // Asking for the details or tool calls aside closes the thread in its place.
+  const [threadCloseSignal, setThreadCloseSignal] = useState(0);
+  const closeThread = useCallback(
+    () => setThreadCloseSignal((value) => value + 1),
+    [],
+  );
   const [asideTab, setAsideTab] = useState<'details' | 'tools'>('details');
   const [mobileToolOpen, setMobileToolOpen] = useState(false);
   const [toolTrace, setToolTrace] = useState<ToolTraceSummary | null>(null);
@@ -255,18 +264,23 @@ export function TeamScreen({
     setMobileToolOpen(false);
   }, []);
 
-  const handleInspectToolTurn = useCallback((turnKey: string) => {
-    setSelectedToolTurnKey(turnKey);
-    setAsideTab('tools');
-    setDetailsOpen(true);
-    if (
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      !window.matchMedia('(min-width: 1280px)').matches
-    ) {
-      setMobileToolOpen(true);
-    }
-  }, []);
+  const handleInspectToolTurn = useCallback(
+    (turnKey: string) => {
+      setSelectedToolTurnKey(turnKey);
+      setAsideTab('tools');
+      setDetailsOpen(true);
+      if (
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        !window.matchMedia('(min-width: 1280px)').matches
+      ) {
+        setMobileToolOpen(true);
+        return;
+      }
+      closeThread();
+    },
+    [closeThread],
+  );
 
   function toggleToolCallsPanel() {
     if (
@@ -277,13 +291,32 @@ export function TeamScreen({
       setMobileToolOpen((prev) => !prev);
       return;
     }
-    if (detailsOpen && asideTab === 'tools') {
+    if (threadOpen) {
+      closeThread();
+    } else if (detailsOpen && asideTab === 'tools') {
       setDetailsOpen(false);
       return;
     }
     setAsideTab('tools');
     setDetailsOpen(true);
   }
+
+  function toggleDetails() {
+    if (threadOpen) {
+      closeThread();
+      setAsideTab('details');
+      setDetailsOpen(true);
+      return;
+    }
+    if (detailsOpen && asideTab === 'tools') {
+      setAsideTab('details');
+      return;
+    }
+    setAsideTab('details');
+    setDetailsOpen((prev) => !prev);
+  }
+
+  const asideVisible = detailsOpen && !threadOpen;
 
   const openGroupId = selection.type === 'group' ? selection.id : '';
 
@@ -565,11 +598,11 @@ export function TeamScreen({
             <button
               type="button"
               aria-pressed={
-                (detailsOpen && asideTab === 'tools') || mobileToolOpen
+                (asideVisible && asideTab === 'tools') || mobileToolOpen
               }
               onClick={toggleToolCallsPanel}
               className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-sm border px-3 text-[13px] font-bold transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
-                (detailsOpen && asideTab === 'tools') || mobileToolOpen
+                (asideVisible && asideTab === 'tools') || mobileToolOpen
                   ? 'border-dark bg-dark text-paper'
                   : 'border-line bg-paper text-ink-2 hover:bg-mint-soft'
               }`}
@@ -584,17 +617,10 @@ export function TeamScreen({
             <button
               type="button"
               aria-label={t('toggleDetails')}
-              aria-pressed={detailsOpen}
-              onClick={() => {
-                if (detailsOpen && asideTab === 'tools') {
-                  setAsideTab('details');
-                  return;
-                }
-                setAsideTab('details');
-                setDetailsOpen((prev) => !prev);
-              }}
+              aria-pressed={asideVisible}
+              onClick={toggleDetails}
               className={`grid h-10 w-10 place-items-center rounded-sm border transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
-                detailsOpen && asideTab === 'details'
+                asideVisible && asideTab === 'details'
                   ? 'border-dark bg-dark text-paper'
                   : 'border-line bg-paper text-ink-2 hover:bg-mint-soft'
               }`}
@@ -623,6 +649,9 @@ export function TeamScreen({
           onInspectToolTurn={handleInspectToolTurn}
           onToolTraceChange={setToolTrace}
           scrollRequest={scrollRequest}
+          threadHost={threadHost}
+          onThreadOpenChange={setThreadOpen}
+          closeThreadSignal={threadCloseSignal}
         />
       </div>
     );
@@ -658,11 +687,11 @@ export function TeamScreen({
             <button
               type="button"
               aria-pressed={
-                (detailsOpen && asideTab === 'tools') || mobileToolOpen
+                (asideVisible && asideTab === 'tools') || mobileToolOpen
               }
               onClick={toggleToolCallsPanel}
               className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-sm border px-3 text-[13px] font-bold transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
-                (detailsOpen && asideTab === 'tools') || mobileToolOpen
+                (asideVisible && asideTab === 'tools') || mobileToolOpen
                   ? 'border-dark bg-dark text-paper'
                   : 'border-line bg-paper text-ink-2 hover:bg-mint-soft'
               }`}
@@ -677,17 +706,10 @@ export function TeamScreen({
             <button
               type="button"
               aria-label={t('toggleDetails')}
-              aria-pressed={detailsOpen}
-              onClick={() => {
-                if (detailsOpen && asideTab === 'tools') {
-                  setAsideTab('details');
-                  return;
-                }
-                setAsideTab('details');
-                setDetailsOpen((prev) => !prev);
-              }}
+              aria-pressed={asideVisible}
+              onClick={toggleDetails}
               className={`grid h-10 w-10 place-items-center rounded-sm border transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
-                detailsOpen && asideTab === 'details'
+                asideVisible && asideTab === 'details'
                   ? 'border-dark bg-dark text-paper'
                   : 'border-line bg-paper text-ink-2 hover:bg-mint-soft'
               }`}
@@ -714,6 +736,9 @@ export function TeamScreen({
             onInspectToolTurn={handleInspectToolTurn}
             onToolTraceChange={setToolTrace}
             scrollRequest={scrollRequest}
+            threadHost={threadHost}
+            onThreadOpenChange={setThreadOpen}
+            closeThreadSignal={threadCloseSignal}
           />
         </div>
       </div>
@@ -810,7 +835,9 @@ export function TeamScreen({
           {main}
         </section>
 
-        {detailsOpen && (selectedGroup || selectedBot) ? (
+        <div ref={setThreadHost} className="contents" />
+
+        {asideVisible && (selectedGroup || selectedBot) ? (
           <aside
             aria-label={
               asideTab === 'tools' ? tChat('toolSidebarLabel') : t('details')

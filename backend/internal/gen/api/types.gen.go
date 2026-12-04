@@ -1138,6 +1138,45 @@ func (e TeamBotStatusState) Valid() bool {
 	}
 }
 
+// Defines values for ThreadActivityStatus.
+const (
+	ThreadActivityStatusQueued        ThreadActivityStatus = "queued"
+	ThreadActivityStatusRunning       ThreadActivityStatus = "running"
+	ThreadActivityStatusWaitingSecret ThreadActivityStatus = "waiting_secret"
+)
+
+// Valid indicates whether the value is a known member of the ThreadActivityStatus enum.
+func (e ThreadActivityStatus) Valid() bool {
+	switch e {
+	case ThreadActivityStatusQueued:
+		return true
+	case ThreadActivityStatusRunning:
+		return true
+	case ThreadActivityStatusWaitingSecret:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ThreadReplySenderSenderType.
+const (
+	ThreadReplySenderSenderTypeBot  ThreadReplySenderSenderType = "bot"
+	ThreadReplySenderSenderTypeUser ThreadReplySenderSenderType = "user"
+)
+
+// Valid indicates whether the value is a known member of the ThreadReplySenderSenderType enum.
+func (e ThreadReplySenderSenderType) Valid() bool {
+	switch e {
+	case ThreadReplySenderSenderTypeBot:
+		return true
+	case ThreadReplySenderSenderTypeUser:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ToolCallPhase.
 const (
 	Call   ToolCallPhase = "call"
@@ -1549,23 +1588,32 @@ type ChatHistory struct {
 
 // ChatMessage defines model for ChatMessage.
 type ChatMessage struct {
-	Content         string                `json:"content"`
-	CreatedAt       time.Time             `json:"createdAt"`
-	Guardrail       *ChatMessageGuardrail `json:"guardrail,omitempty"`
-	Id              openapi_types.UUID    `json:"id"`
-	InputRequest    *GroupInputRequest    `json:"inputRequest,omitempty"`
-	Kind            ChatMessageKind       `json:"kind"`
-	Memory          *ChatMessageMemory    `json:"memory,omitempty"`
-	Position        int64                 `json:"position"`
-	ProgressBlocker *bool                 `json:"progressBlocker,omitempty"`
+	Content      string                `json:"content"`
+	CreatedAt    time.Time             `json:"createdAt"`
+	Guardrail    *ChatMessageGuardrail `json:"guardrail,omitempty"`
+	Id           openapi_types.UUID    `json:"id"`
+	InputRequest *GroupInputRequest    `json:"inputRequest,omitempty"`
+	Kind         ChatMessageKind       `json:"kind"`
+
+	// LastReplyAt Time of the newest text reply in this message's thread.
+	LastReplyAt     *time.Time         `json:"lastReplyAt,omitempty"`
+	Memory          *ChatMessageMemory `json:"memory,omitempty"`
+	Position        int64              `json:"position"`
+	ProgressBlocker *bool              `json:"progressBlocker,omitempty"`
 
 	// ReplyCount Number of text replies to this message.
-	ReplyCount    *int64                `json:"replyCount,omitempty"`
+	ReplyCount *int64 `json:"replyCount,omitempty"`
+
+	// ReplySenders Up to three people or bots who replied most recently, oldest first.
+	ReplySenders  *[]ThreadReplySender  `json:"replySenders,omitempty"`
 	SecretRequest *SecretRequestSummary `json:"secretRequest,omitempty"`
 	SenderBotId   *openapi_types.UUID   `json:"senderBotId,omitempty"`
 	SenderType    ChatMessageSenderType `json:"senderType"`
 	SenderUserId  *openapi_types.UUID   `json:"senderUserId,omitempty"`
 	TeamStatus    *TeamBotStatus        `json:"teamStatus,omitempty"`
+
+	// ThreadActivity The bot turn that is answering in this message's thread.
+	ThreadActivity *ThreadActivity `json:"threadActivity,omitempty"`
 
 	// ThreadRootId Parent message for a thread reply.
 	ThreadRootId *openapi_types.UUID `json:"threadRootId,omitempty"`
@@ -2503,6 +2551,25 @@ type TestGuardrailRuleResponse struct {
 	Preview    string  `json:"preview"`
 	Valid      bool    `json:"valid"`
 }
+
+// ThreadActivity The bot turn that is answering in this message's thread.
+type ThreadActivity struct {
+	BotId  openapi_types.UUID   `json:"botId"`
+	Status ThreadActivityStatus `json:"status"`
+}
+
+// ThreadActivityStatus defines model for ThreadActivity.Status.
+type ThreadActivityStatus string
+
+// ThreadReplySender defines model for ThreadReplySender.
+type ThreadReplySender struct {
+	SenderBotId  *openapi_types.UUID         `json:"senderBotId,omitempty"`
+	SenderType   ThreadReplySenderSenderType `json:"senderType"`
+	SenderUserId *openapi_types.UUID         `json:"senderUserId,omitempty"`
+}
+
+// ThreadReplySenderSenderType defines model for ThreadReplySender.SenderType.
+type ThreadReplySenderSenderType string
 
 // ToolCallMeta defines model for ToolCallMeta.
 type ToolCallMeta struct {

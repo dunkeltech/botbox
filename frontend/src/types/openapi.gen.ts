@@ -1764,6 +1764,14 @@ export interface components {
        * @description Number of text replies to this message.
        */
       replyCount?: number;
+      /**
+       * Format: date-time
+       * @description Time of the newest text reply in this message's thread.
+       */
+      lastReplyAt?: string;
+      /** @description Up to three people or bots who replied most recently, oldest first. */
+      replySenders?: components['schemas']['ThreadReplySender'][];
+      threadActivity?: components['schemas']['ThreadActivity'];
       /** @enum {string} */
       kind:
         | 'text'
@@ -1786,6 +1794,21 @@ export interface components {
       guardrail?: components['schemas']['ChatMessageGuardrail'];
       /** Format: date-time */
       createdAt: string;
+    };
+    ThreadReplySender: {
+      /** @enum {string} */
+      senderType: 'user' | 'bot';
+      /** Format: uuid */
+      senderUserId?: string;
+      /** Format: uuid */
+      senderBotId?: string;
+    };
+    /** @description The bot turn that is answering in this message's thread. */
+    ThreadActivity: {
+      /** Format: uuid */
+      botId: string;
+      /** @enum {string} */
+      status: 'queued' | 'running' | 'waiting_secret';
     };
     /** @enum {string} */
     TeamBotStatusState:

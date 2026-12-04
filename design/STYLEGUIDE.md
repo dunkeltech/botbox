@@ -213,6 +213,14 @@ The fleet shows known daily and weekly spend (provider spend plus internal subsc
 - **Reset bot session:** place the action under the bot in group Details, in the inspector when one of its turns is selected, and above its direct transcript. A confirmation dialog names the bot and explains the loss of prior CLI context. Focus starts on Cancel, and a conflict is shown in the dialog.
 
 
+- **Threads:** only top-level text messages start a thread. Replies, cards, approvals, progress, status and system rows have no thread action.
+  - **Start:** on hover or keyboard focus, a toolbar above the message shows `Reply in thread` (icon and label, `green-600`). Touch devices keep a 44 px icon button visible.
+  - **Reply summary:** under the parent message. It shows up to three avatars of the latest repliers (oldest first), the reply count in `green-600` weight 900, then the bot's live turn in `blue` (`Atlas is thinking…`) or `Last reply 14:50` in `muted`, and `<bot> follows` with an eye icon when a bot gets the replies. The open thread gives its summary a `green` border and its parent row `mint-soft`.
+  - **Panel:** 380 px. It takes the place of the team Details aside and of the bot workspace activity strip in the Chat view. In the Split view it slides over the page. Below `lg` it fills the screen with a `terminal` top bar and a back arrow. Asking for Details or Tool calls closes a docked thread.
+  - **Who follows:** a note under the header. It is `mint-soft` when a bot follows (`<bot> follows this thread` in groups, `<bot> answers in this thread` in direct chats). It is `paper-2` when no bot follows or the bot has left the group.
+  - **Log:** the parent message, a `N replies` divider, the replies, and live turns with Stop. In the bot workspace your replies are dark bubbles; group rows carry BOT or HUMAN badges. States: skeleton rows while loading, `Start the thread` when empty, `This thread is not available` for a 404 (no composer, the same copy for deleted and inaccessible threads), and a retry for other errors.
+  - **Composer:** has its own draft. A failed send shows a dashed `amber-line` notice and keeps the text. The hint below says who can read the thread.
+  - **Main chat:** while a bot answers in a thread, a `blue-tint` row above the main composer says so and offers `Open thread`.
 - **Composer:** 1.5 px `line-strong` border, radius 12. Toolbar: mention (@), attach and a hint text, with the send button on the right (`green-600`, 44 × 40). Keep typing and mention navigation responsive with long transcripts by keeping draft state local to the composer.
 
 ### Navigation

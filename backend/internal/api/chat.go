@@ -342,14 +342,15 @@ func (s *server) writeConversationHistory(w http.ResponseWriter, r *http.Request
 	if root.ID.Valid {
 		countRoots = []db.Message{root}
 	}
-	counts, err := s.threadReplyCounts(r.Context(), workspaceID, conversationID, countRoots)
+	summaries, err := s.threadSummaries(r.Context(), workspaceID, conversationID, countRoots)
 	if err != nil {
 		s.chatFailure(w)
 		return
 	}
 	if root.ID.Valid {
 		parent := chatMessage(root)
-		count := counts[root.ID]
+		summaries[root.ID].apply(&parent)
+		count := summaries[root.ID].count
 		parent.ReplyCount = &count
 		out.ThreadRoot = &parent
 		out.ThreadBotId = botIDPtr(follower)
@@ -365,9 +366,7 @@ func (s *server) writeConversationHistory(w http.ResponseWriter, r *http.Request
 	for i := len(rows) - 1; i >= 0; i-- {
 		message := chatMessage(rows[i])
 		message.InputRequest = progress[rows[i].ID]
-		if count := counts[rows[i].ID]; count > 0 {
-			message.ReplyCount = &count
-		}
+		summaries[rows[i].ID].apply(&message)
 		out.Messages = append(out.Messages, message)
 	}
 	for _, t := range turns {

@@ -48,6 +48,10 @@ import { SecretRequestModal } from '@/components/chat/SecretRequestModal';
 import { useSecretRequestControl } from '@/components/chat/useSecretRequestControl';
 import { useChatScroll } from '@/components/chat/useChatScroll';
 import { ThreadPanel, useMessageThread } from '@/components/chat/ThreadPanel';
+import {
+  ThreadActivityNotice,
+  type ThreadPeople,
+} from '@/components/chat/ThreadSummary';
 import { useConversationHistory } from '@/components/chat/useConversationHistory';
 import {
   approvalForMessage,
@@ -138,6 +142,9 @@ export function ChatPanel({
   onInspectToolTurn,
   onToolTraceChange,
   scrollRequest = null,
+  threadHost,
+  onThreadOpenChange,
+  closeThreadSignal,
 }: {
   workspaceId: string;
   userId: string;
@@ -164,6 +171,12 @@ export function ChatPanel({
   onToolTraceChange?: (trace: ToolTraceSummary) => void;
   /** Imperative request to scroll a reply message back into view from the sidebar. */
   scrollRequest?: { messageId: string; nonce: number } | null;
+  /** Column the page reserves for an open thread. Without it the thread docks or floats here. */
+  threadHost?: HTMLElement | null;
+  /** Lets the page swap its side panel for the thread while one is open. */
+  onThreadOpenChange?: (open: boolean) => void;
+  /** Each new value closes an open thread. */
+  closeThreadSignal?: number;
 }) {
   const t = useTranslations('chat');
   const tTeam = useTranslations('team');
@@ -183,7 +196,17 @@ export function ChatPanel({
   const conversationPath = base + '/conversations/' + conversationId;
   const thread = useMessageThread(
     workspaceId + '/' + userId + '/' + conversationId,
+    onThreadOpenChange,
+    closeThreadSignal,
   );
+  // The bot of a direct message answers in every thread of that chat.
+  const threadPeople: ThreadPeople = {
+    sender: (sender) =>
+      sender.senderType === 'bot' ? { name, avatarSeed } : { name: t('you') },
+    botName: () => name,
+    botAvatarSeed: () => avatarSeed,
+    follower: () => botId,
+  };
   const history = useQuery({
     queryKey: ['chat', workspaceId, userId, conversationId],
     enabled: !!conversationId,
@@ -601,8 +624,15 @@ export function ChatPanel({
                   ) : null}
                   <ChatTranscriptRow
                     message={message}
-                    onOpenThread={thread.openThread}
-                    threadOpen={thread.root?.id === message.id}
+                    thread={{
+                      open: thread.root?.id === message.id,
+                      onOpen: thread.openThread,
+                      people: threadPeople,
+                      align:
+                        !isSlack && message.senderType === 'user'
+                          ? 'end'
+                          : 'start',
+                    }}
                     workspaceId={workspaceId}
                     role={effectiveRole}
                     secretControl={secretControl}
@@ -663,6 +693,13 @@ export function ChatPanel({
           </div>
         );
       })()}
+
+      <ThreadActivityNotice
+        messages={messages}
+        people={threadPeople}
+        openRootId={thread.root?.id}
+        onOpen={thread.openThread}
+      />
 
       {active && turn ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -852,14 +889,28 @@ export function ChatPanel({
           root={thread.root}
           role={effectiveRole}
           canPost={canChat}
-          floating={!isSlack && !expandHistory}
+          context="direct"
+          layout={
+            threadHost
+              ? isSlack
+                ? 'column'
+                : 'card'
+              : !isSlack && !expandHistory
+                ? 'overlay'
+                : 'column'
+          }
+          host={threadHost}
+          subtitle={t('thread.subtitleDirect', { name })}
+          hint={t('thread.hintDirect', { name })}
+          bubbles={!isSlack}
           secretControl={secretControl}
           speaker={(message) =>
             message.senderType === 'bot'
-              ? { name, avatarSeed }
-              : { name: tTeam('you') }
+              ? { name, avatarSeed, kind: 'bot' }
+              : { name: t('you'), kind: 'you' }
           }
           botName={() => name}
+          botAvatarSeed={() => avatarSeed}
           onChanged={refreshHistory}
           onClose={thread.closeThread}
         />

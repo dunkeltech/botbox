@@ -3498,6 +3498,13 @@ components:
         senderBotId: {type: string, format: uuid}
         threadRootId: {type: string, format: uuid, description: Parent message for a thread reply.}
         replyCount: {type: integer, format: int64, minimum: 0, description: Number of text replies to this message.}
+        lastReplyAt: {type: string, format: date-time, description: Time of the newest text reply in this message's thread.}
+        replySenders:
+          type: array
+          maxItems: 3
+          description: Up to three people or bots who replied most recently, oldest first.
+          items: {$ref: '#/components/schemas/ThreadReplySender'}
+        threadActivity: {$ref: '#/components/schemas/ThreadActivity'}
         kind: {type: string, enum: [text, tool, system, card, approval, secret_request, progress, team_status, memory, guardrail]}
         content: {type: string}
         secretRequest: {$ref: '#/components/schemas/SecretRequestSummary'}
@@ -3508,6 +3515,20 @@ components:
         memory: {$ref: '#/components/schemas/ChatMessageMemory'}
         guardrail: {$ref: '#/components/schemas/ChatMessageGuardrail'}
         createdAt: {type: string, format: date-time}
+    ThreadReplySender:
+      type: object
+      required: [senderType]
+      properties:
+        senderType: {type: string, enum: [user, bot]}
+        senderUserId: {type: string, format: uuid}
+        senderBotId: {type: string, format: uuid}
+    ThreadActivity:
+      type: object
+      description: The bot turn that is answering in this message's thread.
+      required: [botId, status]
+      properties:
+        botId: {type: string, format: uuid}
+        status: {type: string, enum: [queued, running, waiting_secret]}
     TeamBotStatusState:
       type: string
       enum: [working, queued, waiting_approval, waiting_secret, completed, interrupted, failed, budget_exceeded, stopping, idle, unknown]
