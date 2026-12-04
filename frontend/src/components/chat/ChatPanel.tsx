@@ -895,9 +895,9 @@ export function ChatPanel({
               ? isSlack
                 ? 'column'
                 : 'card'
-              : !isSlack && !expandHistory
-                ? 'overlay'
-                : 'column'
+              : isSlack
+                ? 'column'
+                : 'overlay'
           }
           host={threadHost}
           subtitle={t('thread.subtitleDirect', { name })}

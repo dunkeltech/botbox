@@ -93,7 +93,7 @@ export function WorkspaceActivityStrip({
   return (
     <aside
       aria-label={t('activity.regionLabel', { name: botName })}
-      className="hidden h-[clamp(38rem,calc(100dvh-16rem),56rem)] w-[320px] shrink-0 flex-col gap-4 overflow-y-auto rounded-lg border border-line bg-paper-2 p-4 lg:flex"
+      className="hidden min-h-0 w-[320px] shrink-0 flex-col gap-4 overflow-y-auto rounded-lg border border-line bg-paper-2 p-4 lg:flex"
     >
       {toolPanel ? (
         <>
