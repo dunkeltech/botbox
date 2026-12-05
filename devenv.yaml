@@ -8,6 +8,10 @@ strict_ports: true
 inputs:
   nixpkgs:
     url: github:cachix/devenv-nixpkgs/rolling
+  # Pull Go 1.26.11 (fix for GO-2026-6859 / CVE-2026-97054) while
+  # devenv-nixpkgs/rolling still ships Go 1.27.3. Remove once rolling ships >= 1.27.4.
+  nixpkgs-go:
+    url: github:NixOS/nixpkgs/nixpkgs-unstable
 
 # If you're using non-OSS software, you can set allowUnfree to true.
 # allowUnfree: true
