@@ -81,6 +81,10 @@ in
   ];
 
   languages.go.enable = true;
+  # Use Go 1.26.11 from nixpkgs-unstable for the GO-2026-6859 (CVE-2026-97054) fix
+  # while keeping prebuilt Go tools from devenv-nixpkgs (built with 1.27.3) without
+  # rebuilding them from source. Remove once devenv-nixpkgs/rolling ships Go >= 1.27.4.
+  languages.go.package = inputs.nixpkgs-go.legacyPackages.${pkgs.stdenv.hostPlatform.system}.go_1_26;
 
   languages.javascript.enable = true;
   languages.javascript.npm.enable = true;

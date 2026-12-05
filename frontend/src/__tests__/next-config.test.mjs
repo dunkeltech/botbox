@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect, it } from 'vitest';
 import {
   PHASE_DEVELOPMENT_SERVER,
@@ -7,6 +9,16 @@ import {
   PHASE_PRODUCTION_SERVER,
 } from 'next/constants.js';
 import configureNext from '../../next.config.mjs';
+
+it('sets turbopack.root to the repository root so sibling design tokens resolve', () => {
+  const build = configureNext(PHASE_PRODUCTION_BUILD);
+  expect(build.turbopack?.root).toBe(
+    path.resolve(import.meta.dirname, '../../..'),
+  );
+  expect(
+    fs.existsSync(path.join(build.turbopack.root, 'design', 'tokens.json')),
+  ).toBe(true);
+});
 
 it('keeps dev output separate while production build and start share output', () => {
   const development = configureNext(PHASE_DEVELOPMENT_SERVER);

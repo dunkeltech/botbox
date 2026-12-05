@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import path from 'node:path';
 import process from 'node:process';
 import { PHASE_DEVELOPMENT_SERVER } from 'next/constants.js';
 import createNextIntlPlugin from 'next-intl/plugin';
@@ -14,6 +15,11 @@ const apiBackendUrl = (
 const nextConfig = {
   reactStrictMode: true,
   output: process.env.BOTBOX_STANDALONE === '1' ? 'standalone' : undefined,
+  // Allow Turbopack (default in Next.js 16) to resolve shared design tokens
+  // located in the sibling ../design directory.
+  turbopack: {
+    root: path.resolve(import.meta.dirname, '..'),
+  },
   // eslint-disable-next-line @typescript-eslint/require-await -- NextConfig.rewrites must return a Promise.
   async rewrites() {
     return [
