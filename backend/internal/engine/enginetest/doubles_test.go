@@ -23,18 +23,25 @@ func TestCLIRecordedContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = root.Close() }()
-	for _, name := range []string{"claude", "codex", "agy"} {
-		t.Run(name, func(t *testing.T) {
-			data, err := root.ReadFile(name + "_stream.jsonl")
+	for _, tc := range []struct {
+		name string
+		text engine.EventKind
+	}{
+		{"claude", engine.EventKindTextDelta},
+		{"codex", engine.EventKindMessage},
+		{"agy", engine.EventKindTextDelta},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := root.ReadFile(tc.name + "_stream.jsonl")
 			if err != nil {
 				t.Fatal(err)
 			}
-			fake := enginetest.CLI{Name: name, Stdout: string(data)}
+			fake := enginetest.CLI{Name: tc.name, Stdout: string(data)}
 			var events []engine.Event
 			if err = fake.Run(context.Background(), engine.Session{}, func(ev engine.Event) error { events = append(events, ev); return nil }); err != nil {
 				t.Fatal(err)
 			}
-			for _, kind := range []engine.EventKind{engine.EventKindTextDelta, engine.EventKindToolCall, engine.EventKindToolResult, engine.EventKindUsage} {
+			for _, kind := range []engine.EventKind{tc.text, engine.EventKindToolCall, engine.EventKindToolResult, engine.EventKindUsage} {
 				found := false
 				for _, ev := range events {
 					if ev.Kind == kind {

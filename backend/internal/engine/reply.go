@@ -7,22 +7,26 @@ import (
 	"strings"
 )
 
-// replyText combines live deltas and completed message snapshots without
-// duplicating providers that emit both representations of the same reply.
+// replyText keeps independent assistant messages readable in the stored reply.
+// Deltas within one message stay together and its complete snapshot is redundant.
 type replyText struct {
 	strings.Builder
 	deltas bool
 }
 
 func (r *replyText) Add(ev Event) error {
-	if ev.Kind != EventKindTextDelta && ev.Kind != EventKindMessage {
+	if (ev.Kind != EventKindTextDelta && ev.Kind != EventKindMessage) || ev.Text == "" {
 		return nil
 	}
-	appendText := ev.Kind == EventKindTextDelta || !r.deltas
-	if appendText {
-		if r.Len()+len(ev.Text) > 1<<20 {
+	if ev.Kind == EventKindTextDelta || !r.deltas {
+		separator := ""
+		if r.Len() > 0 && !r.deltas {
+			separator = "\n\n"
+		}
+		if r.Len()+len(separator)+len(ev.Text) > 1<<20 {
 			return errors.New("turn output exceeds limit")
 		}
+		_, _ = r.WriteString(separator)
 		_, _ = r.WriteString(ev.Text)
 	}
 	r.deltas = ev.Kind == EventKindTextDelta

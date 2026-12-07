@@ -616,7 +616,8 @@ export function GroupConversation({
           return (
             <div key={turn.id} className="flex flex-wrap items-center gap-2">
               <div className="min-w-0 flex-1">
-                {turn.status === 'running' && toolTurn?.status === 'running' ? (
+                {turn.status === 'running' &&
+                toolTurn?.steps.some((step) => step.status === 'running') ? (
                   <LiveToolStatusBar
                     name={name}
                     avatarSeed={turn.botId!}

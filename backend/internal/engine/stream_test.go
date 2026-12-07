@@ -87,7 +87,7 @@ func TestStreamParsersAgainstFixtures(t *testing.T) {
 			engine.EventKindStatus,
 			engine.EventKindToolCall,
 			engine.EventKindToolResult,
-			engine.EventKindTextDelta,
+			engine.EventKindMessage,
 			engine.EventKindUsage,
 			engine.EventKindStatus,
 		}
@@ -225,6 +225,7 @@ func TestClaudeStreamAuxiliaryMessages(t *testing.T) {
 		{`{"type":"system","subtype":"notification","message":"fixture-private-notice"}`, []engine.Event{{Kind: engine.EventKindStatus, Status: "thinking"}}},
 		{`{"type":"tool_progress","message":"fixture-private-notice","usage":"future shape","event":1}`, nil},
 		{`{"type":"stream_event","message":"fixture-private-notice","event":{"delta":{"type":"text_delta","text":"delta"}}}`, []engine.Event{{Kind: engine.EventKindTextDelta, Text: "delta"}}},
+		{`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"fixture-private-reasoning"}}}`, nil},
 		{`{"type":"result","message":"fixture-private-notice","usage":{"input_tokens":1,"output_tokens":2}}`, []engine.Event{{Kind: engine.EventKindUsage, InputTokens: 1, OutputTokens: 2}, {Kind: engine.EventKindStatus, Status: "idle"}}},
 		{`{"type":"result","is_error":true,"message":"fixture-private-provider-error"}`, []engine.Event{{Kind: engine.EventKindError, ErrorCode: "cli_error", ErrorMessage: "claude reported error result"}, {Kind: engine.EventKindStatus, Status: "idle"}}},
 	} {

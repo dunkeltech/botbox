@@ -5,6 +5,7 @@ package api_test
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"strconv"
 	"testing"
@@ -112,14 +113,29 @@ func TestPhase4PrivateDirectMessagesAndWorker(t *testing.T) {
 		seenActivity[want] = true
 	}
 	called := 0
+	publishedFirstDelta := false
 	worker := &engine.Worker{
 		Pool: h.pool,
 		Now:  h.clock.Now,
-		Publish: func(_ context.Context, _ engine.Session, ev engine.Event) error {
+		Publish: func(ctx context.Context, session engine.Session, ev engine.Event) error {
 			// A runner emit enqueues the event. The worker publishes it after persisting it.
 			switch {
 			case ev.Kind == engine.EventKindStatus && ev.Status == "thinking":
 				checkActivity("thinking")
+			case ev.Kind == engine.EventKindTextDelta && ev.Text == "Checking ":
+				publishedFirstDelta = true
+				live, err := h.queries.ListChatMessages(ctx, db.ListChatMessagesParams{
+					WorkspaceID:    pgtype.UUID{Bytes: session.WorkspaceID, Valid: true},
+					ConversationID: pgtype.UUID{Bytes: session.ConversationID, Valid: true},
+					BeforePosition: math.MaxInt64,
+					PageLimit:      2,
+				})
+				if err != nil {
+					return err
+				}
+				if len(live) != 1 || live[0].SenderType != "user" {
+					t.Fatalf("unexpected messages while streaming: %+v", live)
+				}
 			case ev.Kind == engine.EventKindToolCall && ev.ToolID == "fixture-tool":
 				checkActivity("action")
 			}
@@ -131,9 +147,13 @@ func TestPhase4PrivateDirectMessagesAndWorker(t *testing.T) {
 				return errors.New("unexpected direct-message turn context")
 			}
 			for _, ev := range []engine.Event{
+				{Kind: engine.EventKindTextDelta, Text: "Checking "},
+				{Kind: engine.EventKindTextDelta, Text: "the baseline."},
+				{Kind: engine.EventKindMessage, Text: "Checking the baseline."},
 				{Kind: engine.EventKindToolCall, ToolID: "fixture-tool", ToolName: "exec"},
 				{Kind: engine.EventKindToolResult, ToolID: "fixture-tool", Text: "tests passed"},
 				{Kind: engine.EventKindTextDelta, Text: "Tests passed"},
+				{Kind: engine.EventKindMessage, Text: "Tests passed"},
 				{Kind: engine.EventKindUsage, InputTokens: 10, OutputTokens: 3},
 			} {
 				if err := emit(ev); err != nil {
@@ -151,13 +171,16 @@ func TestPhase4PrivateDirectMessagesAndWorker(t *testing.T) {
 	if called != 1 {
 		t.Fatalf("turn replayed %d times", called)
 	}
+	if !publishedFirstDelta {
+		t.Fatal("the worker did not publish the first text delta")
+	}
 	if !seenActivity["thinking"] || !seenActivity["action"] {
 		t.Fatalf("test did not observe both live activity states: %v", seenActivity)
 	}
 	history := h.request(http.MethodGet, path, nil, owner.AccessToken, nil, false)
 	var out apigen.ChatHistory
 	history.decode(t, &out)
-	if len(out.Messages) != 4 || out.Messages[3].Content != "Tests passed" || out.Turns[0].Status != "completed" || out.HasMore == nil || *out.HasMore {
+	if len(out.Messages) != 4 || out.Messages[3].Content != "Checking the baseline.\n\nTests passed" || out.Turns[0].Status != "completed" || out.HasMore == nil || *out.HasMore {
 		t.Fatalf("history=%s", history.body)
 	}
 	queue.err = errors.New("NATS unavailable")

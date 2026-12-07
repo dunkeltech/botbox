@@ -118,7 +118,7 @@ func (s *codexStream) parseItem(completed bool, raw json.RawMessage) ([]Event, e
 			return nil, err
 		}
 		if completed && item.Text != "" {
-			return []Event{{Kind: EventKindTextDelta, Text: item.Text}}, nil
+			return []Event{{Kind: EventKindMessage, Text: item.Text}}, nil
 		}
 	case "mcp_tool_call":
 		return s.parseMCPItem(completed, raw)

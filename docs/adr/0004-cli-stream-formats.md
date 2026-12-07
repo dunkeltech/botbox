@@ -27,6 +27,7 @@ Adopt **Option A** in `backend/internal/engine/stream.go`, normalizing all three
 
 - `status`: execution phase updates (`thinking`, `action`, `idle`)
 - `text_delta`: user-visible assistant output tokens
+- `message`: a completed block of user-visible assistant text
 - `tool_call` / `tool_result`: tool invocation parameters (`ToolID`, `ToolName`, `ToolInput`) and completion state (`IsError`, `Text`)
 - `usage`: `InputTokens`, `OutputTokens`, and `CacheTokens` counts for budget enforcement
 - `error`: fatal execution errors, soft-denial errors, or parse failures (`ErrorCode`, `ErrorMessage`)
@@ -57,6 +58,21 @@ message. Transport, sink and cancellation errors retain their existing behavior.
 Provider error results retain their provider error handling. The chat translates
 format failures into a compatibility recovery hint instead of suggesting that
 credentials or a budget need to change.
+
+### Live assistant text and tool activity (2026-12-07)
+
+Claude runs with `--include-partial-messages` so direct chats can show public
+assistant text as it arrives. The parser still ignores thinking events and
+partial tool arguments. Completed tool calls remain the source of truth for
+the trace and for actions such as secret requests.
+
+The live preview and stored reply start a new paragraph after each completed
+assistant message. A completed snapshot after text deltas does not repeat
+those deltas. Tool events can arrive while a different step streams text, so
+they do not split paragraphs. Codex reports completed assistant items as
+messages because its JSON output provides them as complete blocks. The status
+strip uses the newest tool that is still running, even if a newer tool already
+finished or failed.
 
 ### agy 1.5.9 records (2026-11-20)
 

@@ -757,6 +757,36 @@ describe('Phase 6 team chat', () => {
                 toolCallId: 'nova-call',
               },
             },
+            {
+              id: 'nova-quick-tool',
+              position: 4,
+              senderType: 'bot',
+              senderBotId: 'bot-2',
+              kind: 'tool',
+              content: 'Read\n{}',
+              createdAt: '2026-11-16T00:00:03Z',
+              tool: {
+                phase: 'call',
+                isError: false,
+                turnId: 'turn-nova',
+                toolCallId: 'nova-quick-call',
+              },
+            },
+            {
+              id: 'nova-quick-result',
+              position: 5,
+              senderType: 'bot',
+              senderBotId: 'bot-2',
+              kind: 'tool',
+              content: 'read failed',
+              createdAt: '2026-11-16T00:00:04Z',
+              tool: {
+                phase: 'result',
+                isError: true,
+                turnId: 'turn-nova',
+                toolCallId: 'nova-quick-call',
+              },
+            },
           ],
           turns: [
             {
@@ -798,7 +828,8 @@ describe('Phase 6 team chat', () => {
     const atlas = await screen.findByRole('button', {
       name: 'Stop response from Atlas',
     });
-    expect(screen.getByText(/^Nova is running /)).toBeInTheDocument();
+    expect(screen.getByText('Nova · Using Bash…')).toBeInTheDocument();
+    expect(screen.queryByText('Nova · Using Read…')).toBeNull();
     expect(
       screen.getByRole('button', { name: 'Stop response from Nova' }),
     ).toBeEnabled();

@@ -25,7 +25,9 @@ export function LiveToolStatusBar({
   onInspect?: (turnKey: string) => void;
 }) {
   const t = useTranslations('chat');
-  const latestStep = liveTurn?.steps[liveTurn.steps.length - 1];
+  const latestStep = liveTurn?.steps.findLast(
+    (step) => step.status === 'running',
+  );
   const stepText = latestStep
     ? latestStep.callCopy.values
       ? t(latestStep.callCopy.key, latestStep.callCopy.values)
@@ -49,7 +51,7 @@ export function LiveToolStatusBar({
         <button
           type="button"
           onClick={() => onInspect(liveTurn.turnKey)}
-          className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-xs px-2 text-[12px] font-bold text-blue underline decoration-blue-line underline-offset-2 hover:bg-paper/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green"
+          className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xs px-2 text-[12px] font-bold text-blue underline decoration-blue-line underline-offset-2 hover:bg-paper/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green"
         >
           <span>{t('toolLiveInspect')}</span>
           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
