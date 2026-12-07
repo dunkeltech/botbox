@@ -258,6 +258,45 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/workspaces/{workspaceID}/bots/{botID}/chats': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: string;
+        botID: string;
+      };
+      cookie?: never;
+    };
+    get: operations['listBotChats'];
+    put?: never;
+    post: operations['createBotChat'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/bots/{botID}/chats/{conversationID}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: string;
+        botID: string;
+        conversationID: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch: operations['updateBotChat'];
+    trace?: never;
+  };
   '/api/workspaces/{workspaceID}/conversations': {
     parameters: {
       query?: never;
@@ -1732,6 +1771,23 @@ export interface components {
       id: string;
       /** Format: uuid */
       botId: string;
+    };
+    BotChat: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      botId: string;
+      name: string;
+      instructions: string;
+      isDefault: boolean;
+      /** Format: date-time */
+      createdAt: string;
+    };
+    BotChatSettings: {
+      /** @description Optional chat name. Use an empty string to clear the name. */
+      name?: string;
+      /** @description Optional chat-specific guidance, at most 4096 UTF-8 bytes. Use an empty string to clear it. */
+      instructions?: string;
     };
     /** @enum {string} */
     ToolCallPhase: 'call' | 'result';
@@ -4212,7 +4268,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Private direct message */
+      /** @description Default private direct message for this user and bot */
       200: {
         headers: {
           [name: string]: unknown;
@@ -4244,6 +4300,183 @@ export interface operations {
       };
     };
   };
+  listBotChats: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: string;
+        botID: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The caller's chats with this bot, with the default chat first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BotChat'][];
+        };
+      };
+      /** @description Invalid bot identifier */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Bot or workspace not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Chat service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  createBotChat: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: string;
+        botID: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BotChatSettings'];
+      };
+    };
+    responses: {
+      /** @description New private chat with an empty history */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BotChat'];
+        };
+      };
+      /** @description Invalid chat settings or bot identifier */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Viewers cannot create chats */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Bot or workspace not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Chat service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  updateBotChat: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: string;
+        botID: string;
+        conversationID: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BotChatSettings'] &
+          Record<string, never>;
+      };
+    };
+    responses: {
+      /** @description Updated private chat */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BotChat'];
+        };
+      };
+      /** @description Invalid chat settings or identifiers */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Viewers cannot edit chats */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Chat */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Chat service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   listDirectMessages: {
     parameters: {
       query?: never;
@@ -4255,7 +4488,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Only the caller's conversations */
+      /** @description Only the caller's default direct messages */
       200: {
         headers: {
           [name: string]: unknown;

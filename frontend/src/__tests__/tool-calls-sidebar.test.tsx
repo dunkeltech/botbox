@@ -532,6 +532,7 @@ describe('Tool calls sidebar (Proposal 1)', () => {
 
     request.mockImplementation((path: string) => {
       if (path.endsWith('/runtime')) return Promise.resolve({ paused: false });
+      if (path.endsWith('/chats')) return Promise.resolve([]);
       if (path.endsWith('/dm')) {
         return Promise.resolve({ id: 'conv-1', botId: 'bot-1' });
       }
@@ -607,6 +608,7 @@ describe('Tool calls sidebar (Proposal 1)', () => {
       if (path.endsWith('/notifications')) {
         return Promise.resolve({ notifications: [] });
       }
+      if (path.endsWith('/chats')) return Promise.resolve([]);
       if (path.endsWith('/dm')) {
         return Promise.resolve({ id: 'conv-1', botId: 'bot-1' });
       }
@@ -691,6 +693,7 @@ describe('Tool calls sidebar (Proposal 1)', () => {
     });
     request.mockImplementation((path: string) => {
       if (path.endsWith('/runtime')) return Promise.resolve({ paused: false });
+      if (path.endsWith('/chats')) return Promise.resolve([]);
       if (path.endsWith('/dm')) {
         return Promise.resolve({ id: 'conv-1', botId: 'bot-1' });
       }
@@ -793,6 +796,7 @@ describe('Tool calls sidebar (Proposal 1)', () => {
       request.mockImplementation((path: string) => {
         if (path.endsWith('/runtime'))
           return Promise.resolve({ paused: false });
+        if (path.endsWith('/chats')) return Promise.resolve([]);
         if (path.endsWith('/dm')) {
           return Promise.resolve({ id: 'conv-1', botId: 'bot-1' });
         }
@@ -1048,6 +1052,7 @@ describe('Tool calls sidebar (Proposal 1)', () => {
 
     request.mockImplementation((path: string) => {
       if (path.endsWith('/runtime')) return Promise.resolve({ paused: false });
+      if (path.endsWith('/chats')) return Promise.resolve([]);
       if (path.endsWith('/dm')) {
         return Promise.resolve({ id: 'conv-1', botId: 'bot-1' });
       }

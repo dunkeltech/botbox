@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -48,6 +49,8 @@ type Session struct {
 	ContinuationPrompt string
 	// MemoryPrompt injects always-in-context knowledge base entries and tool guidance.
 	MemoryPrompt string
+	// ChatInstructions holds the current private-chat guidance, including an explicit clear.
+	ChatInstructions *string
 	// TeamTool is bound to the active turn. Group coordination requires a group.
 	TeamTool func(context.Context, string, json.RawMessage) (string, error)
 	// MemoryTool is bound to the active turn across both DMs and groups.
@@ -255,6 +258,15 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 	}
 	if preface == "" {
 		session.AskBeforePrompt = formatAskBeforePrompt(bot.AskBefore)
+		instructions, err := q.GetBotChatInstructions(runCtx, db.GetBotChatInstructionsParams{
+			WorkspaceID: turn.WorkspaceID, BotID: turn.BotID, ID: turn.ConversationID,
+		})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("load chat instructions: %w", err)
+		}
+		if instructions.Valid {
+			session.ChatInstructions = &instructions.String
+		}
 	}
 	tools := groups.TeamTools{Pool: w.Pool, Now: w.now, Signal: w.Signal}
 	scope := groups.TeamToolScope{WorkspaceID: session.WorkspaceID, BotID: session.BotID, TurnID: session.TurnID}

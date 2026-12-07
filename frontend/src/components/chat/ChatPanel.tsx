@@ -37,7 +37,10 @@ import {
   UnattachedToolTurnRow,
 } from '@/components/chat/ChatTranscriptRow';
 import { ChatTurnToolChip } from '@/components/chat/ChatTurnToolChip';
-import { DirectMessageComposer } from '@/components/chat/DirectMessageComposer';
+import {
+  DirectMessageComposer,
+  type DirectMessageDraftStore,
+} from '@/components/chat/DirectMessageComposer';
 import { LiveToolStatusBar } from '@/components/chat/LiveToolStatusBar';
 import { StopTurnButton } from '@/components/chat/StopTurnButton';
 import { ToolCallsSidebar } from '@/components/chat/ToolCallsSidebar';
@@ -129,6 +132,9 @@ export function ChatPanel({
   userId,
   botId,
   botMode,
+  selectedConversationId,
+  chatName,
+  draftStore,
   name,
   avatarSeed,
   canChat = true,
@@ -150,6 +156,10 @@ export function ChatPanel({
   userId: string;
   botId: string;
   botMode?: Bot['llmMode'];
+  /** With an explicit selection the parent opens the default chat and owns switching. */
+  selectedConversationId?: string | null;
+  chatName?: string;
+  draftStore?: DirectMessageDraftStore;
   name: string;
   avatarSeed: string;
   canChat?: boolean;
@@ -179,6 +189,7 @@ export function ChatPanel({
   closeThreadSignal?: number;
 }) {
   const t = useTranslations('chat');
+  const tChats = useTranslations('workspace.chats');
   const tTeam = useTranslations('team');
   const client = useQueryClient();
   const [error, setError] = useState(false);
@@ -191,11 +202,14 @@ export function ChatPanel({
 
   const conversation = useQuery({
     queryKey: ['dm', workspaceId, userId, botId],
-    enabled: canChat,
+    enabled: canChat && selectedConversationId === undefined,
     queryFn: () =>
       requestJson<Conversation>(`${base}/bots/${botId}/dm`, { method: 'POST' }),
   });
-  const conversationId = conversation.data?.id;
+  const conversationId =
+    selectedConversationId === undefined
+      ? conversation.data?.id
+      : selectedConversationId;
   const conversationPath = base + '/conversations/' + conversationId;
   const live =
     livePreview?.conversationPath === conversationPath ? livePreview.text : '';
@@ -625,6 +639,15 @@ export function ChatPanel({
               </div>
             ) : null}
 
+            {selectedConversationId &&
+            history.isSuccess &&
+            rawMessages.length === 0 &&
+            !live ? (
+              <p className="my-auto p-4 text-center text-sm text-muted">
+                {tChats('emptyChat')}
+              </p>
+            ) : null}
+
             {leadingStartIso ? (
               <ChatDayDivider dateIso={leadingStartIso} />
             ) : null}
@@ -801,7 +824,17 @@ export function ChatPanel({
 
       <DirectMessageComposer
         name={name}
-        canChat={canChat}
+        chatName={chatName}
+        draftStore={draftStore}
+        draftKey={
+          conversationId
+            ? workspaceId + '/' + userId + '/' + conversationId
+            : undefined
+        }
+        canChat={
+          canChat &&
+          (selectedConversationId === undefined || Boolean(conversationId))
+        }
         showPrivacyHint={isSlack}
         postMessage={
           conversationId

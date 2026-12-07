@@ -205,6 +205,14 @@ func cliTurnPrompt(s engine.Session, external, guidance string) string {
 	if s.MemoryPrompt != "" {
 		guidance += "\n" + s.MemoryPrompt
 	}
+	if s.ChatInstructions != nil {
+		current := "None."
+		if *s.ChatInstructions != "" {
+			current = *s.ChatInstructions
+		}
+		prompt = "Current user instructions for this chat (replace earlier chat instructions):\n" + current +
+			"\n\nRespond to the following chat input:\n" + prompt
+	}
 	return botIdentityPrompt(s) + "\n" + guidance + "\n" + prompt
 }
 

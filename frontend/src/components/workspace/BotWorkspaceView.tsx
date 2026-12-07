@@ -49,6 +49,9 @@ import { WorkspaceTerminal } from '@/components/workspace/WorkspaceTerminal';
 import { VncViewport } from '@/components/workspace/VncViewport';
 import { RunnerControl } from '@/components/chat/RunnerControl';
 import { ChatPanel } from '@/components/chat/ChatPanel';
+import { createDirectMessageDraftStore } from '@/components/chat/DirectMessageComposer';
+import { WorkspaceBotChats } from '@/components/workspace/WorkspaceBotChats';
+import { useBotChats } from '@/components/workspace/useBotChats';
 import { ToolCallsSidebar } from '@/components/chat/ToolCallsSidebar';
 import type { ToolTraceSummary } from '@/components/chat/toolTrace';
 import { useAuth } from '@/context/AuthContext';
@@ -212,6 +215,7 @@ function DesktopControlButton({
  */
 export function BotWorkspaceView() {
   const t = useTranslations('workspace');
+  const tChats = useTranslations('workspace.chats');
   const tErrors = useTranslations('errors');
   const tBuilder = useTranslations('builder');
   const params = useParams<{ botId: string }>();
@@ -255,6 +259,21 @@ export function BotWorkspaceView() {
     messageId: string;
     nonce: number;
   } | null>(null);
+  const [draftStore] = useState(createDirectMessageDraftStore);
+  const canChat = Boolean(activeWorkspace && activeWorkspace.role !== 'viewer');
+  const botChats = useBotChats(
+    activeWorkspace?.id ?? '',
+    user?.id ?? '',
+    !loading && bot?.id === botId ? botId : '',
+    canChat,
+    () => {
+      setThreadOpen(false);
+      setSelectedToolTurnKey(null);
+      setToolTrace(null);
+      setScrollRequest(null);
+      setStripShowsTools(false);
+    },
+  );
   const [envBusy, setEnvBusy] = useState<'start' | 'stop' | 'restart' | null>(
     null,
   );
@@ -745,46 +764,64 @@ export function BotWorkspaceView() {
         </div>
       ) : null}
 
-      <ChatPanel
+      <WorkspaceBotChats
         key={`${workspaceId}/${user?.id}/${bot.id}`}
-        workspaceId={workspaceId}
-        userId={user?.id ?? ''}
-        botId={bot.id}
-        botMode={bot.llmMode}
-        name={bot.name}
-        avatarSeed={bot.avatarSeed}
-        canChat={activeWorkspace.role !== 'viewer'}
-        canManage={canManage}
-        role={activeWorkspace.role}
-        variant="session"
-        hideHeader
-        expandHistory
-        threadHost={showComputer ? null : threadHost}
-        onThreadOpenChange={setThreadOpen}
-        closeThreadSignal={threadCloseSignal}
-        selectedToolTurnKey={selectedToolTurnKey}
-        onToolTraceChange={setToolTrace}
-        scrollRequest={scrollRequest}
-        onInspectToolTurn={
-          showComputer
-            ? (turnKey) => {
-                setSelectedToolTurnKey(turnKey);
-                setActiveTab('toolCalls');
-                if (isFullscreen) {
-                  exitDesktopFullscreen();
-                }
-              }
-            : wideLayout
+        collection={botChats}
+        botName={bot.name}
+        canChat={canChat}
+        sidebar={wideLayout && !showComputer && !isFullscreen}
+      >
+        <ChatPanel
+          key={botChats.active?.id ?? ''}
+          selectedConversationId={botChats.active?.id ?? null}
+          chatName={
+            botChats.active
+              ? botChats.active.name ||
+                tChats(
+                  botChats.active.isDefault ? 'defaultChat' : 'untitledChat',
+                )
+              : undefined
+          }
+          draftStore={draftStore}
+          workspaceId={workspaceId}
+          userId={user?.id ?? ''}
+          botId={bot.id}
+          botMode={bot.llmMode}
+          name={bot.name}
+          avatarSeed={bot.avatarSeed}
+          canChat={canChat}
+          canManage={canManage}
+          role={activeWorkspace.role}
+          variant="session"
+          hideHeader
+          expandHistory
+          threadHost={showComputer ? null : threadHost}
+          onThreadOpenChange={setThreadOpen}
+          closeThreadSignal={threadCloseSignal}
+          selectedToolTurnKey={selectedToolTurnKey}
+          onToolTraceChange={setToolTrace}
+          scrollRequest={scrollRequest}
+          onInspectToolTurn={
+            showComputer
               ? (turnKey) => {
                   setSelectedToolTurnKey(turnKey);
-                  setStripShowsTools(true);
-                  // The strip shows the tool calls, so the thread gives way.
-                  setThreadCloseSignal((value) => value + 1);
+                  setActiveTab('toolCalls');
+                  if (isFullscreen) {
+                    exitDesktopFullscreen();
+                  }
                 }
-              : // Small screens have no strip; ChatPanel opens its own drawer.
-                undefined
-        }
-      />
+              : wideLayout
+                ? (turnKey) => {
+                    setSelectedToolTurnKey(turnKey);
+                    setStripShowsTools(true);
+                    // The strip shows the tool calls, so the thread gives way.
+                    setThreadCloseSignal((value) => value + 1);
+                  }
+                : // Small screens have no strip; ChatPanel opens its own drawer.
+                  undefined
+          }
+        />
+      </WorkspaceBotChats>
 
       <p className="border-t border-line pt-2.5 text-[12px] text-muted">
         {t('session.footerHint')}

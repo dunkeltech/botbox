@@ -112,3 +112,26 @@ func TestCLIOnSimulatedComputerHasActionableFailure(t *testing.T) {
 		t.Fatalf("failure code=%s", engine.TurnFailureCode(err))
 	}
 }
+
+func TestCLIUsesCurrentPrivateChatInstructionsOnResume(t *testing.T) {
+	instructions := "Use a customer-facing tone."
+	session := engine.Session{
+		Bot:              db.Bot{Name: "Atlas", Description: "Review for accuracy."},
+		Messages:         []db.Message{{Content: "Draft the release notes."}},
+		AskBeforePrompt:  "Ask before publishing.",
+		MemoryPrompt:     "Shared glossary.",
+		ChatInstructions: &instructions,
+	}
+	for _, external := range []string{"", "saved-session"} {
+		prompt := cliTurnPrompt(session, external, "Desktop guidance")
+		for _, want := range []string{instructions, session.Bot.Description, session.AskBeforePrompt, session.MemoryPrompt, session.Messages[0].Content} {
+			if !strings.Contains(prompt, want) {
+				t.Errorf("resume=%q omitted %q", external, want)
+			}
+		}
+	}
+	instructions = ""
+	if prompt := cliTurnPrompt(session, "saved-session", ""); !strings.Contains(prompt, "replace earlier chat instructions):\nNone.") {
+		t.Fatal("resumed prompt did not explicitly clear earlier chat instructions")
+	}
+}
