@@ -2116,6 +2116,103 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
 
+  /api/workspaces/{workspaceID}/bots/{botID}/git/repos:
+    get:
+      operationId: listBotGitRepos
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceID'
+        - $ref: '#/components/parameters/BotID'
+      responses:
+        '200':
+          description: Git repositories discovered under /home/bot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitRepoListResponse'
+        '401':
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: Workspace or bot not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: Sandbox is not running
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /api/workspaces/{workspaceID}/bots/{botID}/git/changes:
+    get:
+      operationId: getBotGitChanges
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceID'
+        - $ref: '#/components/parameters/BotID'
+        - name: scope
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/GitChangesScope'
+        - name: snapshotId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: repo
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: baseRef
+          in: query
+          required: false
+          description: Optional Git branch or remote-tracking ref to diff against when scope=branch (e.g. main, odoo-20, origin/odoo-20).
+          schema:
+            type: string
+        - name: file
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Changed files and unified diff for a turn snapshot or live sandbox repository
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitChangesResponse'
+        '400':
+          description: Invalid scope, snapshotId, repo, baseRef, or file filter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: Workspace, bot, or snapshot not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: Sandbox is not running for live git inspection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
   /api/workspaces/{workspaceID}/bots/{botID}/files:
     get:
       operationId: listBotFiles
@@ -3590,7 +3687,7 @@ components:
           description: Up to three people or bots who replied most recently, oldest first.
           items: {$ref: '#/components/schemas/ThreadReplySender'}
         threadActivity: {$ref: '#/components/schemas/ThreadActivity'}
-        kind: {type: string, enum: [text, tool, system, card, approval, secret_request, progress, team_status, memory, guardrail]}
+        kind: {type: string, enum: [text, tool, system, card, approval, secret_request, progress, team_status, memory, guardrail, git_changes]}
         content: {type: string}
         secretRequest: {$ref: '#/components/schemas/SecretRequestSummary'}
         tool: {$ref: '#/components/schemas/ToolCallMeta'}
@@ -3599,7 +3696,93 @@ components:
         teamStatus: {$ref: '#/components/schemas/TeamBotStatus'}
         memory: {$ref: '#/components/schemas/ChatMessageMemory'}
         guardrail: {$ref: '#/components/schemas/ChatMessageGuardrail'}
+        gitChanges: {$ref: '#/components/schemas/ChatMessageGitChanges'}
         createdAt: {type: string, format: date-time}
+    GitFileStatus:
+      type: string
+      enum: [added, modified, deleted, renamed, untracked]
+    GitFileSummary:
+      type: object
+      required: [path, status, additions, deletions, binary, truncated]
+      properties:
+        path: {type: string}
+        oldPath: {type: string}
+        status: {$ref: '#/components/schemas/GitFileStatus'}
+        additions: {type: integer}
+        deletions: {type: integer}
+        binary: {type: boolean}
+        truncated: {type: boolean}
+    ChatMessageGitChanges:
+      type: object
+      required: [snapshotId, turnId, botId, repoPath, repoName, branch, headSha, filesChanged, additions, deletions, files, truncated]
+      properties:
+        snapshotId: {type: string, format: uuid}
+        turnId: {type: string, format: uuid}
+        botId: {type: string, format: uuid}
+        repoPath: {type: string}
+        repoName: {type: string}
+        branch: {type: string}
+        headSha: {type: string}
+        filesChanged: {type: integer}
+        additions: {type: integer}
+        deletions: {type: integer}
+        files:
+          type: array
+          items: {$ref: '#/components/schemas/GitFileSummary'}
+        truncated: {type: boolean}
+    GitRepoSummary:
+      type: object
+      required: [path, name, branch, headSha, dirtyFiles, untrackedFiles, branches]
+      properties:
+        path: {type: string}
+        name: {type: string}
+        branch: {type: string}
+        headSha: {type: string}
+        dirtyFiles: {type: integer}
+        untrackedFiles: {type: integer}
+        branches:
+          type: array
+          items: {type: string}
+    GitRepoListResponse:
+      type: object
+      required: [repos]
+      properties:
+        repos:
+          type: array
+          items: {$ref: '#/components/schemas/GitRepoSummary'}
+    GitChangesScope:
+      type: string
+      enum: [turn, working_tree, branch]
+    GitChangesResponse:
+      type: object
+      required: [botId, scope, repoPath, repoName, branch, headSha, filesChanged, additions, deletions, files, untrackedFiles, diffText, truncated, sandboxRunning, capturedAt]
+      properties:
+        botId: {type: string, format: uuid}
+        scope: {$ref: '#/components/schemas/GitChangesScope'}
+        snapshotId: {type: string, format: uuid}
+        turnId: {type: string, format: uuid}
+        repoPath: {type: string}
+        repoName: {type: string}
+        branch: {type: string}
+        headSha: {type: string}
+        baseRef: {type: string}
+        baseSha: {type: string}
+        availableBaseRefs:
+          type: array
+          items: {type: string}
+        filesChanged: {type: integer}
+        additions: {type: integer}
+        deletions: {type: integer}
+        files:
+          type: array
+          items: {$ref: '#/components/schemas/GitFileSummary'}
+        untrackedFiles:
+          type: array
+          items: {type: string}
+        diffText: {type: string}
+        truncated: {type: boolean}
+        sandboxRunning: {type: boolean}
+        capturedAt: {type: string, format: date-time}
     ThreadReplySender:
       type: object
       required: [senderType]

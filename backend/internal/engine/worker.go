@@ -13,8 +13,10 @@ import (
 
 	"github.com/dunkeltech/botbox/backend/internal/approvals"
 	"github.com/dunkeltech/botbox/backend/internal/authbroker"
+	"github.com/dunkeltech/botbox/backend/internal/compute"
 	"github.com/dunkeltech/botbox/backend/internal/events"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
+	"github.com/dunkeltech/botbox/backend/internal/gitdiff"
 	"github.com/dunkeltech/botbox/backend/internal/groups"
 	"github.com/dunkeltech/botbox/backend/internal/memory"
 	"github.com/dunkeltech/botbox/backend/internal/notify"
@@ -69,6 +71,7 @@ type Worker struct {
 	Pool       *pgxpool.Pool
 	KeyRing    *secrets.KeyRing
 	AuthBroker authbroker.Client
+	Compute    compute.Driver
 	Execute    ExecuteTurn
 	Publish    func(context.Context, Session, Event) error
 	// Enqueue publishes the next group turn. Direct messages do not use it.
@@ -312,6 +315,18 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 	if w.Publish != nil {
 		_ = publish(runCtx, session, Event{Kind: EventKindStatus, Status: "thinking"})
 	}
+	var gitBaseline gitdiff.Baseline
+	var gitEnvID compute.EnvID
+	if w.Compute != nil {
+		gitEnvID = w.runningEnvID(runCtx, q, turn.WorkspaceID, turn.BotID)
+		if gitEnvID != "" {
+			baseCtx, baseCancel := context.WithTimeout(runCtx, gitdiff.TurnSnapshotTimeout)
+			if captured, capErr := gitdiff.CaptureBaseline(baseCtx, w.Compute, gitEnvID); capErr == nil {
+				gitBaseline = captured
+			}
+			baseCancel()
+		}
+	}
 	// Recheck after registering cancellation: a pause between claim and
 	// registration must not slip through a transient control notification.
 	runtime, stateErr := q.GetBotRuntime(runCtx, db.GetBotRuntimeParams{WorkspaceID: turn.WorkspaceID, ID: turn.BotID})
@@ -354,7 +369,20 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 	if runErr != nil && turnBudgetStopped(runCtx, q, turn) {
 		runErr = llmproxy.ErrBudgetExceeded
 	}
-	return w.finalizeTurn(runCtx, q, &events, outcomeForTurn(runErr, events.waitingSecret), inputReply)
+	return w.finalizeTurn(runCtx, q, &events, outcomeForTurn(runErr, events.waitingSecret), inputReply, gitEnvID, gitBaseline)
+}
+
+func (w *Worker) runningEnvID(ctx context.Context, q *db.Queries, wsID, botID pgtype.UUID) compute.EnvID {
+	readCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	env, err := q.GetEnvironmentByWorkspaceAndBot(readCtx, db.GetEnvironmentByWorkspaceAndBotParams{
+		WorkspaceID: wsID,
+		ID:          botID,
+	})
+	if err != nil || env.Status != string(compute.StatusRunning) || env.EnvID == "" {
+		return ""
+	}
+	return compute.EnvID(env.EnvID)
 }
 
 // turnBudgetStopped reports whether the LLM proxy denied a model request of

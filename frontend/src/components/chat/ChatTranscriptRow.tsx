@@ -7,6 +7,7 @@ import { MessagesSquare } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { ChatTurnToolChip } from '@/components/chat/ChatTurnToolChip';
+import { GitChangeCard } from '@/components/git/GitChangeCard';
 import { MemorySavedCard } from '@/components/chat/MemorySavedCard';
 import { SecretRequestCard } from '@/components/chat/SecretRequestCard';
 import {
@@ -57,6 +58,16 @@ export interface TranscriptApprovalControl {
   onDecide?: (decision: ApprovalDecision) => void;
 }
 
+export interface TranscriptGitChangeControl {
+  botName?: string;
+  selectedSnapshotId?: string | null;
+  selectedFilePath?: string | null;
+  onInspect?: (
+    changes: components['schemas']['ChatMessageGitChanges'],
+    filePath?: string,
+  ) => void;
+}
+
 /** Renders common transcript cards and keeps tool-only turns beside their anchor. */
 export function ChatTranscriptRow({
   message,
@@ -65,6 +76,7 @@ export function ChatTranscriptRow({
   cardClassName,
   secretControl,
   approval,
+  gitChangeControl,
   memoryBotId,
   canManageMemory,
   refreshHistory,
@@ -78,6 +90,7 @@ export function ChatTranscriptRow({
   cardClassName?: string;
   secretControl: SecretRequestActions;
   approval?: TranscriptApprovalControl;
+  gitChangeControl?: TranscriptGitChangeControl;
   memoryBotId?: string;
   canManageMemory: (botId: string) => boolean;
   refreshHistory: () => Promise<void>;
@@ -129,6 +142,17 @@ export function ChatTranscriptRow({
         busy={approval.busy}
         errorKey={approval.errorKey}
         onDecide={approval.onDecide}
+      />
+    );
+  } else if (message.kind === 'git_changes' && message.gitChanges) {
+    content = (
+      <GitChangeCard
+        className={cardClassName}
+        changes={message.gitChanges}
+        botName={gitChangeControl?.botName}
+        selectedSnapshotId={gitChangeControl?.selectedSnapshotId}
+        selectedFilePath={gitChangeControl?.selectedFilePath}
+        onInspect={gitChangeControl?.onInspect}
       />
     );
   } else if (message.kind === 'memory' && message.memory && memoryBotId) {

@@ -147,6 +147,10 @@ export function ChatPanel({
   selectedToolTurnKey = null,
   onInspectToolTurn,
   onToolTraceChange,
+  selectedGitSnapshotId = null,
+  selectedGitFilePath = null,
+  onInspectGitChange,
+  draftPrefill = null,
   scrollRequest = null,
   threadHost,
   onThreadOpenChange,
@@ -179,6 +183,17 @@ export function ChatPanel({
   onInspectToolTurn?: (turnKey: string) => void;
   /** Notify parent container whenever parsed tool-call trace state updates. */
   onToolTraceChange?: (trace: ToolTraceSummary) => void;
+  /** Highlighted Git snapshot ID currently focused in the Changes panel. */
+  selectedGitSnapshotId?: string | null;
+  /** Highlighted file path inside the focused Git snapshot. */
+  selectedGitFilePath?: string | null;
+  /** Opens the Changes panel or wide Diff Viewer for a Git change card. */
+  onInspectGitChange?: (
+    changes: components['schemas']['ChatMessageGitChanges'],
+    filePath?: string,
+  ) => void;
+  /** Pre-fills the composer when asking the bot about a file from the diff viewer. */
+  draftPrefill?: { text: string; nonce: number } | null;
   /** Imperative request to scroll a reply message back into view from the sidebar. */
   scrollRequest?: { messageId: string; nonce: number } | null;
   /** Column the page reserves for an open thread. Without it the thread docks or floats here. */
@@ -310,7 +325,9 @@ export function ChatPanel({
         }
         if (
           'Kind' in data &&
-          (data.Kind === 'tool_call' || data.Kind === 'tool_result')
+          (data.Kind === 'tool_call' ||
+            data.Kind === 'tool_result' ||
+            data.Kind === 'card')
         ) {
           void client.invalidateQueries({ queryKey: ['bots', workspaceId] });
           void client.invalidateQueries({
@@ -709,6 +726,11 @@ export function ChatPanel({
                     }
                     memoryBotId={botId}
                     canManageMemory={() => canManageMemory}
+                    gitChangeControl={{
+                      selectedSnapshotId: selectedGitSnapshotId,
+                      selectedFilePath: selectedGitFilePath,
+                      onInspect: onInspectGitChange,
+                    }}
                     refreshHistory={refreshHistory}
                     toolTurnsAfter={renderUnattachedToolTurns(
                       trace.unattachedTurnsByAnchor.get(message.id) ?? [],
@@ -826,6 +848,7 @@ export function ChatPanel({
         name={name}
         chatName={chatName}
         draftStore={draftStore}
+        prefill={draftPrefill}
         draftKey={
           conversationId
             ? workspaceId + '/' + userId + '/' + conversationId

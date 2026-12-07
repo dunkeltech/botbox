@@ -1142,6 +1142,38 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/workspaces/{workspaceID}/bots/{botID}/git/repos': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['listBotGitRepos'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/bots/{botID}/git/changes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['getBotGitChanges'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/workspaces/{workspaceID}/bots/{botID}/files': {
     parameters: {
       query?: never;
@@ -1839,7 +1871,8 @@ export interface components {
         | 'progress'
         | 'team_status'
         | 'memory'
-        | 'guardrail';
+        | 'guardrail'
+        | 'git_changes';
       content: string;
       secretRequest?: components['schemas']['SecretRequestSummary'];
       tool?: components['schemas']['ToolCallMeta'];
@@ -1848,8 +1881,77 @@ export interface components {
       teamStatus?: components['schemas']['TeamBotStatus'];
       memory?: components['schemas']['ChatMessageMemory'];
       guardrail?: components['schemas']['ChatMessageGuardrail'];
+      gitChanges?: components['schemas']['ChatMessageGitChanges'];
       /** Format: date-time */
       createdAt: string;
+    };
+    /** @enum {string} */
+    GitFileStatus: 'added' | 'modified' | 'deleted' | 'renamed' | 'untracked';
+    GitFileSummary: {
+      path: string;
+      oldPath?: string;
+      status: components['schemas']['GitFileStatus'];
+      additions: number;
+      deletions: number;
+      binary: boolean;
+      truncated: boolean;
+    };
+    ChatMessageGitChanges: {
+      /** Format: uuid */
+      snapshotId: string;
+      /** Format: uuid */
+      turnId: string;
+      /** Format: uuid */
+      botId: string;
+      repoPath: string;
+      repoName: string;
+      branch: string;
+      headSha: string;
+      filesChanged: number;
+      additions: number;
+      deletions: number;
+      files: components['schemas']['GitFileSummary'][];
+      truncated: boolean;
+    };
+    GitRepoSummary: {
+      path: string;
+      name: string;
+      branch: string;
+      headSha: string;
+      dirtyFiles: number;
+      untrackedFiles: number;
+      branches: string[];
+    };
+    GitRepoListResponse: {
+      repos: components['schemas']['GitRepoSummary'][];
+    };
+    /** @enum {string} */
+    GitChangesScope: 'turn' | 'working_tree' | 'branch';
+    GitChangesResponse: {
+      /** Format: uuid */
+      botId: string;
+      scope: components['schemas']['GitChangesScope'];
+      /** Format: uuid */
+      snapshotId?: string;
+      /** Format: uuid */
+      turnId?: string;
+      repoPath: string;
+      repoName: string;
+      branch: string;
+      headSha: string;
+      baseRef?: string;
+      baseSha?: string;
+      availableBaseRefs?: string[];
+      filesChanged: number;
+      additions: number;
+      deletions: number;
+      files: components['schemas']['GitFileSummary'][];
+      untrackedFiles: string[];
+      diffText: string;
+      truncated: boolean;
+      sandboxRunning: boolean;
+      /** Format: date-time */
+      capturedAt: string;
     };
     ThreadReplySender: {
       /** @enum {string} */
@@ -7771,6 +7873,122 @@ export interface operations {
         };
       };
       /** @description Sandbox is not running */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  listBotGitRepos: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        botID: components['parameters']['BotID'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Git repositories discovered under /home/bot */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['GitRepoListResponse'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Workspace or bot not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Sandbox is not running */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  getBotGitChanges: {
+    parameters: {
+      query: {
+        scope: components['schemas']['GitChangesScope'];
+        snapshotId?: string;
+        repo?: string;
+        /** @description Optional Git branch or remote-tracking ref to diff against when scope=branch (e.g. main, odoo-20, origin/odoo-20). */
+        baseRef?: string;
+        file?: string;
+      };
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        botID: components['parameters']['BotID'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Changed files and unified diff for a turn snapshot or live sandbox repository */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['GitChangesResponse'];
+        };
+      };
+      /** @description Invalid scope, snapshotId, repo, baseRef, or file filter */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Workspace, bot, or snapshot not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Sandbox is not running for live git inspection */
       409: {
         headers: {
           [name: string]: unknown;

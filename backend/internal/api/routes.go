@@ -308,6 +308,8 @@ func (s *server) mountRoutes(r chi.Router) {
 			r.Get("/bots/{botID}/files", s.handleListBotFiles)
 			r.Get("/bots/{botID}/files/content", s.handleReadBotFile)
 			r.Put("/bots/{botID}/files/content", s.handleWriteBotFile)
+			r.Get("/bots/{botID}/git/repos", s.handleListBotGitRepos)
+			r.Get("/bots/{botID}/git/changes", s.handleGetBotGitChanges)
 
 			r.Get("/secrets", s.handleListWorkspaceSecrets)
 			r.Post("/secrets", s.handleCreateWorkspaceSecret)

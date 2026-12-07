@@ -238,7 +238,7 @@ func run(logger *slog.Logger) error {
 			cfg.SandboxStreams = sandboxStreams
 		}
 		if natsURL := strings.TrimSpace(os.Getenv("NATS_URL")); natsURL != "" {
-			worker := &engine.Worker{Pool: pool, KeyRing: keyRing, AuthBroker: authBroker, Metrics: metrics, Execute: cliExecutor(pool, queries, keyRing, computeDrv, authBroker != nil)}
+			worker := &engine.Worker{Pool: pool, KeyRing: keyRing, AuthBroker: authBroker, Compute: computeDrv, Metrics: metrics, Execute: cliExecutor(pool, queries, keyRing, computeDrv, authBroker != nil)}
 			ready := make(chan struct{})
 			concurrency, err := turnConcurrency(os.Getenv("BOTBOX_TURN_CONCURRENCY"))
 			if err != nil {

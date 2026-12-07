@@ -3,7 +3,13 @@
 'use client';
 
 import { Send } from 'lucide-react';
-import { useId, useState, useSyncExternalStore } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui';
 
@@ -43,6 +49,7 @@ export function DirectMessageComposer({
   chatName,
   draftStore,
   draftKey = '',
+  prefill,
   canChat,
   showPrivacyHint,
   postMessage,
@@ -53,6 +60,7 @@ export function DirectMessageComposer({
   chatName?: string;
   draftStore?: DirectMessageDraftStore;
   draftKey?: string;
+  prefill?: { text: string; nonce: number } | null;
   canChat: boolean;
   showPrivacyHint: boolean;
   postMessage?: (content: string) => Promise<unknown>;
@@ -62,6 +70,7 @@ export function DirectMessageComposer({
   const t = useTranslations('chat');
   const tTeam = useTranslations('team');
   const inputId = useId();
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
   const [localStore] = useState(createDirectMessageDraftStore);
   const store = draftStore ?? localStore;
   const { text: draft, sending } = useSyncExternalStore(
@@ -69,6 +78,13 @@ export function DirectMessageComposer({
     () => store.read(draftKey),
     () => emptyDraft,
   );
+  useEffect(() => {
+    if (!prefill?.text) return;
+    store.write(draftKey, { text: prefill.text, sending: false });
+    requestAnimationFrame(() => {
+      fieldRef.current?.focus();
+    });
+  }, [prefill?.nonce, prefill?.text, draftKey, store]);
   const placeholder = chatName
     ? t('messageInChat', { name, chatName })
     : t('messagePlaceholder', { name });
@@ -102,6 +118,7 @@ export function DirectMessageComposer({
         {t('message')}
       </label>
       <textarea
+        ref={fieldRef}
         id={inputId}
         rows={2}
         maxLength={8192}

@@ -17,6 +17,11 @@ import { ChatPanel } from '@/components/chat/ChatPanel';
 import { ResetBotSessionButton } from '@/components/chat/ResetBotSessionButton';
 import { ToolCallsSidebar } from '@/components/chat/ToolCallsSidebar';
 import type { ToolTraceSummary } from '@/components/chat/toolTrace';
+import {
+  GitChangesPanel,
+  type GitInspectSelection,
+} from '@/components/git/GitChangesPanel';
+import { GitDiffOverlayModal } from '@/components/git/GitDiffOverlayModal';
 import { useTeamShell } from '@/components/shell/AppShell';
 import { GroupConversation } from '@/components/team/GroupConversation';
 import { useApprovalList } from '@/components/team/useApprovals';
@@ -110,6 +115,7 @@ export function TeamScreen({
 }) {
   const t = useTranslations('team');
   const tChat = useTranslations('chat');
+  const tGit = useTranslations('gitChanges');
   const actions = useTranslations('actions');
   const errors = useTranslations('errors');
   const client = useQueryClient();
@@ -129,8 +135,27 @@ export function TeamScreen({
     () => setThreadCloseSignal((value) => value + 1),
     [],
   );
-  const [asideTab, setAsideTab] = useState<'details' | 'tools'>('details');
+  const [asideTab, setAsideTab] = useState<'details' | 'tools' | 'changes'>(
+    'details',
+  );
   const [mobileToolOpen, setMobileToolOpen] = useState(false);
+  const [gitSelection, setGitSelection] = useState<GitInspectSelection | null>(
+    null,
+  );
+  const [gitModal, setGitModal] = useState<{
+    open: boolean;
+    botId: string;
+    scope: 'turn' | 'working_tree' | 'branch';
+    mode: 'unified' | 'split';
+    repoPath?: string;
+    baseRef?: string;
+    snapshotId?: string | null;
+    filePath?: string | null;
+  }>({ open: false, botId: '', scope: 'working_tree', mode: 'split' });
+  const [composerPrefill, setComposerPrefill] = useState<{
+    text: string;
+    nonce: number;
+  } | null>(null);
   const [toolTrace, setToolTrace] = useState<ToolTraceSummary | null>(null);
   const [selectedToolTurnKey, setSelectedToolTurnKey] = useState<string | null>(
     null,
@@ -254,6 +279,7 @@ export function TeamScreen({
     setSelection({ type: 'group', id });
     setToolTrace(null);
     setSelectedToolTurnKey(null);
+    setGitSelection(null);
     setMobileToolOpen(false);
   }, []);
 
@@ -261,8 +287,45 @@ export function TeamScreen({
     setSelection({ type: 'dm', botId });
     setToolTrace(null);
     setSelectedToolTurnKey(null);
+    setGitSelection(null);
     setMobileToolOpen(false);
   }, []);
+
+  const handleInspectGitChange = useCallback(
+    (
+      changes: components['schemas']['ChatMessageGitChanges'],
+      filePath?: string,
+    ) => {
+      const next: GitInspectSelection = {
+        botId: changes.botId,
+        snapshotId: changes.snapshotId,
+        repoPath: changes.repoPath,
+        filePath: filePath ?? changes.files[0]?.path ?? null,
+        scope: 'turn',
+      };
+      setGitSelection(next);
+      if (
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        !window.matchMedia('(min-width: 1280px)').matches
+      ) {
+        setGitModal({
+          open: true,
+          botId: changes.botId,
+          scope: 'turn',
+          mode: 'split',
+          repoPath: changes.repoPath,
+          snapshotId: changes.snapshotId,
+          filePath: next.filePath,
+        });
+        return;
+      }
+      closeThread();
+      setAsideTab('changes');
+      setDetailsOpen(true);
+    },
+    [closeThread],
+  );
 
   const handleInspectToolTurn = useCallback(
     (turnKey: string) => {
@@ -648,6 +711,10 @@ export function TeamScreen({
           selectedToolTurnKey={selectedToolTurnKey}
           onInspectToolTurn={handleInspectToolTurn}
           onToolTraceChange={setToolTrace}
+          selectedGitSnapshotId={gitSelection?.snapshotId ?? null}
+          selectedGitFilePath={gitSelection?.filePath ?? null}
+          onInspectGitChange={handleInspectGitChange}
+          composerPrefill={composerPrefill}
           scrollRequest={scrollRequest}
           threadHost={threadHost}
           onThreadOpenChange={setThreadOpen}
@@ -735,6 +802,10 @@ export function TeamScreen({
             selectedToolTurnKey={selectedToolTurnKey}
             onInspectToolTurn={handleInspectToolTurn}
             onToolTraceChange={setToolTrace}
+            selectedGitSnapshotId={gitSelection?.snapshotId ?? null}
+            selectedGitFilePath={gitSelection?.filePath ?? null}
+            onInspectGitChange={handleInspectGitChange}
+            draftPrefill={composerPrefill}
             scrollRequest={scrollRequest}
             threadHost={threadHost}
             onThreadOpenChange={setThreadOpen}
@@ -840,20 +911,24 @@ export function TeamScreen({
         {asideVisible && (selectedGroup || selectedBot) ? (
           <aside
             aria-label={
-              asideTab === 'tools' ? tChat('toolSidebarLabel') : t('details')
+              asideTab === 'tools'
+                ? tChat('toolSidebarLabel')
+                : asideTab === 'changes'
+                  ? t('changesTab')
+                  : t('details')
             }
-            className="hidden w-[320px] shrink-0 overflow-y-auto border-l border-line bg-paper-2 p-4 xl:flex xl:flex-col xl:gap-4"
+            className="hidden w-[340px] shrink-0 overflow-y-auto border-l border-line bg-paper-2 p-4 xl:flex xl:flex-col xl:gap-4"
           >
             <div
               role="group"
               aria-label={t('details')}
-              className="grid grid-cols-2 gap-1 rounded-md border border-line bg-paper p-1"
+              className="grid grid-cols-3 gap-1 rounded-md border border-line bg-paper p-1"
             >
               <button
                 type="button"
                 aria-pressed={asideTab === 'details'}
                 onClick={() => setAsideTab('details')}
-                className={`min-h-[36px] rounded-sm px-2.5 text-[13px] font-bold transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
+                className={`min-h-[36px] rounded-sm px-2 text-[13px] font-bold transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
                   asideTab === 'details'
                     ? 'bg-dark text-paper'
                     : 'text-ink-2 hover:bg-paper-2 hover:text-ink'
@@ -865,7 +940,7 @@ export function TeamScreen({
                 type="button"
                 aria-pressed={asideTab === 'tools'}
                 onClick={() => setAsideTab('tools')}
-                className={`min-h-[36px] rounded-sm px-2.5 text-[13px] font-bold transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
+                className={`min-h-[36px] rounded-sm px-2 text-[13px] font-bold transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
                   asideTab === 'tools'
                     ? 'bg-dark text-paper'
                     : 'text-ink-2 hover:bg-paper-2 hover:text-ink'
@@ -875,9 +950,68 @@ export function TeamScreen({
                   ? tChat('toolCallsTabCount', { count: toolTrace.totalSteps })
                   : tChat('toolCallsTab')}
               </button>
+              <button
+                type="button"
+                aria-pressed={asideTab === 'changes'}
+                onClick={() => setAsideTab('changes')}
+                className={`min-h-[36px] rounded-sm px-2 text-[13px] font-bold transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
+                  asideTab === 'changes'
+                    ? 'bg-dark text-paper'
+                    : 'text-ink-2 hover:bg-paper-2 hover:text-ink'
+                }`}
+              >
+                {t('changesTab')}
+              </button>
             </div>
 
-            {asideTab === 'tools' ? (
+            {asideTab === 'changes' ? (
+              (() => {
+                const targetBotId =
+                  gitSelection?.botId ??
+                  selectedBot?.id ??
+                  selectedGroup?.leadBotId ??
+                  selectedGroup?.members.find((m) => m.type === 'bot')?.id ??
+                  '';
+                const targetBot = botList.find((b) => b.id === targetBotId);
+                if (!targetBotId) {
+                  return (
+                    <p className="text-[13px] text-muted">
+                      {tGit('emptyFiles')}
+                    </p>
+                  );
+                }
+                return (
+                  <GitChangesPanel
+                    workspaceId={workspaceId}
+                    botId={targetBotId}
+                    botName={targetBot?.name ?? t('bot')}
+                    botAvatarSeed={targetBot?.avatarSeed ?? targetBotId}
+                    sandboxRunning={targetBot?.status !== 'stopped'}
+                    variant="inspector"
+                    selection={gitSelection}
+                    onSelectFile={(filePath) =>
+                      setGitSelection((prev) =>
+                        prev
+                          ? { ...prev, filePath }
+                          : { botId: targetBotId, filePath },
+                      )
+                    }
+                    onExpandDiff={(opts) =>
+                      setGitModal({
+                        open: true,
+                        botId: targetBotId,
+                        scope: opts.scope,
+                        mode: opts.mode,
+                        repoPath: opts.repoPath,
+                        baseRef: opts.baseRef,
+                        snapshotId: opts.snapshotId,
+                        filePath: opts.filePath,
+                      })
+                    }
+                  />
+                );
+              })()
+            ) : asideTab === 'tools' ? (
               <ToolCallsSidebar
                 trace={
                   toolTrace ?? {
@@ -1022,6 +1156,38 @@ export function TeamScreen({
           onCreate={createGroup}
         />
       ) : null}
+
+      {(() => {
+        const modalBotId = gitModal.botId;
+        const modalBot = botList.find((b) => b.id === modalBotId);
+        return (
+          <GitDiffOverlayModal
+            open={gitModal.open && Boolean(modalBotId)}
+            workspaceId={workspaceId}
+            botId={modalBotId}
+            botName={modalBot?.name ?? t('bot')}
+            botAvatarSeed={modalBot?.avatarSeed ?? modalBotId}
+            sandboxRunning={modalBot?.status !== 'stopped'}
+            canPost={canChange}
+            initialScope={gitModal.scope}
+            initialMode={gitModal.mode}
+            initialSnapshotId={gitModal.snapshotId ?? null}
+            initialRepoPath={gitModal.repoPath ?? ''}
+            initialBaseRef={gitModal.baseRef ?? ''}
+            initialFilePath={gitModal.filePath ?? null}
+            onClose={() => setGitModal((prev) => ({ ...prev, open: false }))}
+            onAskBotAboutFile={(repoName, filePath) => {
+              const botName = modalBot?.name ?? t('bot');
+              const prefix = selectedGroup ? `@${botName} ` : '';
+              setGitModal((prev) => ({ ...prev, open: false }));
+              setComposerPrefill((prev) => ({
+                text: `${prefix}${tGit('askBotPrompt', { repo: repoName, file: filePath })}`,
+                nonce: (prev?.nonce ?? 0) + 1,
+              }));
+            }}
+          />
+        );
+      })()}
     </div>
   );
 }

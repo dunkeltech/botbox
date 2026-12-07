@@ -5,6 +5,7 @@
 import {
   ArrowLeft,
   Folder,
+  GitBranch,
   Maximize2,
   MessageSquare,
   Minimize2,
@@ -54,6 +55,11 @@ import { WorkspaceBotChats } from '@/components/workspace/WorkspaceBotChats';
 import { useBotChats } from '@/components/workspace/useBotChats';
 import { ToolCallsSidebar } from '@/components/chat/ToolCallsSidebar';
 import type { ToolTraceSummary } from '@/components/chat/toolTrace';
+import {
+  GitChangesPanel,
+  type GitInspectSelection,
+} from '@/components/git/GitChangesPanel';
+import { GitDiffOverlayModal } from '@/components/git/GitDiffOverlayModal';
 import { useAuth } from '@/context/AuthContext';
 import {
   ApiClientError,
@@ -85,7 +91,8 @@ import type {
   StreamTicketResponse,
 } from '@/types/api';
 
-type WorkspaceTab = 'desktop' | 'terminal' | 'files' | 'actions' | 'toolCalls';
+type WorkspaceTab =
+  'desktop' | 'terminal' | 'files' | 'actions' | 'toolCalls' | 'changes';
 
 function mapEnvStatusToChip(
   envStatus: EnvironmentStatus,
@@ -215,6 +222,7 @@ function DesktopControlButton({
  */
 export function BotWorkspaceView() {
   const t = useTranslations('workspace');
+  const tGit = useTranslations('gitChanges');
   const tChats = useTranslations('workspace.chats');
   const tErrors = useTranslations('errors');
   const tBuilder = useTranslations('builder');
@@ -255,6 +263,22 @@ export function BotWorkspaceView() {
   const [selectedToolTurnKey, setSelectedToolTurnKey] = useState<string | null>(
     null,
   );
+  const [gitSelection, setGitSelection] = useState<GitInspectSelection | null>(
+    null,
+  );
+  const [gitModal, setGitModal] = useState<{
+    open: boolean;
+    scope: 'turn' | 'working_tree' | 'branch';
+    mode: 'unified' | 'split';
+    repoPath?: string;
+    baseRef?: string;
+    snapshotId?: string | null;
+    filePath?: string | null;
+  }>({ open: false, scope: 'working_tree', mode: 'split' });
+  const [draftPrefill, setDraftPrefill] = useState<{
+    text: string;
+    nonce: number;
+  } | null>(null);
   const [scrollRequest, setScrollRequest] = useState<{
     messageId: string;
     nonce: number;
@@ -272,6 +296,8 @@ export function BotWorkspaceView() {
       setToolTrace(null);
       setScrollRequest(null);
       setStripShowsTools(false);
+      setGitSelection(null);
+      setGitModal((prev) => ({ ...prev, open: false }));
     },
   );
   const [envBusy, setEnvBusy] = useState<'start' | 'stop' | 'restart' | null>(
@@ -799,8 +825,36 @@ export function BotWorkspaceView() {
           onThreadOpenChange={setThreadOpen}
           closeThreadSignal={threadCloseSignal}
           selectedToolTurnKey={selectedToolTurnKey}
+          selectedGitSnapshotId={gitSelection?.snapshotId ?? null}
+          selectedGitFilePath={gitSelection?.filePath ?? null}
+          draftPrefill={draftPrefill}
           onToolTraceChange={setToolTrace}
           scrollRequest={scrollRequest}
+          onInspectGitChange={(changes, filePath) => {
+            const nextSel: GitInspectSelection = {
+              botId: bot.id,
+              snapshotId: changes.snapshotId,
+              repoPath: changes.repoPath,
+              filePath: filePath ?? changes.files[0]?.path ?? null,
+              scope: 'turn',
+            };
+            setGitSelection(nextSel);
+            if (isFullscreen) {
+              exitDesktopFullscreen();
+            }
+            if (showComputer) {
+              setActiveTab('changes');
+            } else {
+              setGitModal({
+                open: true,
+                scope: 'turn',
+                mode: 'split',
+                repoPath: changes.repoPath,
+                snapshotId: changes.snapshotId,
+                filePath: nextSel.filePath,
+              });
+            }
+          }}
           onInspectToolTurn={
             showComputer
               ? (turnKey) => {
@@ -1287,6 +1341,19 @@ export function BotWorkspaceView() {
                         </span>
                       ) : null}
                     </button>
+                    <button
+                      type="button"
+                      aria-pressed={activeTab === 'changes'}
+                      onClick={() => setActiveTab('changes')}
+                      className={`inline-flex min-h-[40px] items-center gap-2 rounded-sm px-3.5 text-[14px] font-bold transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
+                        activeTab === 'changes'
+                          ? 'bg-dark text-paper'
+                          : 'text-ink-2 hover:bg-paper hover:text-ink'
+                      }`}
+                    >
+                      <GitBranch className="h-4 w-4" aria-hidden="true" />
+                      <span>{t('computer.tabs.changes')}</span>
+                    </button>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -1371,6 +1438,36 @@ export function BotWorkspaceView() {
                       trace={toolTrace ?? EMPTY_TOOL_TRACE}
                       selectedTurnKey={selectedToolTurnKey}
                       onJumpToMessage={jumpToMessage}
+                    />
+                  </div>
+                ) : activeTab === 'changes' ? (
+                  <div className="flex min-h-0 flex-1 flex-col p-4">
+                    <GitChangesPanel
+                      workspaceId={workspaceId}
+                      botId={bot.id}
+                      botName={bot.name}
+                      botAvatarSeed={bot.avatarSeed}
+                      sandboxRunning={envStatus === 'running'}
+                      variant="workspace"
+                      selection={gitSelection}
+                      onSelectFile={(filePath) =>
+                        setGitSelection((prev) =>
+                          prev
+                            ? { ...prev, filePath }
+                            : { botId: bot.id, filePath },
+                        )
+                      }
+                      onExpandDiff={(opts) =>
+                        setGitModal({
+                          open: true,
+                          scope: opts.scope,
+                          mode: opts.mode,
+                          repoPath: opts.repoPath,
+                          baseRef: opts.baseRef,
+                          snapshotId: opts.snapshotId,
+                          filePath: opts.filePath,
+                        })
+                      }
                     />
                   </div>
                 ) : envStatus !== 'running' ? (
@@ -1557,6 +1654,39 @@ export function BotWorkspaceView() {
           </section>
         </div>
       </div>
+
+      <GitDiffOverlayModal
+        open={gitModal.open}
+        workspaceId={workspaceId}
+        botId={bot.id}
+        botName={bot.name}
+        botAvatarSeed={bot.avatarSeed}
+        sandboxRunning={envStatus === 'running'}
+        canPost={canChat}
+        initialScope={gitModal.scope}
+        initialMode={gitModal.mode}
+        initialSnapshotId={gitModal.snapshotId ?? null}
+        initialRepoPath={gitModal.repoPath ?? ''}
+        initialBaseRef={gitModal.baseRef ?? ''}
+        initialFilePath={gitModal.filePath ?? null}
+        onClose={() => setGitModal((prev) => ({ ...prev, open: false }))}
+        onOpenInFiles={
+          envStatus === 'running'
+            ? () => {
+                setGitModal((prev) => ({ ...prev, open: false }));
+                setView('computer');
+                setActiveTab('files');
+              }
+            : undefined
+        }
+        onAskBotAboutFile={(repoName, filePath) => {
+          setGitModal((prev) => ({ ...prev, open: false }));
+          setDraftPrefill((prev) => ({
+            text: tGit('askBotPrompt', { repo: repoName, file: filePath }),
+            nonce: (prev?.nonce ?? 0) + 1,
+          }));
+        }}
+      />
     </div>
   );
 }

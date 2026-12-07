@@ -3,7 +3,7 @@
 'use client';
 
 import { Paperclip, Send } from 'lucide-react';
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import { Alert, Button } from '@/components/ui';
 import {
@@ -17,11 +17,13 @@ import {
 export function GroupMessageComposer({
   canPost,
   targets,
+  prefill,
   postMessage,
   onSent,
 }: {
   canPost: boolean;
   targets: MentionTarget[];
+  prefill?: { text: string; nonce: number } | null;
   postMessage: (content: string) => Promise<unknown>;
   onSent: () => Promise<void>;
 }) {
@@ -32,6 +34,19 @@ export function GroupMessageComposer({
   const [picked, setPicked] = useState(0);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(false);
+
+  useEffect(() => {
+    if (!prefill?.text) return;
+    setDraft(prefill.text);
+    setCaret(prefill.text.length);
+    requestAnimationFrame(() => {
+      field.current?.focus();
+      field.current?.setSelectionRange(
+        prefill.text.length,
+        prefill.text.length,
+      );
+    });
+  }, [prefill?.nonce, prefill?.text]);
   const mention = activeMention(draft, caret);
   const choices = mention ? filterByQuery(targets, mention.query) : [];
   const selected = choices[Math.min(picked, Math.max(choices.length - 1, 0))];
