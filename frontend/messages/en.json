@@ -1518,7 +1518,7 @@
     "toolExpandStep": "Show step details",
     "toolCollapseStep": "Hide step details",
     "toolCloseDrawer": "Close tool calls",
-    "toolLiveRunning": "{name} is running {step}…",
+    "toolLiveRunning": "{name} · {step}…",
     "toolLiveInspect": "View in sidebar",
     "toolSidebarLabel": "Tool calls trace",
     "toolMemorySave": "Saving memory entry to knowledge base",

@@ -182,7 +182,10 @@ export function ChatPanel({
   const tTeam = useTranslations('team');
   const client = useQueryClient();
   const [error, setError] = useState(false);
-  const [live, setLive] = useState('');
+  const [livePreview, setLivePreview] = useState<{
+    conversationPath: string;
+    text: string;
+  } | null>(null);
   const base = `/api/workspaces/${workspaceId}`;
   const effectiveRole: WorkspaceRole = role ?? (canChat ? 'member' : 'viewer');
 
@@ -194,6 +197,8 @@ export function ChatPanel({
   });
   const conversationId = conversation.data?.id;
   const conversationPath = base + '/conversations/' + conversationId;
+  const live =
+    livePreview?.conversationPath === conversationPath ? livePreview.text : '';
   const thread = useMessageThread(
     workspaceId + '/' + userId + '/' + conversationId,
     onThreadOpenChange,
@@ -267,12 +272,26 @@ export function ChatPanel({
           'Kind' in data &&
           (data.Kind === 'text_delta' || data.Kind === 'message') &&
           'Text' in data &&
-          typeof data.Text === 'string'
+          typeof data.Text === 'string' &&
+          data.Text !== ''
         ) {
           const text = data.Text;
           if (data.Kind === 'text_delta' || !deltasSinceMessage) {
-            setLive((previous) => (previous + text).slice(-1048576));
+            const separator = deltasSinceMessage ? '' : '\n\n';
+            setLivePreview((previous) => {
+              const earlier =
+                previous?.conversationPath === conversationPath
+                  ? previous.text
+                  : '';
+              return {
+                conversationPath,
+                text: (earlier ? earlier + separator + text : text).slice(
+                  -1048576,
+                ),
+              };
+            });
           }
+          // Keep the preview in the same paragraphs as the stored reply.
           deltasSinceMessage = data.Kind === 'text_delta';
         }
         if (
@@ -298,7 +317,7 @@ export function ChatPanel({
             'Status' in data &&
             (data.Status === 'idle' || data.Status === 'offline')
           ) {
-            setLive('');
+            setLivePreview(null);
             deltasSinceMessage = false;
           }
           void client.invalidateQueries({
@@ -424,7 +443,11 @@ export function ChatPanel({
   const effectiveSelectedTurnKey = onInspectToolTurn
     ? selectedToolTurnKey
     : localToolTurnKey;
-  const liveToolTurn = trace.turns.find((item) => item.status === 'running');
+  const liveToolTurn = trace.turns.find(
+    (item) =>
+      item.turnKey === runningTurn?.id &&
+      item.steps.some((step) => step.status === 'running'),
+  );
 
   function renderUnattachedToolTurns(turns: ToolTraceTurn[]) {
     return turns.map((turn) => (

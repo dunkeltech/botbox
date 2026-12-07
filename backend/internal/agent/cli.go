@@ -54,7 +54,8 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 	case "claude":
 		// Built-in WebFetch/WebSearch phone home to claude.ai and fail in the sandbox
 		// before ever reaching the per-bot egress proxy; use curl or desktop browser tools.
-		args = []string{"-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--dangerously-skip-permissions", "--disallowedTools", "WebFetch,WebSearch"}
+		args = []string{"-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json",
+			"--include-partial-messages", "--dangerously-skip-permissions", "--disallowedTools", "WebFetch,WebSearch"}
 		if req.SessionId != "" {
 			args = append(args, "--resume", req.SessionId)
 		}

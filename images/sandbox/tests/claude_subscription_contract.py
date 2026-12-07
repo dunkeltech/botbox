@@ -30,7 +30,9 @@ class Provider(BaseHTTPRequestHandler):
             ("content_block_start", {"type": "content_block_start", "index": 0,
                                      "content_block": {"type": "text", "text": ""}}),
             ("content_block_delta", {"type": "content_block_delta", "index": 0,
-                                     "delta": {"type": "text_delta", "text": "Fixture reply"}}),
+                                     "delta": {"type": "text_delta", "text": "Fixture "}}),
+            ("content_block_delta", {"type": "content_block_delta", "index": 0,
+                                     "delta": {"type": "text_delta", "text": "reply"}}),
             ("content_block_stop", {"type": "content_block_stop", "index": 0}),
             ("message_delta", {"type": "message_delta", "delta": {
                 "stop_reason": "end_turn", "stop_sequence": None}, "usage": {"output_tokens": 3}}),
@@ -58,12 +60,19 @@ try:
                "DISABLE_TELEMETRY": "1"}
         result = subprocess.run(
             ["claude", "-p", "--verbose", "--input-format", "stream-json",
-             "--output-format", "stream-json", "--dangerously-skip-permissions",
+             "--output-format", "stream-json", "--include-partial-messages", "--dangerously-skip-permissions",
              "--disallowedTools", "WebFetch,WebSearch", "--model", "sonnet"],
             input=json.dumps({"type": "user", "message": {"role": "user", "content": "Fixture greeting"}}) + "\n",
             text=True, capture_output=True, env=env, timeout=30, check=False)
         assert result.returncode == 0, f"CLI contract failed: {result.stderr[:500]} {result.stdout[:500]}"
-        assert "Fixture reply" in result.stdout, "CLI dropped the provider response"
+        records = [json.loads(line) for line in result.stdout.splitlines()]
+        assistant = next(i for i, record in enumerate(records) if record["type"] == "assistant")
+        before_snapshot = [record["event"].get("delta", {}) for record in records[:assistant]
+                           if record["type"] == "stream_event"]
+        assert [delta["text"] for delta in before_snapshot if delta.get("type") == "text_delta"] == [
+            "Fixture ", "reply"], "CLI did not emit both text deltas before the completed message"
+        assert any(block.get("text") == "Fixture reply" for block in records[assistant]["message"]["content"]), (
+            "CLI dropped the completed response")
         assert requests, "CLI did not call the fake provider"
         for path, headers, body in requests:
             assert urlsplit(path).path == "/v1/messages", f"unexpected provider route: {path}"
@@ -71,7 +80,7 @@ try:
             assert not headers.get("x-api-key"), "subscription attempted an API-key fallback"
             assert "oauth-2025-04-20" in headers.get("anthropic-beta", ""), "OAuth beta missing"
         assert any(body["model"].startswith("claude-sonnet") for _, _, body in requests), "sonnet alias was not resolved"
-        print("official Claude CLI: subscription placeholder and sonnet alias verified offline")
+        print("official Claude CLI: partial output, subscription placeholder and sonnet alias verified offline")
 finally:
     server.shutdown()
     server.server_close()

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -270,6 +271,18 @@ func TestOtherCLIsGetNoGeminiSettings(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(run.args, " "), "WebFetch") {
 		t.Fatal("codex got claude disallowedTools")
+	}
+}
+
+func TestClaudeRequestsPartialMessages(t *testing.T) {
+	t.Setenv("HTTP_PROXY", "")
+	for _, sessionID := range []string{"", "fixture-session"} {
+		t.Run("session="+sessionID, func(t *testing.T) {
+			run := runFakeAgy(t, "claude", &agentv1.RunCLIRequest{Cli: "claude", Prompt: "fixture", SessionId: sessionID})
+			if !slices.Contains(run.args, "--include-partial-messages") {
+				t.Fatalf("Claude arguments %q do not enable partial messages", run.args)
+			}
+		})
 	}
 }
 

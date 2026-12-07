@@ -596,7 +596,7 @@ describe('tool lines in chat', () => {
 });
 
 describe('live runner messages', () => {
-  it('shows complete CLI messages and retains text during tool activity', async () => {
+  it('shows separate live paragraphs before the turn ends and ignores duplicate snapshots', async () => {
     class FakeSocket {
       static current: FakeSocket;
       onmessage: ((event: MessageEvent<string>) => void) | null = null;
@@ -624,21 +624,52 @@ describe('live runner messages', () => {
     await waitFor(() =>
       expect(FakeSocket.current?.onmessage).toBeTypeOf('function'),
     );
-    act(() =>
-      FakeSocket.current.emit({ Kind: 'message', Text: 'Claude reply' }),
-    );
-    expect(screen.getByText('Claude reply')).toBeInTheDocument();
-    act(() => FakeSocket.current.emit({ Kind: 'status', Status: 'thinking' }));
-    expect(screen.getByText('Claude reply')).toBeInTheDocument();
     act(() => {
-      FakeSocket.current.emit({ Kind: 'text_delta', Text: ' live delta' });
-      FakeSocket.current.emit({ Kind: 'message', Text: ' live delta' });
+      FakeSocket.current.emit({ Kind: 'text_delta', Text: 'Checking ' });
     });
-    expect(screen.getByText('Claude reply live delta')).toBeInTheDocument();
+    expect(screen.getByText('Checking')).toBeInTheDocument();
+
+    act(() => {
+      FakeSocket.current.emit({ Kind: 'text_delta', Text: 'the baseline.' });
+      FakeSocket.current.emit({
+        Kind: 'tool_call',
+        Text: 'internal tool input',
+      });
+      FakeSocket.current.emit({
+        Kind: 'message',
+        Text: 'Checking the baseline.',
+      });
+      FakeSocket.current.emit({
+        Kind: 'tool_result',
+        Text: 'internal tool output',
+      });
+      FakeSocket.current.emit({ Kind: 'status', Status: 'thinking' });
+      FakeSocket.current.emit({
+        Kind: 'text_delta',
+        Text: 'Applying changes.',
+      });
+      FakeSocket.current.emit({ Kind: 'message', Text: 'Applying changes.' });
+      FakeSocket.current.emit({ Kind: 'message', Text: 'All checks passed.' });
+      FakeSocket.current.emit({
+        Kind: 'text_delta',
+        Text: 'A separate thread',
+        ThreadRootID: 'thread-1',
+      });
+    });
+    for (const paragraph of [
+      'Checking the baseline.',
+      'Applying changes.',
+      'All checks passed.',
+    ]) {
+      expect(
+        screen.getByText(paragraph, { selector: 'p' }),
+      ).toBeInTheDocument();
+    }
+    expect(screen.queryByText(/internal tool/)).toBeNull();
+    expect(screen.queryByText('A separate thread')).toBeNull();
+
     act(() => FakeSocket.current.emit({ Kind: 'status', Status: 'idle' }));
-    expect(
-      screen.queryByText('Claude reply live delta'),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText('All checks passed.')).toBeNull();
   });
 });
 
