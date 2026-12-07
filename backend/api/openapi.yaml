@@ -409,13 +409,76 @@ paths:
       security: [{bearerAuth: []}]
       responses:
         '200':
-          description: Private direct message
+          description: Default private direct message for this user and bot
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ChatConversation'}
         '401': {description: Authentication required}
         '403': {description: Viewers cannot chat}
         '404': {description: Bot or workspace not found}
+  /api/workspaces/{workspaceID}/bots/{botID}/chats:
+    parameters:
+      - {name: workspaceID, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: botID, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: listBotChats
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: The caller's chats with this bot, with the default chat first
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/BotChat'}}
+        '400': {description: Invalid bot identifier}
+        '401': {description: Authentication required}
+        '404': {description: Bot or workspace not found}
+        '503': {description: Chat service unavailable}
+    post:
+      operationId: createBotChat
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BotChatSettings'}
+      responses:
+        '201':
+          description: New private chat with an empty history
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BotChat'}
+        '400': {description: Invalid chat settings or bot identifier}
+        '401': {description: Authentication required}
+        '403': {description: Viewers cannot create chats}
+        '404': {description: Bot or workspace not found}
+        '503': {description: Chat service unavailable}
+  /api/workspaces/{workspaceID}/bots/{botID}/chats/{conversationID}:
+    parameters:
+      - {name: workspaceID, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: botID, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: conversationID, in: path, required: true, schema: {type: string, format: uuid}}
+    patch:
+      operationId: updateBotChat
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/BotChatSettings'}
+                - {type: object, minProperties: 1}
+      responses:
+        '200':
+          description: Updated private chat
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BotChat'}
+        '400': {description: Invalid chat settings or identifiers}
+        '401': {description: Authentication required}
+        '403': {description: Viewers cannot edit chats}
+        '404': {description: Chat, bot or workspace not found}
+        '503': {description: Chat service unavailable}
   /api/workspaces/{workspaceID}/conversations:
     parameters:
       - {name: workspaceID, in: path, required: true, schema: {type: string, format: uuid}}
@@ -424,7 +487,7 @@ paths:
       security: [{bearerAuth: []}]
       responses:
         '200':
-          description: Only the caller's conversations
+          description: Only the caller's default direct messages
           content:
             application/json:
               schema: {type: array, items: {$ref: '#/components/schemas/ChatConversation'}}
@@ -3473,6 +3536,28 @@ components:
       properties:
         id: {type: string, format: uuid}
         botId: {type: string, format: uuid}
+    BotChat:
+      type: object
+      required: [id, botId, name, instructions, isDefault, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        botId: {type: string, format: uuid}
+        name: {type: string, maxLength: 100}
+        instructions: {type: string, maxLength: 4000}
+        isDefault: {type: boolean}
+        createdAt: {type: string, format: date-time}
+    BotChatSettings:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 100
+          description: Optional chat name. Use an empty string to clear the name.
+        instructions:
+          type: string
+          maxLength: 4000
+          description: Optional chat-specific guidance, at most 4096 UTF-8 bytes. Use an empty string to clear it.
     ToolCallPhase:
       type: string
       enum: [call, result]

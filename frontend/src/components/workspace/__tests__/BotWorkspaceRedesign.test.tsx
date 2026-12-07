@@ -71,7 +71,10 @@ import type {
   WorkspaceRole,
   WorkspaceSummary,
 } from '@/types/api';
+import type { components } from '@/types/openapi.gen';
 import enMessages from '../../../../messages/en.json';
+
+type BotChat = components['schemas']['BotChat'];
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -233,11 +236,26 @@ function stubWorkspaceFetch(options?: {
   desktopActions?: DesktopAction[];
   desktopActionsStatus?: number;
   screenshotStatus?: number;
+  chatCreateStatus?: number;
+  defaultChatMessages?: unknown[];
 }) {
   const role = options?.role ?? 'owner';
   const session = makeSession(role);
   const bot = makeBot();
   let env = options?.env ?? makeEnv();
+  const chats: BotChat[] =
+    role === 'viewer'
+      ? []
+      : [
+          {
+            id: 'conv-1',
+            botId: bot.id,
+            name: '',
+            instructions: '',
+            isDefault: true,
+            createdAt: '2026-11-18T12:00:00Z',
+          },
+        ];
 
   const fetchMock = vi.fn(
     (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -338,6 +356,51 @@ function stubWorkspaceFetch(options?: {
         env = makeEnv({ status: 'stopped', envId: '' });
         return Promise.resolve(jsonResponse(env, 200));
       }
+      const chatsPath = '/api/workspaces/ws-1/bots/bot-1/chats';
+      if (url === chatsPath && method === 'GET') {
+        return Promise.resolve(jsonResponse(chats));
+      }
+      if (url === chatsPath && method === 'POST') {
+        if (options?.chatCreateStatus) {
+          return Promise.resolve(
+            jsonResponse(
+              { error: { code: 'chat.unavailable' } },
+              options.chatCreateStatus,
+            ),
+          );
+        }
+        const body = JSON.parse(
+          typeof init?.body === 'string' ? init.body : '{}',
+        ) as {
+          name: string;
+          instructions: string;
+        };
+        const chat = {
+          ...body,
+          id: 'conv-2',
+          botId: bot.id,
+          isDefault: false,
+          createdAt: '2026-11-18T13:00:00Z',
+        };
+        chats.push(chat);
+        return Promise.resolve(jsonResponse(chat, 201));
+      }
+      if (url === chatsPath + '/conv-2' && method === 'PATCH') {
+        const body = JSON.parse(
+          typeof init?.body === 'string' ? init.body : '{}',
+        ) as {
+          name?: string;
+          instructions?: string;
+        };
+        chats[1] = { ...chats[1]!, ...body };
+        return Promise.resolve(jsonResponse(chats[1]));
+      }
+      if (
+        url === '/api/workspaces/ws-1/conversations/conv-2/messages' &&
+        method === 'GET'
+      ) {
+        return Promise.resolve(jsonResponse({ messages: [], turns: [] }));
+      }
       if (url === '/api/workspaces/ws-1/bots/bot-1/dm' && method === 'POST') {
         return Promise.resolve(
           jsonResponse(
@@ -357,7 +420,12 @@ function stubWorkspaceFetch(options?: {
         url === '/api/workspaces/ws-1/conversations/conv-1/messages' &&
         method === 'GET'
       ) {
-        return Promise.resolve(jsonResponse({ messages: [], turns: [] }, 200));
+        return Promise.resolve(
+          jsonResponse(
+            { messages: options?.defaultChatMessages ?? [], turns: [] },
+            200,
+          ),
+        );
       }
       if (
         url === '/api/workspaces/ws-1/bots/bot-1/desktop-actions' &&
@@ -517,6 +585,117 @@ describe('BotWorkspaceView redesign, loading skeleton, and desktop fullscreen', 
         ([url]) => url === '/api/workspaces/ws-1/bots/bot-1/dm',
       ),
     ).toHaveLength(1);
+  });
+
+  it('creates a second chat and restores the correct transcript, context, and draft when switching', async () => {
+    const fetchMock = stubWorkspaceFetch({
+      defaultChatMessages: [
+        {
+          id: 'message-release',
+          position: 1,
+          senderType: 'user',
+          kind: 'text',
+          content: 'Draft customer-facing release notes',
+          createdAt: '2026-11-18T12:00:00Z',
+        },
+      ],
+    });
+    renderWorkspace();
+
+    expect(
+      await screen.findByText('Draft customer-facing release notes'),
+    ).toBeInTheDocument();
+    const composer = () =>
+      screen.getByRole('textbox', { name: enMessages.chat.message });
+    fireEvent.change(composer(), {
+      target: { value: 'Release notes follow-up' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
+    const dialog = within(
+      screen.getByRole('dialog', { name: 'New chat with Atlas' }),
+    );
+    fireEvent.change(dialog.getByLabelText('Chat name (optional)'), {
+      target: { value: 'Export QA' },
+    });
+    fireEvent.change(dialog.getByLabelText('Chat instructions (optional)'), {
+      target: { value: 'Focus on edge cases' },
+    });
+    fireEvent.click(dialog.getByRole('button', { name: 'Create chat' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Export QA' }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText('Send the first message to start this chat.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Draft customer-facing release notes'),
+    ).not.toBeInTheDocument();
+    expect(composer()).toHaveValue('');
+    fireEvent.change(composer(), { target: { value: 'QA draft' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Context' }));
+    expect(screen.getByText('Focus on edge cases')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const edit = within(
+      screen.getByRole('dialog', { name: 'Edit chat instructions' }),
+    );
+    fireEvent.change(edit.getByLabelText('Chat instructions (optional)'), {
+      target: { value: 'Include expected results' },
+    });
+    fireEvent.click(edit.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText('Include expected results')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/workspaces/ws-1/bots/bot-1/chats/conv-2',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ instructions: 'Include expected results' }),
+      }),
+    );
+
+    const chats = screen.getByRole('combobox', { name: 'Chats' });
+    fireEvent.change(chats, { target: { value: 'conv-1' } });
+    expect(
+      await screen.findByText('Draft customer-facing release notes'),
+    ).toBeInTheDocument();
+    expect(composer()).toHaveValue('Release notes follow-up');
+    expect(
+      screen.queryByText('Include expected results'),
+    ).not.toBeInTheDocument();
+
+    fireEvent.change(chats, { target: { value: 'conv-2' } });
+    expect(
+      await screen.findByText('Include expected results'),
+    ).toBeInTheDocument();
+    expect(composer()).toHaveValue('QA draft');
+    expect(
+      screen.queryByText('Draft customer-facing release notes'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('preserves the form and existing chat if creation fails', async () => {
+    stubWorkspaceFetch({ chatCreateStatus: 503 });
+    renderWorkspace();
+
+    expect(
+      await screen.findByRole('heading', { name: 'Default chat' }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
+    const dialog = within(
+      screen.getByRole('dialog', { name: 'New chat with Atlas' }),
+    );
+    const input = dialog.getByLabelText('Chat instructions (optional)');
+    fireEvent.change(input, { target: { value: 'Preserve this context' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Create chat' }));
+
+    expect(await dialog.findByRole('alert')).toBeInTheDocument();
+    expect(input).toHaveValue('Preserve this context');
+    expect(
+      screen.getByRole('heading', { name: 'Default chat' }),
+    ).toBeInTheDocument();
   });
 
   it('fits both views to the window instead of fixed heights and widths', async () => {

@@ -81,6 +81,55 @@ func (q *Queries) CountQueuedTurnsByWorkspace(ctx context.Context) ([]CountQueue
 	return items, nil
 }
 
+const createBotChat = `-- name: CreateBotChat :one
+INSERT INTO conversations(workspace_id,user_id,bot_id,name,chat_instructions)
+VALUES($1,$2,$3,NULLIF($4::text,''),$5::text)
+RETURNING id, workspace_id, type, user_id, bot_id, created_at, name, goal, lead_bot_id, bot_talk, turn_limit, answer_policy, ask_before, budget_limit_micros, turns_since_human, paused, pause_reason, summary, rr_index, is_default_dm, chat_instructions
+`
+
+type CreateBotChatParams struct {
+	WorkspaceID  pgtype.UUID `json:"workspace_id"`
+	UserID       pgtype.UUID `json:"user_id"`
+	BotID        pgtype.UUID `json:"bot_id"`
+	ChatName     string      `json:"chat_name"`
+	Instructions string      `json:"instructions"`
+}
+
+func (q *Queries) CreateBotChat(ctx context.Context, arg CreateBotChatParams) (Conversation, error) {
+	row := q.db.QueryRow(ctx, createBotChat,
+		arg.WorkspaceID,
+		arg.UserID,
+		arg.BotID,
+		arg.ChatName,
+		arg.Instructions,
+	)
+	var i Conversation
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Type,
+		&i.UserID,
+		&i.BotID,
+		&i.CreatedAt,
+		&i.Name,
+		&i.Goal,
+		&i.LeadBotID,
+		&i.BotTalk,
+		&i.TurnLimit,
+		&i.AnswerPolicy,
+		&i.AskBefore,
+		&i.BudgetLimitMicros,
+		&i.TurnsSinceHuman,
+		&i.Paused,
+		&i.PauseReason,
+		&i.Summary,
+		&i.RrIndex,
+		&i.IsDefaultDm,
+		&i.ChatInstructions,
+	)
+	return i, err
+}
+
 const createBotTurn = `-- name: CreateBotTurn :one
 INSERT INTO bot_turns(workspace_id,bot_id,conversation_id,message_id) VALUES($1,$2,$3,$4) RETURNING id, position, workspace_id, bot_id, conversation_id, message_id, status, error_code, created_at, updated_at, continuation_prompt, stop_requested, heartbeat_at, run_deadline_at, budget_stopped
 `
@@ -249,6 +298,24 @@ func (q *Queries) FinishRunningBotTurn(ctx context.Context, arg FinishRunningBot
 	return err
 }
 
+const getBotChatInstructions = `-- name: GetBotChatInstructions :one
+SELECT chat_instructions FROM conversations
+WHERE workspace_id=$1 AND bot_id=$2 AND id=$3 AND type='dm'
+`
+
+type GetBotChatInstructionsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	BotID       pgtype.UUID `json:"bot_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) GetBotChatInstructions(ctx context.Context, arg GetBotChatInstructionsParams) (pgtype.Text, error) {
+	row := q.db.QueryRow(ctx, getBotChatInstructions, arg.WorkspaceID, arg.BotID, arg.ID)
+	var chat_instructions pgtype.Text
+	err := row.Scan(&chat_instructions)
+	return chat_instructions, err
+}
+
 const getBotSession = `-- name: GetBotSession :one
 SELECT workspace_id, bot_id, conversation_id, runner, external_session_id FROM bot_sessions WHERE workspace_id=$1 AND bot_id=$2 AND conversation_id=$3
 `
@@ -387,7 +454,7 @@ func (q *Queries) GetBotTurnStopState(ctx context.Context, arg GetBotTurnStopSta
 }
 
 const getPrivateConversation = `-- name: GetPrivateConversation :one
-SELECT id, workspace_id, type, user_id, bot_id, created_at, name, goal, lead_bot_id, bot_talk, turn_limit, answer_policy, ask_before, budget_limit_micros, turns_since_human, paused, pause_reason, summary, rr_index FROM conversations WHERE workspace_id=$1 AND id=$2 AND user_id=$3
+SELECT id, workspace_id, type, user_id, bot_id, created_at, name, goal, lead_bot_id, bot_talk, turn_limit, answer_policy, ask_before, budget_limit_micros, turns_since_human, paused, pause_reason, summary, rr_index, is_default_dm, chat_instructions FROM conversations WHERE workspace_id=$1 AND id=$2 AND user_id=$3
 `
 
 type GetPrivateConversationParams struct {
@@ -419,6 +486,8 @@ func (q *Queries) GetPrivateConversation(ctx context.Context, arg GetPrivateConv
 		&i.PauseReason,
 		&i.Summary,
 		&i.RrIndex,
+		&i.IsDefaultDm,
+		&i.ChatInstructions,
 	)
 	return i, err
 }
@@ -569,6 +638,60 @@ func (q *Queries) ListActiveThreadTurns(ctx context.Context, arg ListActiveThrea
 	return items, nil
 }
 
+const listBotChats = `-- name: ListBotChats :many
+SELECT id, workspace_id, type, user_id, bot_id, created_at, name, goal, lead_bot_id, bot_talk, turn_limit, answer_policy, ask_before, budget_limit_micros, turns_since_human, paused, pause_reason, summary, rr_index, is_default_dm, chat_instructions FROM conversations
+WHERE workspace_id=$1 AND user_id=$2 AND bot_id=$3 AND type='dm'
+ORDER BY is_default_dm DESC, created_at DESC, id DESC
+`
+
+type ListBotChatsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	UserID      pgtype.UUID `json:"user_id"`
+	BotID       pgtype.UUID `json:"bot_id"`
+}
+
+func (q *Queries) ListBotChats(ctx context.Context, arg ListBotChatsParams) ([]Conversation, error) {
+	rows, err := q.db.Query(ctx, listBotChats, arg.WorkspaceID, arg.UserID, arg.BotID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Conversation
+	for rows.Next() {
+		var i Conversation
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.Type,
+			&i.UserID,
+			&i.BotID,
+			&i.CreatedAt,
+			&i.Name,
+			&i.Goal,
+			&i.LeadBotID,
+			&i.BotTalk,
+			&i.TurnLimit,
+			&i.AnswerPolicy,
+			&i.AskBefore,
+			&i.BudgetLimitMicros,
+			&i.TurnsSinceHuman,
+			&i.Paused,
+			&i.PauseReason,
+			&i.Summary,
+			&i.RrIndex,
+			&i.IsDefaultDm,
+			&i.ChatInstructions,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listChatMessages = `-- name: ListChatMessages :many
 SELECT id, position, workspace_id, conversation_id, sender_type, sender_user_id, sender_bot_id, kind, content, metadata, created_at, thread_root_id FROM messages WHERE workspace_id=$1 AND conversation_id=$2
 AND (thread_root_id = $3::uuid
@@ -696,8 +819,8 @@ func (q *Queries) ListConversationTurns(ctx context.Context, arg ListConversatio
 }
 
 const listDirectMessages = `-- name: ListDirectMessages :many
-SELECT c.id, c.workspace_id, c.type, c.user_id, c.bot_id, c.created_at, c.name, c.goal, c.lead_bot_id, c.bot_talk, c.turn_limit, c.answer_policy, c.ask_before, c.budget_limit_micros, c.turns_since_human, c.paused, c.pause_reason, c.summary, c.rr_index,b.name AS bot_name FROM conversations c JOIN bots b ON b.workspace_id=c.workspace_id AND b.id=c.bot_id
-WHERE c.workspace_id=$1 AND c.user_id=$2 ORDER BY c.created_at DESC
+SELECT c.id, c.workspace_id, c.type, c.user_id, c.bot_id, c.created_at, c.name, c.goal, c.lead_bot_id, c.bot_talk, c.turn_limit, c.answer_policy, c.ask_before, c.budget_limit_micros, c.turns_since_human, c.paused, c.pause_reason, c.summary, c.rr_index, c.is_default_dm, c.chat_instructions,b.name AS bot_name FROM conversations c JOIN bots b ON b.workspace_id=c.workspace_id AND b.id=c.bot_id
+WHERE c.workspace_id=$1 AND c.user_id=$2 AND c.type='dm' AND c.is_default_dm ORDER BY c.created_at DESC
 `
 
 type ListDirectMessagesParams struct {
@@ -725,6 +848,8 @@ type ListDirectMessagesRow struct {
 	PauseReason       string             `json:"pause_reason"`
 	Summary           string             `json:"summary"`
 	RrIndex           int32              `json:"rr_index"`
+	IsDefaultDm       bool               `json:"is_default_dm"`
+	ChatInstructions  pgtype.Text        `json:"chat_instructions"`
 	BotName           string             `json:"bot_name"`
 }
 
@@ -757,6 +882,8 @@ func (q *Queries) ListDirectMessages(ctx context.Context, arg ListDirectMessages
 			&i.PauseReason,
 			&i.Summary,
 			&i.RrIndex,
+			&i.IsDefaultDm,
+			&i.ChatInstructions,
 			&i.BotName,
 		); err != nil {
 			return nil, err
@@ -1087,9 +1214,11 @@ func (q *Queries) NextQueuedBotTurn(ctx context.Context, arg NextQueuedBotTurnPa
 }
 
 const openDirectMessage = `-- name: OpenDirectMessage :one
-INSERT INTO conversations(workspace_id,user_id,bot_id)
-VALUES($1,$2,$3) ON CONFLICT(workspace_id,user_id,bot_id) WHERE type = 'dm' DO UPDATE SET user_id=EXCLUDED.user_id
-RETURNING id, workspace_id, type, user_id, bot_id, created_at, name, goal, lead_bot_id, bot_talk, turn_limit, answer_policy, ask_before, budget_limit_micros, turns_since_human, paused, pause_reason, summary, rr_index
+INSERT INTO conversations(workspace_id,user_id,bot_id,is_default_dm)
+VALUES($1,$2,$3,true)
+ON CONFLICT(workspace_id,user_id,bot_id) WHERE type = 'dm' AND is_default_dm
+DO UPDATE SET user_id=EXCLUDED.user_id
+RETURNING id, workspace_id, type, user_id, bot_id, created_at, name, goal, lead_bot_id, bot_talk, turn_limit, answer_policy, ask_before, budget_limit_micros, turns_since_human, paused, pause_reason, summary, rr_index, is_default_dm, chat_instructions
 `
 
 type OpenDirectMessageParams struct {
@@ -1121,6 +1250,8 @@ func (q *Queries) OpenDirectMessage(ctx context.Context, arg OpenDirectMessagePa
 		&i.PauseReason,
 		&i.Summary,
 		&i.RrIndex,
+		&i.IsDefaultDm,
+		&i.ChatInstructions,
 	)
 	return i, err
 }
@@ -1242,6 +1373,60 @@ type TouchBotTurnHeartbeatParams struct {
 func (q *Queries) TouchBotTurnHeartbeat(ctx context.Context, arg TouchBotTurnHeartbeatParams) error {
 	_, err := q.db.Exec(ctx, touchBotTurnHeartbeat, arg.WorkspaceID, arg.ID, arg.AsOf)
 	return err
+}
+
+const updateBotChat = `-- name: UpdateBotChat :one
+UPDATE conversations
+SET name=CASE WHEN $5::text IS NULL THEN name ELSE NULLIF($5::text,'') END,
+    chat_instructions=COALESCE($6::text,chat_instructions)
+WHERE workspace_id=$1 AND user_id=$2 AND bot_id=$3 AND id=$4 AND type='dm'
+RETURNING id, workspace_id, type, user_id, bot_id, created_at, name, goal, lead_bot_id, bot_talk, turn_limit, answer_policy, ask_before, budget_limit_micros, turns_since_human, paused, pause_reason, summary, rr_index, is_default_dm, chat_instructions
+`
+
+type UpdateBotChatParams struct {
+	WorkspaceID  pgtype.UUID `json:"workspace_id"`
+	UserID       pgtype.UUID `json:"user_id"`
+	BotID        pgtype.UUID `json:"bot_id"`
+	ID           pgtype.UUID `json:"id"`
+	ChatName     pgtype.Text `json:"chat_name"`
+	Instructions pgtype.Text `json:"instructions"`
+}
+
+// Optional fields let context edits and renames leave each other's values intact.
+func (q *Queries) UpdateBotChat(ctx context.Context, arg UpdateBotChatParams) (Conversation, error) {
+	row := q.db.QueryRow(ctx, updateBotChat,
+		arg.WorkspaceID,
+		arg.UserID,
+		arg.BotID,
+		arg.ID,
+		arg.ChatName,
+		arg.Instructions,
+	)
+	var i Conversation
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Type,
+		&i.UserID,
+		&i.BotID,
+		&i.CreatedAt,
+		&i.Name,
+		&i.Goal,
+		&i.LeadBotID,
+		&i.BotTalk,
+		&i.TurnLimit,
+		&i.AnswerPolicy,
+		&i.AskBefore,
+		&i.BudgetLimitMicros,
+		&i.TurnsSinceHuman,
+		&i.Paused,
+		&i.PauseReason,
+		&i.Summary,
+		&i.RrIndex,
+		&i.IsDefaultDm,
+		&i.ChatInstructions,
+	)
+	return i, err
 }
 
 const updateBotTurn = `-- name: UpdateBotTurn :exec

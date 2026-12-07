@@ -3,13 +3,46 @@
 'use client';
 
 import { Send } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useId, useState, useSyncExternalStore } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui';
+
+type Draft = { text: string; sending: boolean };
+const emptyDraft: Draft = { text: '', sending: false };
+
+/** Keeps chat drafts and in-flight sends available while the active composer changes. */
+export function createDirectMessageDraftStore() {
+  const drafts = new Map<string, Draft>();
+  const listeners = new Set<() => void>();
+  return {
+    read: (key: string) => drafts.get(key) ?? emptyDraft,
+    write(key: string, value: Draft) {
+      if (value.text || value.sending) {
+        drafts.set(key, value);
+      } else {
+        drafts.delete(key);
+      }
+      listeners.forEach((listener) => listener());
+    },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+export type DirectMessageDraftStore = ReturnType<
+  typeof createDirectMessageDraftStore
+>;
 
 /** Keeps draft updates local to the composer shared by both direct chat layouts. */
 export function DirectMessageComposer({
   name,
+  chatName,
+  draftStore,
+  draftKey = '',
   canChat,
   showPrivacyHint,
   postMessage,
@@ -17,6 +50,9 @@ export function DirectMessageComposer({
   onSendError,
 }: {
   name: string;
+  chatName?: string;
+  draftStore?: DirectMessageDraftStore;
+  draftKey?: string;
   canChat: boolean;
   showPrivacyHint: boolean;
   postMessage?: (content: string) => Promise<unknown>;
@@ -26,21 +62,31 @@ export function DirectMessageComposer({
   const t = useTranslations('chat');
   const tTeam = useTranslations('team');
   const inputId = useId();
-  const [draft, setDraft] = useState('');
-  const [sending, setSending] = useState(false);
+  const [localStore] = useState(createDirectMessageDraftStore);
+  const store = draftStore ?? localStore;
+  const { text: draft, sending } = useSyncExternalStore(
+    store.subscribe,
+    () => store.read(draftKey),
+    () => emptyDraft,
+  );
+  const placeholder = chatName
+    ? t('messageInChat', { name, chatName })
+    : t('messagePlaceholder', { name });
 
   async function submitDraft() {
-    if (!canChat || !postMessage || !draft.trim() || sending) return;
-    setSending(true);
+    const current = store.read(draftKey);
+    if (!canChat || !postMessage || !current.text.trim() || current.sending)
+      return;
+    store.write(draftKey, { ...current, sending: true });
     onSendError(false);
     try {
-      await postMessage(draft);
-      setDraft('');
+      await postMessage(current.text);
+      store.write(draftKey, { text: '', sending: true });
       await onSent();
     } catch {
       onSendError(true);
     } finally {
-      setSending(false);
+      store.write(draftKey, { ...store.read(draftKey), sending: false });
     }
   }
 
@@ -61,8 +107,10 @@ export function DirectMessageComposer({
         maxLength={8192}
         value={draft}
         disabled={!canChat || sending}
-        placeholder={t('messagePlaceholder', { name })}
-        onChange={(event) => setDraft(event.target.value)}
+        placeholder={placeholder}
+        onChange={(event) =>
+          store.write(draftKey, { text: event.target.value, sending: false })
+        }
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.shiftKey) {
             event.preventDefault();

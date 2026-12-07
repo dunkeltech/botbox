@@ -131,7 +131,7 @@ func (q *Queries) GetConversationType(ctx context.Context, arg GetConversationTy
 }
 
 const getGroup = `-- name: GetGroup :one
-SELECT id, workspace_id, type, user_id, bot_id, created_at, name, goal, lead_bot_id, bot_talk, turn_limit, answer_policy, ask_before, budget_limit_micros, turns_since_human, paused, pause_reason, summary, rr_index FROM conversations WHERE workspace_id = $1 AND id = $2 AND type = 'group'
+SELECT id, workspace_id, type, user_id, bot_id, created_at, name, goal, lead_bot_id, bot_talk, turn_limit, answer_policy, ask_before, budget_limit_micros, turns_since_human, paused, pause_reason, summary, rr_index, is_default_dm, chat_instructions FROM conversations WHERE workspace_id = $1 AND id = $2 AND type = 'group'
 `
 
 type GetGroupParams struct {
@@ -162,6 +162,8 @@ func (q *Queries) GetGroup(ctx context.Context, arg GetGroupParams) (Conversatio
 		&i.PauseReason,
 		&i.Summary,
 		&i.RrIndex,
+		&i.IsDefaultDm,
+		&i.ChatInstructions,
 	)
 	return i, err
 }
@@ -233,7 +235,7 @@ func (q *Queries) GetGroupForMember(ctx context.Context, arg GetGroupForMemberPa
 }
 
 const getGroupForUpdate = `-- name: GetGroupForUpdate :one
-SELECT id, workspace_id, type, user_id, bot_id, created_at, name, goal, lead_bot_id, bot_talk, turn_limit, answer_policy, ask_before, budget_limit_micros, turns_since_human, paused, pause_reason, summary, rr_index FROM conversations WHERE workspace_id = $1 AND id = $2 AND type = 'group' FOR UPDATE
+SELECT id, workspace_id, type, user_id, bot_id, created_at, name, goal, lead_bot_id, bot_talk, turn_limit, answer_policy, ask_before, budget_limit_micros, turns_since_human, paused, pause_reason, summary, rr_index, is_default_dm, chat_instructions FROM conversations WHERE workspace_id = $1 AND id = $2 AND type = 'group' FOR UPDATE
 `
 
 type GetGroupForUpdateParams struct {
@@ -264,6 +266,8 @@ func (q *Queries) GetGroupForUpdate(ctx context.Context, arg GetGroupForUpdatePa
 		&i.PauseReason,
 		&i.Summary,
 		&i.RrIndex,
+		&i.IsDefaultDm,
+		&i.ChatInstructions,
 	)
 	return i, err
 }
@@ -363,7 +367,7 @@ INSERT INTO conversations(
     id, workspace_id, type, name, goal, lead_bot_id, bot_talk, turn_limit,
     answer_policy, ask_before, budget_limit_micros
 ) VALUES ($1, $2, 'group', $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, workspace_id, type, user_id, bot_id, created_at, name, goal, lead_bot_id, bot_talk, turn_limit, answer_policy, ask_before, budget_limit_micros, turns_since_human, paused, pause_reason, summary, rr_index
+RETURNING id, workspace_id, type, user_id, bot_id, created_at, name, goal, lead_bot_id, bot_talk, turn_limit, answer_policy, ask_before, budget_limit_micros, turns_since_human, paused, pause_reason, summary, rr_index, is_default_dm, chat_instructions
 `
 
 type InsertGroupParams struct {
@@ -414,6 +418,8 @@ func (q *Queries) InsertGroup(ctx context.Context, arg InsertGroupParams) (Conve
 		&i.PauseReason,
 		&i.Summary,
 		&i.RrIndex,
+		&i.IsDefaultDm,
+		&i.ChatInstructions,
 	)
 	return i, err
 }

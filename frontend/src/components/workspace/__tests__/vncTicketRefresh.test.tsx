@@ -236,6 +236,9 @@ function installFetch(state: {
       if (url === '/api/workspaces/ws-1/bots/bot-1/desktop-actions') {
         return jsonResponse({ actions: [], screenshotRetentionDays: 7 });
       }
+      if (url === '/api/workspaces/ws-1/bots/bot-1/chats' && method === 'GET') {
+        return Promise.resolve(jsonResponse([]));
+      }
       if (url === '/api/workspaces/ws-1/bots/bot-1/dm' && method === 'POST') {
         return jsonResponse({ id: 'conv-1', botId: 'bot-1' });
       }

@@ -22,8 +22,11 @@ func TestPhase6GroupSchema(t *testing.T) {
 	human := insertUser(t, ctx, pool, ws, "member")
 
 	dm := insertDM(t, ctx, pool, ws, user, bot)
-	if _, err := pool.Exec(ctx, `INSERT INTO conversations(workspace_id,user_id,bot_id) VALUES($1,$2,$3)`, ws, user, bot); err == nil || !isCode(err, "23505") {
-		t.Fatalf("duplicate dm err=%v", err)
+	if _, err := pool.Exec(ctx, `INSERT INTO conversations(workspace_id,user_id,bot_id,is_default_dm) VALUES($1,$2,$3,true)`, ws, user, bot); !isCode(err, "23505") {
+		t.Fatalf("duplicate default dm err=%v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO conversations(workspace_id,user_id,bot_id,name) VALUES($1,$2,$3,'Another chat')`, ws, user, bot); err != nil {
+		t.Fatalf("additional chat: %v", err)
 	}
 	group := insertGroup(t, ctx, pool, ws, bot)
 	addMember(t, ctx, pool, ws, group, "bot", bot)
@@ -129,7 +132,7 @@ func insertBot(t *testing.T, ctx context.Context, pool *pgxpool.Pool, ws uuid.UU
 func insertDM(t *testing.T, ctx context.Context, pool *pgxpool.Pool, ws, user, bot uuid.UUID) uuid.UUID {
 	t.Helper()
 	var id uuid.UUID
-	err := pool.QueryRow(ctx, `INSERT INTO conversations(workspace_id,user_id,bot_id) VALUES($1,$2,$3) RETURNING id`, ws, user, bot).Scan(&id)
+	err := pool.QueryRow(ctx, `INSERT INTO conversations(workspace_id,user_id,bot_id,is_default_dm) VALUES($1,$2,$3,true) RETURNING id`, ws, user, bot).Scan(&id)
 	if err != nil {
 		t.Fatalf("dm: %v", err)
 	}

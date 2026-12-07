@@ -33,53 +33,6 @@ func (s *server) chatFailure(w http.ResponseWriter) {
 	writeError(w, s.logger, http.StatusServiceUnavailable, "chat.unavailable", "chat service unavailable")
 }
 
-func (s *server) handleOpenDM(w http.ResponseWriter, r *http.Request) {
-	ws, claims, _, ok := s.loadWorkspaceMembership(w, r, workspaces.ActionCreateBot)
-	if !ok {
-		return
-	}
-	botID, err := uuid.Parse(chi.URLParam(r, "botID"))
-	if err != nil {
-		writeError(w, s.logger, 400, "validation_error", "invalid bot identifier")
-		return
-	}
-	_, err = s.queries.GetBotByWorkspaceAndID(r.Context(), db.GetBotByWorkspaceAndIDParams{WorkspaceID: ws.ID, ID: toPGUUID(botID)})
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, s.logger, 404, "bot.not_found", "bot not found")
-		return
-	}
-	if err != nil {
-		s.chatFailure(w)
-		return
-	}
-	tx, err := s.pool.Begin(r.Context())
-	if err != nil {
-		s.chatFailure(w)
-		return
-	}
-	defer func(ctx context.Context) { _ = tx.Rollback(ctx) }(r.Context())
-	q := s.queries.WithTx(tx)
-	c, err := q.OpenDirectMessage(r.Context(), db.OpenDirectMessageParams{WorkspaceID: ws.ID, UserID: toPGUUID(claims.Subject), BotID: toPGUUID(botID)})
-	if err != nil {
-		s.chatFailure(w)
-		return
-	}
-	for _, m := range []struct {
-		kind string
-		id   pgtype.UUID
-	}{{"user", toPGUUID(claims.Subject)}, {"bot", toPGUUID(botID)}} {
-		if err = q.AddDirectMessageMember(r.Context(), db.AddDirectMessageMemberParams{WorkspaceID: ws.ID, ConversationID: c.ID, MemberType: m.kind, MemberID: m.id}); err != nil {
-			s.chatFailure(w)
-			return
-		}
-	}
-	if err = tx.Commit(r.Context()); err != nil {
-		s.chatFailure(w)
-		return
-	}
-	writeJSON(w, s.logger, 200, apigen.ChatConversation{Id: fromPGUUID(c.ID), BotId: botID})
-}
-
 func (s *server) handleListDMs(w http.ResponseWriter, r *http.Request) {
 	ws, claims, _, ok := s.loadWorkspaceMembership(w, r, workspaces.ActionViewWorkspace)
 	if !ok {

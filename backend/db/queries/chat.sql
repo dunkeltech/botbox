@@ -1,6 +1,8 @@
 -- name: OpenDirectMessage :one
-INSERT INTO conversations(workspace_id,user_id,bot_id)
-VALUES($1,$2,$3) ON CONFLICT(workspace_id,user_id,bot_id) WHERE type = 'dm' DO UPDATE SET user_id=EXCLUDED.user_id
+INSERT INTO conversations(workspace_id,user_id,bot_id,is_default_dm)
+VALUES($1,$2,$3,true)
+ON CONFLICT(workspace_id,user_id,bot_id) WHERE type = 'dm' AND is_default_dm
+DO UPDATE SET user_id=EXCLUDED.user_id
 RETURNING *;
 
 -- name: AddDirectMessageMember :exec
@@ -12,7 +14,29 @@ SELECT * FROM conversations WHERE workspace_id=$1 AND id=$2 AND user_id=$3;
 
 -- name: ListDirectMessages :many
 SELECT c.*,b.name AS bot_name FROM conversations c JOIN bots b ON b.workspace_id=c.workspace_id AND b.id=c.bot_id
-WHERE c.workspace_id=$1 AND c.user_id=$2 ORDER BY c.created_at DESC;
+WHERE c.workspace_id=$1 AND c.user_id=$2 AND c.type='dm' AND c.is_default_dm ORDER BY c.created_at DESC;
+
+-- name: ListBotChats :many
+SELECT * FROM conversations
+WHERE workspace_id=$1 AND user_id=$2 AND bot_id=$3 AND type='dm'
+ORDER BY is_default_dm DESC, created_at DESC, id DESC;
+
+-- name: CreateBotChat :one
+INSERT INTO conversations(workspace_id,user_id,bot_id,name,chat_instructions)
+VALUES($1,$2,$3,NULLIF(sqlc.arg(chat_name)::text,''),sqlc.arg(instructions)::text)
+RETURNING *;
+
+-- name: UpdateBotChat :one
+-- Optional fields let context edits and renames leave each other's values intact.
+UPDATE conversations
+SET name=CASE WHEN sqlc.narg(chat_name)::text IS NULL THEN name ELSE NULLIF(sqlc.narg(chat_name)::text,'') END,
+    chat_instructions=COALESCE(sqlc.narg(instructions)::text,chat_instructions)
+WHERE workspace_id=$1 AND user_id=$2 AND bot_id=$3 AND id=$4 AND type='dm'
+RETURNING *;
+
+-- name: GetBotChatInstructions :one
+SELECT chat_instructions FROM conversations
+WHERE workspace_id=$1 AND bot_id=$2 AND id=$3 AND type='dm';
 
 -- name: CreateChatMessage :one
 INSERT INTO messages(id,workspace_id,conversation_id,sender_type,sender_user_id,sender_bot_id,kind,content,metadata,thread_root_id)

@@ -62,7 +62,11 @@ Roles apply within a single workspace. This table covers common operations.
   description and can hand a task to them with an `@mention`. See
   [ADR-0049](adr/0049-human-member-roles-and-handoffs.md).
 - Sending a message still requires access to the conversation. Direct messages
-  are private to their human participant. Group chat reads require group membership.
+  are private to their human participant. Owner, admin, and member roles can
+  open additional private chats with the same bot from its workspace. Each chat
+  has its own transcript, runner session, and optional instructions. The bot's
+  computer, knowledge base, and turn queue are shared across its chats.
+  Group chat reads require group membership.
 - Threads inherit the conversation's read and post permissions. Group members
   can discuss a human message among themselves. A thread on a bot's group
   message sends each human reply to that bot while it is a member. In a bot

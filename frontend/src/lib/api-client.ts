@@ -147,6 +147,7 @@ interface RequestOptions {
   body?: unknown;
   includeAuth?: boolean;
   retryOnUnauthorized?: boolean;
+  signal?: AbortSignal;
 }
 
 async function executeFetch(
@@ -170,6 +171,7 @@ async function executeFetch(
     method,
     credentials: 'include',
     headers,
+    signal: options.signal,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
 }
