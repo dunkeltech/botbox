@@ -4,12 +4,16 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/dunkeltech/botbox/backend/internal/approvals"
+	"github.com/dunkeltech/botbox/backend/internal/compute"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
+	"github.com/dunkeltech/botbox/backend/internal/gitdiff"
 	"github.com/dunkeltech/botbox/backend/internal/orchestrator"
 	"github.com/dunkeltech/botbox/backend/internal/secretrequests"
 	"github.com/dunkeltech/botbox/backend/internal/secrets/llmproxy"
@@ -38,8 +42,8 @@ func outcomeForTurn(err error, waitingSecret bool) turnOutcome {
 	}
 }
 
-func (w *Worker) finalizeTurn(ctx context.Context, q *db.Queries, events *turnEvents, outcome turnOutcome, inputReply bool) error {
-	finalCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+func (w *Worker) finalizeTurn(ctx context.Context, q *db.Queries, events *turnEvents, outcome turnOutcome, inputReply bool, gitEnvID compute.EnvID, gitBaseline gitdiff.Baseline) error {
+	finalCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 
 	turn := events.turn
@@ -63,6 +67,10 @@ func (w *Worker) finalizeTurn(ctx context.Context, q *db.Queries, events *turnEv
 			w.Metrics.TurnsTotal.WithLabelValues(uuidID(turn.WorkspaceID).String(), uuidID(turn.BotID).String(), outcome.status).Inc()
 		}
 		return events.publish(finalCtx, *events.session, Event{Kind: EventKindStatus, Status: "idle"})
+	}
+
+	if w.Compute != nil && gitEnvID != "" && (outcome.status == "completed" || outcome.status == "interrupted" || outcome.status == "budget_exceeded") {
+		w.recordTurnGitSnapshots(finalCtx, q, events, gitEnvID, gitBaseline)
 	}
 
 	// Terminal completion revokes short-lived grants before another turn can start.
@@ -144,4 +152,84 @@ func (w *Worker) routeDMReply(ctx context.Context, turn db.BotTurn, content stri
 
 func nullablePGID(id uuid.UUID) pgtype.UUID {
 	return pgtype.UUID{Bytes: id, Valid: id != uuid.Nil}
+}
+
+func (w *Worker) recordTurnGitSnapshots(ctx context.Context, q *db.Queries, events *turnEvents, envID compute.EnvID, baseline gitdiff.Baseline) {
+	snapCtx, cancel := context.WithTimeout(ctx, gitdiff.TurnSnapshotTimeout)
+	defer cancel()
+
+	turn := events.turn
+	secretValues := gitdiff.LoadSecretValues(snapCtx, q, w.KeyRing, uuidID(turn.WorkspaceID), uuidID(turn.BotID))
+	snapshots, err := gitdiff.CaptureTurnSnapshots(snapCtx, w.Compute, envID, baseline, secretValues)
+	if err != nil {
+		slog.Debug("git turn snapshot skipped", "bot_id", uuidID(turn.BotID).String(), "err", err)
+		return
+	}
+	for _, snap := range snapshots {
+		filesBytes, err := json.Marshal(snap.Files)
+		if err != nil {
+			continue
+		}
+		untracked := snap.UntrackedFiles
+		if untracked == nil {
+			untracked = []string{}
+		}
+		untrackedBytes, err := json.Marshal(untracked)
+		if err != nil {
+			continue
+		}
+		if _, err := q.CreateBotTurnGitSnapshot(snapCtx, db.CreateBotTurnGitSnapshotParams{
+			ID:             pgID(snap.ID),
+			WorkspaceID:    turn.WorkspaceID,
+			BotID:          turn.BotID,
+			ConversationID: turn.ConversationID,
+			TurnID:         turn.ID,
+			RepoPath:       snap.RepoPath,
+			RepoName:       snap.RepoName,
+			Branch:         snap.Branch,
+			HeadSha:        snap.HeadSHA,
+			BaseSha:        snap.BaseSHA,
+			FilesChanged:   int32(snap.FilesChanged), //nolint:gosec // bounded by MaxFilesPerSnapshot (100)
+			Additions:      int32(snap.Additions),    //nolint:gosec // bounded by MaxTotalDiffBytes
+			Deletions:      int32(snap.Deletions),    //nolint:gosec // bounded by MaxTotalDiffBytes
+			FilesJson:      filesBytes,
+			UntrackedFiles: untrackedBytes,
+			DiffText:       snap.DiffText,
+			Truncated:      snap.Truncated,
+		}); err != nil {
+			slog.Warn("persist git snapshot", "bot_id", uuidID(turn.BotID).String(), "err", err)
+			continue
+		}
+		previewFiles := snap.Files
+		if previewFiles == nil {
+			previewFiles = []gitdiff.FileSummary{}
+		}
+		if len(previewFiles) > 5 {
+			previewFiles = previewFiles[:5]
+		}
+		meta := gitdiff.ChatGitChangesMetadata{
+			SnapshotID:   snap.ID,
+			TurnID:       uuidID(turn.ID),
+			BotID:        uuidID(turn.BotID),
+			RepoPath:     snap.RepoPath,
+			RepoName:     snap.RepoName,
+			Branch:       snap.Branch,
+			HeadSHA:      snap.HeadSHA,
+			FilesChanged: snap.FilesChanged,
+			Additions:    snap.Additions,
+			Deletions:    snap.Deletions,
+			Files:        previewFiles,
+			Truncated:    snap.Truncated,
+		}
+		metaBytes, err := json.Marshal(meta)
+		if err != nil {
+			continue
+		}
+		summaryText := fmt.Sprintf("%s: %d files changed (+%d -%d)", snap.RepoName, snap.FilesChanged, snap.Additions, snap.Deletions)
+		if err := events.persistMessage(snapCtx, "bot", "git_changes", summaryText, metaBytes); err != nil {
+			slog.Warn("persist git_changes chat card", "bot_id", uuidID(turn.BotID).String(), "err", err)
+			continue
+		}
+		_ = events.publish(snapCtx, *events.session, Event{Kind: EventKindCard, Text: summaryText, Metadata: metaBytes})
+	}
 }

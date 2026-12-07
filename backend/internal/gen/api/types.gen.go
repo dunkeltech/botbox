@@ -239,6 +239,7 @@ func (e BudgetStatePeriod) Valid() bool {
 const (
 	ChatMessageKindApproval      ChatMessageKind = "approval"
 	ChatMessageKindCard          ChatMessageKind = "card"
+	ChatMessageKindGitChanges    ChatMessageKind = "git_changes"
 	ChatMessageKindGuardrail     ChatMessageKind = "guardrail"
 	ChatMessageKindMemory        ChatMessageKind = "memory"
 	ChatMessageKindProgress      ChatMessageKind = "progress"
@@ -255,6 +256,8 @@ func (e ChatMessageKind) Valid() bool {
 	case ChatMessageKindApproval:
 		return true
 	case ChatMessageKindCard:
+		return true
+	case ChatMessageKindGitChanges:
 		return true
 	case ChatMessageKindGuardrail:
 		return true
@@ -502,6 +505,54 @@ func (e EnvironmentStatus) Valid() bool {
 	case EnvironmentStatusRunning:
 		return true
 	case EnvironmentStatusStopped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GitChangesScope.
+const (
+	Branch      GitChangesScope = "branch"
+	Turn        GitChangesScope = "turn"
+	WorkingTree GitChangesScope = "working_tree"
+)
+
+// Valid indicates whether the value is a known member of the GitChangesScope enum.
+func (e GitChangesScope) Valid() bool {
+	switch e {
+	case Branch:
+		return true
+	case Turn:
+		return true
+	case WorkingTree:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GitFileStatus.
+const (
+	Added     GitFileStatus = "added"
+	Deleted   GitFileStatus = "deleted"
+	Modified  GitFileStatus = "modified"
+	Renamed   GitFileStatus = "renamed"
+	Untracked GitFileStatus = "untracked"
+)
+
+// Valid indicates whether the value is a known member of the GitFileStatus enum.
+func (e GitFileStatus) Valid() bool {
+	switch e {
+	case Added:
+		return true
+	case Deleted:
+		return true
+	case Modified:
+		return true
+	case Renamed:
+		return true
+	case Untracked:
 		return true
 	default:
 		return false
@@ -1607,12 +1658,13 @@ type ChatHistory struct {
 
 // ChatMessage defines model for ChatMessage.
 type ChatMessage struct {
-	Content      string                `json:"content"`
-	CreatedAt    time.Time             `json:"createdAt"`
-	Guardrail    *ChatMessageGuardrail `json:"guardrail,omitempty"`
-	Id           openapi_types.UUID    `json:"id"`
-	InputRequest *GroupInputRequest    `json:"inputRequest,omitempty"`
-	Kind         ChatMessageKind       `json:"kind"`
+	Content      string                 `json:"content"`
+	CreatedAt    time.Time              `json:"createdAt"`
+	GitChanges   *ChatMessageGitChanges `json:"gitChanges,omitempty"`
+	Guardrail    *ChatMessageGuardrail  `json:"guardrail,omitempty"`
+	Id           openapi_types.UUID     `json:"id"`
+	InputRequest *GroupInputRequest     `json:"inputRequest,omitempty"`
+	Kind         ChatMessageKind        `json:"kind"`
 
 	// LastReplyAt Time of the newest text reply in this message's thread.
 	LastReplyAt     *time.Time         `json:"lastReplyAt,omitempty"`
@@ -1644,6 +1696,22 @@ type ChatMessageKind string
 
 // ChatMessageSenderType defines model for ChatMessage.SenderType.
 type ChatMessageSenderType string
+
+// ChatMessageGitChanges defines model for ChatMessageGitChanges.
+type ChatMessageGitChanges struct {
+	Additions    int                `json:"additions"`
+	BotId        openapi_types.UUID `json:"botId"`
+	Branch       string             `json:"branch"`
+	Deletions    int                `json:"deletions"`
+	Files        []GitFileSummary   `json:"files"`
+	FilesChanged int                `json:"filesChanged"`
+	HeadSha      string             `json:"headSha"`
+	RepoName     string             `json:"repoName"`
+	RepoPath     string             `json:"repoPath"`
+	SnapshotId   openapi_types.UUID `json:"snapshotId"`
+	Truncated    bool               `json:"truncated"`
+	TurnId       openapi_types.UUID `json:"turnId"`
+}
 
 // ChatMessageGuardrail defines model for ChatMessageGuardrail.
 type ChatMessageGuardrail struct {
@@ -1996,6 +2064,47 @@ type FulfillSecretRequestBody struct {
 	Username    *string            `json:"username,omitempty"`
 }
 
+// GitChangesResponse defines model for GitChangesResponse.
+type GitChangesResponse struct {
+	Additions         int                 `json:"additions"`
+	AvailableBaseRefs *[]string           `json:"availableBaseRefs,omitempty"`
+	BaseRef           *string             `json:"baseRef,omitempty"`
+	BaseSha           *string             `json:"baseSha,omitempty"`
+	BotId             openapi_types.UUID  `json:"botId"`
+	Branch            string              `json:"branch"`
+	CapturedAt        time.Time           `json:"capturedAt"`
+	Deletions         int                 `json:"deletions"`
+	DiffText          string              `json:"diffText"`
+	Files             []GitFileSummary    `json:"files"`
+	FilesChanged      int                 `json:"filesChanged"`
+	HeadSha           string              `json:"headSha"`
+	RepoName          string              `json:"repoName"`
+	RepoPath          string              `json:"repoPath"`
+	SandboxRunning    bool                `json:"sandboxRunning"`
+	Scope             GitChangesScope     `json:"scope"`
+	SnapshotId        *openapi_types.UUID `json:"snapshotId,omitempty"`
+	Truncated         bool                `json:"truncated"`
+	TurnId            *openapi_types.UUID `json:"turnId,omitempty"`
+	UntrackedFiles    []string            `json:"untrackedFiles"`
+}
+
+// GitChangesScope defines model for GitChangesScope.
+type GitChangesScope string
+
+// GitFileStatus defines model for GitFileStatus.
+type GitFileStatus string
+
+// GitFileSummary defines model for GitFileSummary.
+type GitFileSummary struct {
+	Additions int           `json:"additions"`
+	Binary    bool          `json:"binary"`
+	Deletions int           `json:"deletions"`
+	OldPath   *string       `json:"oldPath,omitempty"`
+	Path      string        `json:"path"`
+	Status    GitFileStatus `json:"status"`
+	Truncated bool          `json:"truncated"`
+}
+
 // GitLabInstance defines model for GitLabInstance.
 type GitLabInstance struct {
 	Name   string `json:"name"`
@@ -2010,6 +2119,22 @@ type GitLabInstanceList struct {
 // GitLabInstanceOrigin defines model for GitLabInstanceOrigin.
 type GitLabInstanceOrigin struct {
 	Origin string `json:"origin"`
+}
+
+// GitRepoListResponse defines model for GitRepoListResponse.
+type GitRepoListResponse struct {
+	Repos []GitRepoSummary `json:"repos"`
+}
+
+// GitRepoSummary defines model for GitRepoSummary.
+type GitRepoSummary struct {
+	Branch         string   `json:"branch"`
+	Branches       []string `json:"branches"`
+	DirtyFiles     int      `json:"dirtyFiles"`
+	HeadSha        string   `json:"headSha"`
+	Name           string   `json:"name"`
+	Path           string   `json:"path"`
+	UntrackedFiles int      `json:"untrackedFiles"`
 }
 
 // GiteaInstance defines model for GiteaInstance.
@@ -2895,6 +3020,17 @@ type ListBotFilesParams struct {
 // ReadBotFileParams defines parameters for ReadBotFile.
 type ReadBotFileParams struct {
 	Path string `form:"path" json:"path"`
+}
+
+// GetBotGitChangesParams defines parameters for GetBotGitChanges.
+type GetBotGitChangesParams struct {
+	Scope      GitChangesScope     `form:"scope" json:"scope"`
+	SnapshotId *openapi_types.UUID `form:"snapshotId,omitempty" json:"snapshotId,omitempty"`
+	Repo       *string             `form:"repo,omitempty" json:"repo,omitempty"`
+
+	// BaseRef Optional Git branch or remote-tracking ref to diff against when scope=branch (e.g. main, odoo-20, origin/odoo-20).
+	BaseRef *string `form:"baseRef,omitempty" json:"baseRef,omitempty"`
+	File    *string `form:"file,omitempty" json:"file,omitempty"`
 }
 
 // ListBotMCPLogsParams defines parameters for ListBotMCPLogs.

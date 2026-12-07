@@ -115,6 +115,10 @@ export function GroupConversation({
   selectedToolTurnKey = null,
   onInspectToolTurn,
   onToolTraceChange,
+  selectedGitSnapshotId = null,
+  selectedGitFilePath = null,
+  onInspectGitChange,
+  composerPrefill = null,
   scrollRequest = null,
   threadHost,
   onThreadOpenChange,
@@ -129,6 +133,13 @@ export function GroupConversation({
   selectedToolTurnKey?: string | null;
   onInspectToolTurn?: (turnKey: string) => void;
   onToolTraceChange?: (trace: ToolTraceSummary) => void;
+  selectedGitSnapshotId?: string | null;
+  selectedGitFilePath?: string | null;
+  onInspectGitChange?: (
+    changes: components['schemas']['ChatMessageGitChanges'],
+    filePath?: string,
+  ) => void;
+  composerPrefill?: { text: string; nonce: number } | null;
   /** Column the page reserves for an open thread. Without it the thread sits beside the transcript. */
   threadHost?: HTMLElement | null;
   /** Lets the page hide its details aside while a thread uses that space. */
@@ -580,6 +591,14 @@ export function GroupConversation({
               secretControl={secretControl}
               memoryBotId={message.senderBotId}
               canManageMemory={canManageMemoryBot}
+              gitChangeControl={{
+                botName: message.senderBotId
+                  ? groupBotName(message.senderBotId)
+                  : undefined,
+                selectedSnapshotId: selectedGitSnapshotId,
+                selectedFilePath: selectedGitFilePath,
+                onInspect: onInspectGitChange,
+              }}
               refreshHistory={refreshHistory}
               toolTurnsAfter={renderUnattachedToolTurns(
                 trace.unattachedTurnsByAnchor.get(message.id) ?? [],
@@ -682,6 +701,7 @@ export function GroupConversation({
       <GroupMessageComposer
         canPost={canPost}
         targets={mentionTargets}
+        prefill={composerPrefill}
         postMessage={(content) =>
           requestJson(`${base}/groups/${group.id}/messages`, {
             method: 'POST',

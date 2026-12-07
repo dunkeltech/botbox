@@ -13,6 +13,7 @@ import (
 
 	apigen "github.com/dunkeltech/botbox/backend/internal/gen/api"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
+	"github.com/dunkeltech/botbox/backend/internal/gitdiff"
 	"github.com/dunkeltech/botbox/backend/internal/guardrails"
 	"github.com/dunkeltech/botbox/backend/internal/memory"
 	"github.com/dunkeltech/botbox/backend/internal/secretrequests"
@@ -124,6 +125,12 @@ func chatMessage(m db.Message) apigen.ChatMessage {
 		var card guardrails.ChatGuardrailMetadata
 		if json.Unmarshal(m.Metadata, &card) == nil && card.EventID != uuid.Nil {
 			out.Guardrail = toAPIChatGuardrail(card)
+		}
+	}
+	if m.Kind == "git_changes" && len(m.Metadata) > 0 {
+		var card gitdiff.ChatGitChangesMetadata
+		if json.Unmarshal(m.Metadata, &card) == nil && card.SnapshotID != uuid.Nil {
+			out.GitChanges = toAPIChatGitChanges(card)
 		}
 	}
 	if m.Kind == "progress" || m.Kind == "team_status" {

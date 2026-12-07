@@ -892,3 +892,44 @@ export function getWorkspaceGuardrails(
     `/api/workspaces/${encodeURIComponent(workspaceId)}/guardrails`,
   );
 }
+
+/** Lists Git repositories discovered inside a bot's /home/bot workspace. */
+export function listBotGitRepos(
+  workspaceId: string,
+  botId: string,
+): Promise<components['schemas']['GitRepoListResponse']> {
+  return requestJson<components['schemas']['GitRepoListResponse']>(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/bots/${encodeURIComponent(botId)}/git/repos`,
+  );
+}
+
+/** Fetches changed files and unified diff for a persisted turn snapshot or live Git scope. */
+export function getBotGitChanges(
+  workspaceId: string,
+  botId: string,
+  options: {
+    scope: components['schemas']['GitChangesScope'];
+    snapshotId?: string;
+    repo?: string;
+    baseRef?: string;
+    file?: string;
+  },
+): Promise<components['schemas']['GitChangesResponse']> {
+  const params = new URLSearchParams();
+  params.set('scope', options.scope);
+  if (options.snapshotId) {
+    params.set('snapshotId', options.snapshotId);
+  }
+  if (options.repo) {
+    params.set('repo', options.repo);
+  }
+  if (options.baseRef) {
+    params.set('baseRef', options.baseRef);
+  }
+  if (options.file) {
+    params.set('file', options.file);
+  }
+  return requestJson<components['schemas']['GitChangesResponse']>(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/bots/${encodeURIComponent(botId)}/git/changes?${params.toString()}`,
+  );
+}

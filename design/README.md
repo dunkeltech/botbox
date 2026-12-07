@@ -29,6 +29,8 @@ The interactive canvas (clickable prototype with live avatars) lives in Claude: 
 | Bot workspace: chat memory capture & recall | [`bot-workspace-memory.png`](screens/bot-workspace-memory.png) | ADR-0033 |
 | Bot workspace: desktop fullscreen overlay | [`bot-workspace-fullscreen.png`](screens/bot-workspace-fullscreen.png) | Phase 2, 5 |
 | Bot workspace: loading skeleton & branded indicator | [`bot-workspace-loading.png`](screens/bot-workspace-loading.png) | Phase 2 |
+| Bot workspace: in-chat Git changes & diff tab | [`bot-workspace-git-diff.png`](screens/bot-workspace-git-diff.png) | #git-diff |
+| Wide Git diff viewer overlay (file tree & split diff) | [`git-diff-viewer-overlay.png`](screens/git-diff-viewer-overlay.png) | #git-diff |
 | Bot settings: general, runtime & danger zone | [`bot-settings-general.png`](screens/bot-settings-general.png) | Phase 1, 2 |
 | Bot settings: knowledge base & memory policy | [`bot-settings-knowledge-base.png`](screens/bot-settings-knowledge-base.png) | ADR-0033 |
 | Bot settings: budgets & usage | [`bot-settings-budgets.png`](screens/bot-settings-budgets.png) | Phase 4 |
@@ -47,6 +49,7 @@ The interactive canvas (clickable prototype with live avatars) lives in Claude: 
 | Team chat: approvals inbox | [`team-approvals-inbox.png`](screens/team-approvals-inbox.png) | Phase 6 |
 | Team chat: direct message | [`team-direct-message.png`](screens/team-direct-message.png) | Phase 4, 6 |
 | Team chat: new group (bots & humans) | [`team-new-group.png`](screens/team-new-group.png) | Phase 6 |
+| Team chat: in-chat Git changes & diff inspector | [`team-chat-git-diff.png`](screens/team-chat-git-diff.png) | #git-diff |
 | Phone layouts (390 px): Workspace & Team chat | [`phone-layouts.png`](screens/phone-layouts.png) | Phase 8 |
 | Robot avatar system | [`avatar-system.png`](screens/avatar-system.png) | Phase 1 |
 
@@ -106,6 +109,15 @@ Viewport-filling split workspace (`projects/13598702750338265050`, screen `d1911
 ![Bot desktop fullscreen overlay](screens/bot-workspace-fullscreen.png)
 
 ![Bot workspace loading state](screens/bot-workspace-loading.png)
+
+### In-chat Git changes & diff viewer
+Inline `git_changes` summary cards inside bot DMs and team group chats paired with the `Changes` tab in the Bot Workspace, the `Changes` inspector tab in Team Chat, and a full-width Split/Unified Diff Viewer overlay (`projects/13598702750338265050`, screens `5670f06c491643db9ad92809c6bea465`, `881ab6fe24bf4e6b8299ab7671ab382c`, and `5bb6c17e214942fe970af7793a27a911`). Supports per-turn Git snapshots (`This turn`), live `Working tree`, and `Branch vs main` scopes across multiple repositories in `/home/bot`, using dark `terminal` (`#14201a`) diff surfaces with green additions and amber deletions (zero red).
+
+![Bot workspace — in-chat Git changes and diff tab](screens/bot-workspace-git-diff.png)
+
+![Wide Git diff viewer overlay](screens/git-diff-viewer-overlay.png)
+
+![Team chat — in-chat Git changes and diff inspector](screens/team-chat-git-diff.png)
 
 ### Bot settings (general, budgets, integrations & secrets)
 Reorganized into a two-column bot settings shell matching Workspace settings (`256 px` sticky left sub-navigation + dark `terminal` isolation card + `14 px`-radius content cards, Stitch project `13598702750338265050`):

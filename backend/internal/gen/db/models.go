@@ -164,6 +164,27 @@ type BotTurn struct {
 	BudgetStopped      bool               `json:"budget_stopped"`
 }
 
+type BotTurnGitSnapshot struct {
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	BotID          pgtype.UUID        `json:"bot_id"`
+	ConversationID pgtype.UUID        `json:"conversation_id"`
+	TurnID         pgtype.UUID        `json:"turn_id"`
+	RepoPath       string             `json:"repo_path"`
+	RepoName       string             `json:"repo_name"`
+	Branch         string             `json:"branch"`
+	HeadSha        string             `json:"head_sha"`
+	BaseSha        string             `json:"base_sha"`
+	FilesChanged   int32              `json:"files_changed"`
+	Additions      int32              `json:"additions"`
+	Deletions      int32              `json:"deletions"`
+	FilesJson      []byte             `json:"files_json"`
+	UntrackedFiles []byte             `json:"untracked_files"`
+	DiffText       string             `json:"diff_text"`
+	Truncated      bool               `json:"truncated"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
 type BrokerSession struct {
 	ID                pgtype.UUID        `json:"id"`
 	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
