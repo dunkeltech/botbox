@@ -73,14 +73,19 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 	} else if err := metered.CLIProxyReady(ctx, compute.EnvID(env.EnvID)); err != nil {
 		return engine.WithFailureCode(engine.FailureProxyUnavailable, err)
 	}
-	cli, provider := bots.RunnerForProvider(s.Bot.LlmProvider)
+	cli, _ := bots.RunnerForProvider(s.Bot.LlmProvider)
 	if cli == "" {
 		return engine.WithFailureCode(engine.FailureCLIUnavailable, nil)
 	}
 	nativeACP := s.Bot.LlmProvider == bots.AgyACPProvider
+	googleCloud := s.Bot.LlmProvider == bots.AgyCloudProvider
+	if googleCloud && !bots.ValidGoogleCloudProject(s.Bot.GoogleCloudProject) {
+		return engine.WithFailureCode(engine.FailureCLIUnavailable, nil)
+	}
 	subscription := false
 	if !nativeACP {
-		credential, credentialErr := secrets.CLIProviderResolver(q, ring, s.WorkspaceID, s.BotID)(ctx, s.BotID.String(), provider)
+		secretProvider := bots.SecretProviderFor(s.Bot.LlmProvider)
+		credential, credentialErr := secrets.CLIProviderResolver(q, ring, s.WorkspaceID, s.BotID)(ctx, s.BotID.String(), secretProvider)
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -132,6 +137,16 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 				return nil
 			})
 			return acp.RunAgyACP(ctx, id, prompt, resume, model, tools, emit)
+		}
+	} else if googleCloud {
+		cloudRunner, ok := driver.(interface {
+			RunCLIGoogleCloud(context.Context, compute.EnvID, string, string, string, string, string, func(engine.Event) error) error
+		})
+		if !ok {
+			return engine.WithFailureCode(engine.FailureComputerRestart, nil)
+		}
+		run = func(ctx context.Context, id compute.EnvID, cli, prompt, resume, model string, emit func(engine.Event) error) error {
+			return cloudRunner.RunCLIGoogleCloud(ctx, id, cli, prompt, resume, model, s.Bot.GoogleCloudProject, emit)
 		}
 	} else if subscription {
 		authenticated, ok := driver.(interface {

@@ -64,11 +64,11 @@ class Fixture(BaseHTTPRequestHandler):
             if "inlineData" in prompt and "image/png" in prompt:
                 calls.append("image result")
             response = candidate({"text": "Saw the fixture desktop"})
-        elif "fixture computer prompt" in prompt and "mcp_botbox-computer_screenshot" in declarations and not calls:
+        elif "fixture computer prompt" in prompt and "call_mcp_tool" in declarations and not calls:
             calls.append("call")
             response = candidate({"functionCall": {
-                "id": "desktop-call", "name": "mcp_botbox-computer_screenshot",
-                "args": {"toolSummary": "Capture the fixture desktop"},
+                "id": "desktop-call", "name": "call_mcp_tool",
+                "args": {"ServerName": "botbox-computer", "ToolName": "screenshot", "Arguments": {}},
             }})
         else:
             response = candidate({"text": "Fixture title"})
@@ -90,7 +90,15 @@ def request(process, request_id, method, params):
         if event.get("method") == "session/request_permission":
             permission = event["params"]
             assert permission["sessionId"] == params["sessionId"], permission
-            assert permission["toolCall"]["name"] == "mcp_botbox-computer_screenshot", permission
+            tool_call = permission["toolCall"]
+            assert (
+                tool_call["name"] == "mcp_botbox-computer_screenshot"
+                or (
+                    tool_call["name"] == "call_mcp_tool"
+                    and tool_call["args"].get("ServerName") == "botbox-computer"
+                    and tool_call["args"].get("ToolName") == "screenshot"
+                )
+            ), permission
             option = next(o["optionId"] for o in permission["options"] if o["kind"] == "allow_once")
             reply = {"jsonrpc": "2.0", "id": event["id"],
                      "result": {"outcome": {"outcome": "selected", "optionId": option}}}

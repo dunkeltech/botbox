@@ -295,6 +295,11 @@ func toAPIBotWithEnv(b db.Bot, env *db.Environment) api.Bot {
 	if err != nil {
 		askBefore = []api.AskBeforeRule{}
 	}
+	var googleCloudProject *string
+	if b.GoogleCloudProject != "" {
+		project := b.GoogleCloudProject
+		googleCloudProject = &project
+	}
 	return api.Bot{
 		Id:                 fromPGUUID(b.ID),
 		WorkspaceId:        fromPGUUID(b.WorkspaceID),
@@ -305,6 +310,7 @@ func toAPIBotWithEnv(b db.Bot, env *db.Environment) api.Bot {
 		LlmMode:            api.LlmMode(b.LlmMode),
 		LlmProvider:        b.LlmProvider,
 		LlmModel:           b.LlmModel,
+		GoogleCloudProject: googleCloudProject,
 		DriverType:         api.DriverType(b.DriverType),
 		ReplyLanguage:      b.ReplyLanguage,
 		TurnTimeoutMinutes: b.TurnTimeoutMinutes,

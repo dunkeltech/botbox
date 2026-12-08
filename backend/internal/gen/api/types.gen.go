@@ -1452,16 +1452,19 @@ type AvatarMood string
 
 // Bot defines model for Bot.
 type Bot struct {
-	AskBefore   *[]AskBeforeRule   `json:"askBefore,omitempty"`
-	AvatarSeed  string             `json:"avatarSeed"`
-	CreatedAt   time.Time          `json:"createdAt"`
-	Description string             `json:"description"`
-	DriverType  DriverType         `json:"driverType"`
-	Id          openapi_types.UUID `json:"id"`
-	LlmMode     LlmMode            `json:"llmMode"`
-	LlmModel    string             `json:"llmModel"`
+	AskBefore   *[]AskBeforeRule `json:"askBefore,omitempty"`
+	AvatarSeed  string           `json:"avatarSeed"`
+	CreatedAt   time.Time        `json:"createdAt"`
+	Description string           `json:"description"`
+	DriverType  DriverType       `json:"driverType"`
 
-	// LlmProvider Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, and google-acp uses agy over ACP with Google sign-in.
+	// GoogleCloudProject Google Cloud project ID used when llmProvider is google-cloud.
+	GoogleCloudProject *string            `json:"googleCloudProject,omitempty"`
+	Id                 openapi_types.UUID `json:"id"`
+	LlmMode            LlmMode            `json:"llmMode"`
+	LlmModel           string             `json:"llmModel"`
+
+	// LlmProvider Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing.
 	LlmProvider       string              `json:"llmProvider"`
 	MissingModelPrice *MissingModelPrice  `json:"missingModelPrice,omitempty"`
 	Mood              AvatarMood          `json:"mood"`
@@ -1829,10 +1832,13 @@ type CreateBotRequest struct {
 	AvatarSeed  string           `json:"avatarSeed"`
 	Description *string          `json:"description,omitempty"`
 	DriverType  *DriverType      `json:"driverType,omitempty"`
-	LlmMode     LlmMode          `json:"llmMode"`
-	LlmModel    string           `json:"llmModel"`
 
-	// LlmProvider Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, and google-acp uses agy over ACP with Google sign-in.
+	// GoogleCloudProject Google Cloud project ID used when llmProvider is google-cloud.
+	GoogleCloudProject *string `json:"googleCloudProject,omitempty"`
+	LlmMode            LlmMode `json:"llmMode"`
+	LlmModel           string  `json:"llmModel"`
+
+	// LlmProvider Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing.
 	LlmProvider   string  `json:"llmProvider"`
 	Name          string  `json:"name"`
 	ReplyLanguage *string `json:"replyLanguage,omitempty"`
@@ -2780,10 +2786,13 @@ type UpdateBotRequest struct {
 	AvatarSeed  *string          `json:"avatarSeed,omitempty"`
 	Description *string          `json:"description,omitempty"`
 	DriverType  *DriverType      `json:"driverType,omitempty"`
-	LlmMode     *LlmMode         `json:"llmMode,omitempty"`
-	LlmModel    *string          `json:"llmModel,omitempty"`
 
-	// LlmProvider Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, and google-acp uses agy over ACP with Google sign-in.
+	// GoogleCloudProject Google Cloud project ID used when llmProvider is google-cloud.
+	GoogleCloudProject *string  `json:"googleCloudProject,omitempty"`
+	LlmMode            *LlmMode `json:"llmMode,omitempty"`
+	LlmModel           *string  `json:"llmModel,omitempty"`
+
+	// LlmProvider Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing.
 	LlmProvider   *string `json:"llmProvider,omitempty"`
 	Name          *string `json:"name,omitempty"`
 	ReplyLanguage *string `json:"replyLanguage,omitempty"`

@@ -46,7 +46,7 @@ func AuthMode(ctx context.Context, resolve SecretResolver, botID, provider strin
 	switch cfg.AuthKind {
 	case AuthKindClaudeOAuth, AuthKindOpenAIPlan:
 		return "oauth", nil
-	case AuthKindAnthropicKey, AuthKindBearer, AuthKindGoogleAPIKey:
+	case AuthKindAnthropicKey, AuthKindBearer, AuthKindGoogleAPIKey, AuthKindGoogleCloudSA:
 		return "api_key", nil
 	default:
 		return "none", nil
@@ -55,18 +55,20 @@ func AuthMode(ctx context.Context, resolve SecretResolver, botID, provider strin
 
 // Supported upstream provider route prefixes and credential injection strategies.
 const (
-	ProviderAnthropic  = "anthropic"
-	ProviderOpenAI     = "openai"
-	ProviderOpenAIPlan = "openai-plan"
-	ProviderGoogle     = "google"
-	ProviderOpenRouter = "openrouter"
+	ProviderAnthropic   = "anthropic"
+	ProviderOpenAI      = "openai"
+	ProviderOpenAIPlan  = "openai-plan"
+	ProviderGoogle      = "google"
+	ProviderGoogleCloud = "google-cloud"
+	ProviderOpenRouter  = "openrouter"
 
-	AuthKindAnthropicKey = "anthropic_key"
-	AuthKindBearer       = "bearer"
-	AuthKindClaudeOAuth  = "claude_oauth"
-	AuthKindOpenAIPlan   = "openai_plan"
-	AuthKindOAuthRefresh = "oauth_refresh"
-	AuthKindGoogleAPIKey = "google_api_key"
+	AuthKindAnthropicKey  = "anthropic_key"
+	AuthKindBearer        = "bearer"
+	AuthKindClaudeOAuth   = "claude_oauth"
+	AuthKindOpenAIPlan    = "openai_plan"
+	AuthKindOAuthRefresh  = "oauth_refresh"
+	AuthKindGoogleAPIKey  = "google_api_key"
+	AuthKindGoogleCloudSA = "google_cloud_sa"
 )
 
 // SecretConfig holds the upstream base URL and credential material stored outside the sandbox.
@@ -384,6 +386,7 @@ func stripSandboxAuthHeaders(h http.Header) {
 	h.Del("Proxy-Authorization")
 	h.Del("X-Api-Key")
 	h.Del("X-Goog-Api-Key")
+	h.Del("X-Goog-User-Project")
 }
 
 func injectCredential(ctx context.Context, h http.Header, cfg *SecretConfig, exchange OAuthExchanger) error {

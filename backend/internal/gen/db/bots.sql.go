@@ -21,13 +21,14 @@ INSERT INTO bots (
     llm_mode,
     llm_provider,
     llm_model,
+    google_cloud_project,
     driver_type,
     reply_language,
     turn_timeout_minutes,
     ask_before
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11::integer, 10), COALESCE($12::jsonb, '[]'::jsonb))
-RETURNING id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12::integer, 10), COALESCE($13::jsonb, '[]'::jsonb))
+RETURNING id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project
 `
 
 type CreateBotParams struct {
@@ -39,6 +40,7 @@ type CreateBotParams struct {
 	LlmMode            string      `json:"llm_mode"`
 	LlmProvider        string      `json:"llm_provider"`
 	LlmModel           string      `json:"llm_model"`
+	GoogleCloudProject string      `json:"google_cloud_project"`
 	DriverType         string      `json:"driver_type"`
 	ReplyLanguage      string      `json:"reply_language"`
 	TurnTimeoutMinutes pgtype.Int4 `json:"turn_timeout_minutes"`
@@ -55,6 +57,7 @@ func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, erro
 		arg.LlmMode,
 		arg.LlmProvider,
 		arg.LlmModel,
+		arg.GoogleCloudProject,
 		arg.DriverType,
 		arg.ReplyLanguage,
 		arg.TurnTimeoutMinutes,
@@ -78,6 +81,7 @@ func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, erro
 		&i.MemoryAutoSave,
 		&i.TurnTimeoutMinutes,
 		&i.AskBefore,
+		&i.GoogleCloudProject,
 	)
 	return i, err
 }
@@ -101,7 +105,7 @@ func (q *Queries) DeleteBotByWorkspaceAndID(ctx context.Context, arg DeleteBotBy
 }
 
 const getBotByWorkspaceAndID = `-- name: GetBotByWorkspaceAndID :one
-SELECT id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before
+SELECT id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project
 FROM bots
 WHERE workspace_id = $1 AND id = $2
 `
@@ -131,12 +135,13 @@ func (q *Queries) GetBotByWorkspaceAndID(ctx context.Context, arg GetBotByWorksp
 		&i.MemoryAutoSave,
 		&i.TurnTimeoutMinutes,
 		&i.AskBefore,
+		&i.GoogleCloudProject,
 	)
 	return i, err
 }
 
 const listBotsByWorkspace = `-- name: ListBotsByWorkspace :many
-SELECT id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before
+SELECT id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project
 FROM bots
 WHERE workspace_id = $1
 ORDER BY created_at ASC, name ASC
@@ -168,6 +173,7 @@ func (q *Queries) ListBotsByWorkspace(ctx context.Context, workspaceID pgtype.UU
 			&i.MemoryAutoSave,
 			&i.TurnTimeoutMinutes,
 			&i.AskBefore,
+			&i.GoogleCloudProject,
 		); err != nil {
 			return nil, err
 		}
@@ -180,7 +186,7 @@ func (q *Queries) ListBotsByWorkspace(ctx context.Context, workspaceID pgtype.UU
 }
 
 const lockBotByWorkspaceAndID = `-- name: LockBotByWorkspaceAndID :one
-SELECT id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before
+SELECT id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project
 FROM bots
 WHERE workspace_id = $1 AND id = $2
 FOR NO KEY UPDATE
@@ -211,6 +217,7 @@ func (q *Queries) LockBotByWorkspaceAndID(ctx context.Context, arg LockBotByWork
 		&i.MemoryAutoSave,
 		&i.TurnTimeoutMinutes,
 		&i.AskBefore,
+		&i.GoogleCloudProject,
 	)
 	return i, err
 }
@@ -223,13 +230,14 @@ SET name = $3,
     llm_mode = $6,
     llm_provider = $7,
     llm_model = $8,
-    driver_type = $9,
-    reply_language = $10,
-    turn_timeout_minutes = COALESCE($11::integer, turn_timeout_minutes),
-    ask_before = COALESCE($12::jsonb, ask_before),
+    google_cloud_project = $9,
+    driver_type = $10,
+    reply_language = $11,
+    turn_timeout_minutes = COALESCE($12::integer, turn_timeout_minutes),
+    ask_before = COALESCE($13::jsonb, ask_before),
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2
-RETURNING id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before
+RETURNING id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project
 `
 
 type UpdateBotByWorkspaceAndIDParams struct {
@@ -241,6 +249,7 @@ type UpdateBotByWorkspaceAndIDParams struct {
 	LlmMode            string      `json:"llm_mode"`
 	LlmProvider        string      `json:"llm_provider"`
 	LlmModel           string      `json:"llm_model"`
+	GoogleCloudProject string      `json:"google_cloud_project"`
 	DriverType         string      `json:"driver_type"`
 	ReplyLanguage      string      `json:"reply_language"`
 	TurnTimeoutMinutes pgtype.Int4 `json:"turn_timeout_minutes"`
@@ -257,6 +266,7 @@ func (q *Queries) UpdateBotByWorkspaceAndID(ctx context.Context, arg UpdateBotBy
 		arg.LlmMode,
 		arg.LlmProvider,
 		arg.LlmModel,
+		arg.GoogleCloudProject,
 		arg.DriverType,
 		arg.ReplyLanguage,
 		arg.TurnTimeoutMinutes,
@@ -280,6 +290,7 @@ func (q *Queries) UpdateBotByWorkspaceAndID(ctx context.Context, arg UpdateBotBy
 		&i.MemoryAutoSave,
 		&i.TurnTimeoutMinutes,
 		&i.AskBefore,
+		&i.GoogleCloudProject,
 	)
 	return i, err
 }
