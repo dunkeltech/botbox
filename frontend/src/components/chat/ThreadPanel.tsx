@@ -503,6 +503,9 @@ export function ThreadPanel({
                     <StopTurnButton
                       botName={name}
                       path={conversationPath + '/turns/' + turn.id + '/stop'}
+                      forcePath={
+                        conversationPath + '/turns/' + turn.id + '/force-stop'
+                      }
                       requested={turn.stopRequested}
                       refresh={history.refetch}
                     />

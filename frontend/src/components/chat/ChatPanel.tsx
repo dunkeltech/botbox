@@ -788,6 +788,7 @@ export function ChatPanel({
             <StopTurnButton
               key={runningTurn.id}
               path={`${base}/conversations/${conversationId}/turns/${runningTurn.id}/stop`}
+              forcePath={`${base}/conversations/${conversationId}/turns/${runningTurn.id}/force-stop`}
               requested={runningTurn.stopRequested}
               refresh={history.refetch}
             />

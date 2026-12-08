@@ -1583,9 +1583,18 @@ type BotMemorySummary struct {
 	TotalCount       int64 `json:"totalCount"`
 }
 
+// BotRunningTurn defines model for BotRunningTurn.
+type BotRunningTurn struct {
+	ConversationId openapi_types.UUID `json:"conversationId"`
+	Id             openapi_types.UUID `json:"id"`
+	StartedAt      time.Time          `json:"startedAt"`
+	StopRequested  bool               `json:"stopRequested"`
+}
+
 // BotRuntime defines model for BotRuntime.
 type BotRuntime struct {
-	Paused bool `json:"paused"`
+	Paused      bool            `json:"paused"`
+	RunningTurn *BotRunningTurn `json:"runningTurn,omitempty"`
 }
 
 // BotStatus defines model for BotStatus.

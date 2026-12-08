@@ -10,7 +10,22 @@ import (
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/workspaces"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+func (s *server) buildBotRuntime(ctx context.Context, wsID, botID pgtype.UUID, paused bool) apigen.BotRuntime {
+	out := apigen.BotRuntime{Paused: paused}
+	running, err := s.queries.GetBotRunningTurn(ctx, db.GetBotRunningTurnParams{WorkspaceID: wsID, BotID: botID})
+	if err == nil {
+		out.RunningTurn = &apigen.BotRunningTurn{
+			Id:             fromPGUUID(running.ID),
+			ConversationId: fromPGUUID(running.ConversationID),
+			StopRequested:  running.StopRequested,
+			StartedAt:      running.UpdatedAt.Time,
+		}
+	}
+	return out
+}
 
 func (s *server) handleBotRuntime(w http.ResponseWriter, r *http.Request) {
 	ws, claims, role, ok := s.loadWorkspaceMembership(w, r, workspaces.ActionViewWorkspace)
@@ -27,7 +42,7 @@ func (s *server) handleBotRuntime(w http.ResponseWriter, r *http.Request) {
 			s.chatFailure(w)
 			return
 		}
-		writeJSON(w, s.logger, 200, apigen.BotRuntime{Paused: state.Paused})
+		writeJSON(w, s.logger, 200, s.buildBotRuntime(r.Context(), ws.ID, bot.ID, state.Paused))
 		return
 	}
 	if !s.requireManageBot(w, role, claims.Subject, bot, "pause or resume bots") {
@@ -84,5 +99,29 @@ func (s *server) handleBotRuntime(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, s.logger, 200, apigen.BotRuntime{Paused: *req.Paused})
+	writeJSON(w, s.logger, 200, s.buildBotRuntime(r.Context(), ws.ID, bot.ID, *req.Paused))
+}
+
+func (s *server) handleForceStopBotRuntimeTurn(w http.ResponseWriter, r *http.Request) {
+	ws, claims, role, ok := s.loadWorkspaceMembership(w, r, workspaces.ActionViewWorkspace)
+	if !ok {
+		return
+	}
+	bot, ok := s.loadWorkspaceBot(w, r, ws.ID)
+	if !ok {
+		return
+	}
+	if !s.requireManageBot(w, role, claims.Subject, bot, "force-stop bot turns") {
+		return
+	}
+	if _, err := s.forceStopBotTurn(r.Context(), ws.ID, bot.ID, nil, claims.Subject); err != nil {
+		s.chatFailure(w)
+		return
+	}
+	state, err := s.queries.GetBotRuntime(r.Context(), db.GetBotRuntimeParams{WorkspaceID: ws.ID, ID: bot.ID})
+	if err != nil {
+		s.chatFailure(w)
+		return
+	}
+	writeJSON(w, s.logger, 200, s.buildBotRuntime(r.Context(), ws.ID, bot.ID, state.Paused))
 }

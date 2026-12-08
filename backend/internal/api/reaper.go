@@ -38,6 +38,29 @@ func (rt *Runtime) ReconcileEnvironments(ctx context.Context) error {
 	return ReconcileEnvironments(ctx, rt.srv.pool, rt.srv.compute, rt.srv.logger)
 }
 
+// ExpireStaleTurns interrupts running turns whose deadline and cleanup grace
+// period have passed so orphaned turns clear even without new messages.
+func (rt *Runtime) ExpireStaleTurns(ctx context.Context) (int, error) {
+	if rt == nil || rt.srv == nil {
+		return 0, nil
+	}
+	return rt.srv.expireStaleTurns(ctx)
+}
+
+func (s *server) expireStaleTurns(ctx context.Context) (int, error) {
+	if s.pool == nil || s.queries == nil {
+		return 0, nil
+	}
+	expired, err := s.queries.ExpireAllStaleBotTurns(ctx, toPGTimestamptz(s.now().UTC()))
+	if err != nil {
+		return 0, err
+	}
+	for _, turn := range expired {
+		s.cleanupInterruptedTurn(ctx, turn, "turn_stale_expired")
+	}
+	return len(expired), nil
+}
+
 func (s *server) reapIdleEnvironments(ctx context.Context) (int, error) {
 	if s.pool == nil || s.queries == nil || s.compute == nil {
 		return 0, nil

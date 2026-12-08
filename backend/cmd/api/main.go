@@ -379,6 +379,19 @@ func runMaintenanceLoops(
 			collectMetricsGauges(ctx, queries, metrics, logger)
 		}()
 	}
+	if rt != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			runPeriodicTask(ctx, time.Minute, "stale turn reap", func(passCtx context.Context) error {
+				expired, err := rt.ExpireStaleTurns(passCtx)
+				if err == nil && expired > 0 && logger != nil {
+					logger.Info("expired stale running turns", "count", expired)
+				}
+				return err
+			}, logger)
+		}()
+	}
 	if rt != nil && idleReapInterval > 0 {
 		wg.Add(1)
 		go func() {

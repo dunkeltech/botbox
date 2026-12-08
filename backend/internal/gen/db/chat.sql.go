@@ -236,6 +236,51 @@ func (q *Queries) DeleteBotSessionInConversation(ctx context.Context, arg Delete
 	return result.RowsAffected(), nil
 }
 
+const expireAllStaleBotTurns = `-- name: ExpireAllStaleBotTurns :many
+UPDATE bot_turns SET status='interrupted',
+error_code=CASE WHEN stop_requested THEN 'engine.interrupted' ELSE 'engine.worker_lost' END,
+updated_at=$1::timestamptz
+WHERE status='running'
+AND COALESCE(run_deadline_at + interval '5 minutes', updated_at + interval '20 minutes') < $1::timestamptz
+RETURNING id, position, workspace_id, bot_id, conversation_id, message_id, status, error_code, created_at, updated_at, continuation_prompt, stop_requested, heartbeat_at, run_deadline_at, budget_stopped
+`
+
+func (q *Queries) ExpireAllStaleBotTurns(ctx context.Context, asOf pgtype.Timestamptz) ([]BotTurn, error) {
+	rows, err := q.db.Query(ctx, expireAllStaleBotTurns, asOf)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BotTurn
+	for rows.Next() {
+		var i BotTurn
+		if err := rows.Scan(
+			&i.ID,
+			&i.Position,
+			&i.WorkspaceID,
+			&i.BotID,
+			&i.ConversationID,
+			&i.MessageID,
+			&i.Status,
+			&i.ErrorCode,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ContinuationPrompt,
+			&i.StopRequested,
+			&i.HeartbeatAt,
+			&i.RunDeadlineAt,
+			&i.BudgetStopped,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const expireStaleBotTurns = `-- name: ExpireStaleBotTurns :exec
 UPDATE bot_turns SET status='interrupted',
 error_code=CASE WHEN stop_requested THEN 'engine.interrupted' ELSE 'engine.worker_lost' END,
@@ -298,6 +343,45 @@ func (q *Queries) FinishRunningBotTurn(ctx context.Context, arg FinishRunningBot
 	return err
 }
 
+const forceStopRunningBotTurn = `-- name: ForceStopRunningBotTurn :one
+UPDATE bot_turns
+SET status='interrupted',
+    error_code='engine.interrupted',
+    stop_requested=true,
+    updated_at=$3::timestamptz
+WHERE workspace_id=$1 AND id=$2 AND status='running'
+RETURNING id, position, workspace_id, bot_id, conversation_id, message_id, status, error_code, created_at, updated_at, continuation_prompt, stop_requested, heartbeat_at, run_deadline_at, budget_stopped
+`
+
+type ForceStopRunningBotTurnParams struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	ID          pgtype.UUID        `json:"id"`
+	AsOf        pgtype.Timestamptz `json:"as_of"`
+}
+
+func (q *Queries) ForceStopRunningBotTurn(ctx context.Context, arg ForceStopRunningBotTurnParams) (BotTurn, error) {
+	row := q.db.QueryRow(ctx, forceStopRunningBotTurn, arg.WorkspaceID, arg.ID, arg.AsOf)
+	var i BotTurn
+	err := row.Scan(
+		&i.ID,
+		&i.Position,
+		&i.WorkspaceID,
+		&i.BotID,
+		&i.ConversationID,
+		&i.MessageID,
+		&i.Status,
+		&i.ErrorCode,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ContinuationPrompt,
+		&i.StopRequested,
+		&i.HeartbeatAt,
+		&i.RunDeadlineAt,
+		&i.BudgetStopped,
+	)
+	return i, err
+}
+
 const getBotChatInstructions = `-- name: GetBotChatInstructions :one
 SELECT chat_instructions FROM conversations
 WHERE workspace_id=$1 AND bot_id=$2 AND id=$3 AND type='dm'
@@ -314,6 +398,40 @@ func (q *Queries) GetBotChatInstructions(ctx context.Context, arg GetBotChatInst
 	var chat_instructions pgtype.Text
 	err := row.Scan(&chat_instructions)
 	return chat_instructions, err
+}
+
+const getBotRunningTurn = `-- name: GetBotRunningTurn :one
+SELECT id, position, workspace_id, bot_id, conversation_id, message_id, status, error_code, created_at, updated_at, continuation_prompt, stop_requested, heartbeat_at, run_deadline_at, budget_stopped FROM bot_turns
+WHERE workspace_id=$1 AND bot_id=$2 AND status='running'
+LIMIT 1
+`
+
+type GetBotRunningTurnParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	BotID       pgtype.UUID `json:"bot_id"`
+}
+
+func (q *Queries) GetBotRunningTurn(ctx context.Context, arg GetBotRunningTurnParams) (BotTurn, error) {
+	row := q.db.QueryRow(ctx, getBotRunningTurn, arg.WorkspaceID, arg.BotID)
+	var i BotTurn
+	err := row.Scan(
+		&i.ID,
+		&i.Position,
+		&i.WorkspaceID,
+		&i.BotID,
+		&i.ConversationID,
+		&i.MessageID,
+		&i.Status,
+		&i.ErrorCode,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ContinuationPrompt,
+		&i.StopRequested,
+		&i.HeartbeatAt,
+		&i.RunDeadlineAt,
+		&i.BudgetStopped,
+	)
+	return i, err
 }
 
 const getBotSession = `-- name: GetBotSession :one
@@ -1211,6 +1329,24 @@ func (q *Queries) NextQueuedBotTurn(ctx context.Context, arg NextQueuedBotTurnPa
 		&i.BudgetStopped,
 	)
 	return i, err
+}
+
+const nextQueuedBotTurnID = `-- name: NextQueuedBotTurnID :one
+SELECT id FROM bot_turns
+WHERE workspace_id=$1 AND bot_id=$2 AND status='queued'
+ORDER BY position LIMIT 1
+`
+
+type NextQueuedBotTurnIDParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	BotID       pgtype.UUID `json:"bot_id"`
+}
+
+func (q *Queries) NextQueuedBotTurnID(ctx context.Context, arg NextQueuedBotTurnIDParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, nextQueuedBotTurnID, arg.WorkspaceID, arg.BotID)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const openDirectMessage = `-- name: OpenDirectMessage :one

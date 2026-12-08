@@ -349,13 +349,17 @@ theme: {
 
 ### Bot stop and pause controls
 
-Direct messages and group chats show **Stop response** beside each running
-bot's activity. In a group, the button's accessible name identifies the bot.
+Direct messages, threads, and group chats show **Stop response** beside each running
+bot's activity. In a group or thread, the button's accessible name identifies the bot.
 The secondary button targets that turn even when newer messages are queued.
-It changes to **Stopping…** while the request is pending. A failed request
-shows an amber inline alert and lets the user retry.
+It changes to **Stopping…** while the request is pending. Once a stop request
+is persisted (or remains pending for more than 3 seconds), an amber-accented
+secondary **Force stop** button appears beside **Stopping…** so users can
+clear an orphaned or hung turn immediately. A failed request shows an amber
+inline alert and lets the user retry.
 
-The workspace header and bot settings expose Pause bot / Resume bot to bot managers, with the
+The workspace header and bot settings expose Pause bot / Resume bot—and, when
+a turn is currently running, **Force stop turn**—to bot managers, with the
 persisted state readable by every workspace role. Use the secondary button style,
 44 px touch targets, and explicit text labels. Paused bots show that queued
 messages keep their order and interrupted turns are not replayed. A failed control

@@ -331,6 +331,24 @@ paths:
         '403': {description: Bot manager required}
         '404': {description: Bot or workspace not found}
         '503': {description: Runner control unavailable}
+  /api/workspaces/{workspaceID}/bots/{botID}/runtime/force-stop:
+    parameters:
+      - {name: workspaceID, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: botID, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: forceStopBotRuntimeTurn
+      summary: Force-interrupt a stuck running turn for this bot
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Updated bot runtime state after interrupting any running turn
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BotRuntime'}
+        '401': {description: Authentication required}
+        '403': {description: Bot manager required}
+        '404': {description: Bot or workspace not found}
+        '503': {description: Chat service unavailable}
   /api/workspaces/{workspaceID}/budgets:
     parameters:
       - {name: workspaceID, in: path, required: true, schema: {type: string, format: uuid}}
@@ -548,6 +566,22 @@ paths:
         '403': {description: Viewers cannot stop turns}
         '404': {description: Private conversation or turn not found}
         '503': {description: Chat service unavailable}
+  /api/workspaces/{workspaceID}/conversations/{conversationID}/turns/{turnID}/force-stop:
+    post:
+      operationId: forceStopChatTurn
+      summary: Force-interrupt a running or stuck turn in a private chat or thread
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: workspaceID, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: conversationID, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: turnID, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '204': {description: Running turn force-interrupted. Other states are a no-op.}
+        '400': {description: Invalid identifier}
+        '401': {description: Authentication required}
+        '403': {description: Viewers cannot stop turns}
+        '404': {description: Private conversation or turn not found}
+        '503': {description: Chat service unavailable}
   /api/workspaces/{workspaceID}/conversations/{conversationID}/bots/{botID}/session:
     delete:
       operationId: resetBotSession
@@ -697,6 +731,22 @@ paths:
         - {name: turnID, in: path, required: true, schema: {type: string, format: uuid}}
       responses:
         '204': {description: Stop requested for the running turn. Other states are a no-op.}
+        '400': {description: Invalid identifier}
+        '401': {description: Authentication required}
+        '403': {description: Viewers cannot stop turns}
+        '404': {description: Group or turn not found}
+        '503': {description: Chat service unavailable}
+  /api/workspaces/{workspaceID}/groups/{groupID}/turns/{turnID}/force-stop:
+    post:
+      operationId: forceStopGroupTurn
+      summary: Force-interrupt a running or stuck turn in a group chat or thread
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: workspaceID, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: groupID, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: turnID, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '204': {description: Running turn force-interrupted. Other states are a no-op.}
         '400': {description: Invalid identifier}
         '401': {description: Authentication required}
         '403': {description: Viewers cannot stop turns}
@@ -3494,11 +3544,20 @@ components:
         instances:
           type: array
           items: {$ref: '#/components/schemas/GiteaInstance'}
+    BotRunningTurn:
+      type: object
+      required: [id, conversationId, stopRequested, startedAt]
+      properties:
+        id: {type: string, format: uuid}
+        conversationId: {type: string, format: uuid}
+        stopRequested: {type: boolean}
+        startedAt: {type: string, format: date-time}
     BotRuntime:
       type: object
       required: [paused]
       properties:
         paused: {type: boolean}
+        runningTurn: {$ref: '#/components/schemas/BotRunningTurn'}
     UnresolvedSubscriptionUsage:
       type: object
       required: [requestId, botName, provider, model, createdAt]
