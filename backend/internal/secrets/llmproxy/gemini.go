@@ -44,20 +44,27 @@ func geminiRequestModel(path, rawQuery string, body []byte) (string, bool) {
 			return "", false
 		}
 	}
+	if !validGeminiCandidateCount(body) {
+		return "", false
+	}
+	return match[1], true
+}
+
+func validGeminiCandidateCount(body []byte) bool {
 	var request struct {
 		GenerationConfig struct {
 			CandidateCount *int `json:"candidateCount"`
 		} `json:"generationConfig"`
 	}
 	if trimmed := bytes.TrimSpace(body); len(trimmed) == 0 || trimmed[0] != '{' || json.Unmarshal(trimmed, &request) != nil {
-		return "", false
+		return false
 	}
 	// The output guardrail inspects one candidate per chunk. The sandbox
 	// writes the request, so it must not ask for more.
 	if count := request.GenerationConfig.CandidateCount; count != nil && *count != 1 {
-		return "", false
+		return false
 	}
-	return match[1], true
+	return true
 }
 
 type geminiCandidate struct {

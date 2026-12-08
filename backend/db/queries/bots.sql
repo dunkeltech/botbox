@@ -8,12 +8,13 @@ INSERT INTO bots (
     llm_mode,
     llm_provider,
     llm_model,
+    google_cloud_project,
     driver_type,
     reply_language,
     turn_timeout_minutes,
     ask_before
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE(sqlc.narg(turn_timeout_minutes)::integer, 10), COALESCE(sqlc.narg(ask_before)::jsonb, '[]'::jsonb))
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE(sqlc.narg(turn_timeout_minutes)::integer, 10), COALESCE(sqlc.narg(ask_before)::jsonb, '[]'::jsonb))
 RETURNING *;
 
 -- name: ListBotsByWorkspace :many
@@ -41,8 +42,9 @@ SET name = $3,
     llm_mode = $6,
     llm_provider = $7,
     llm_model = $8,
-    driver_type = $9,
-    reply_language = $10,
+    google_cloud_project = $9,
+    driver_type = $10,
+    reply_language = $11,
     turn_timeout_minutes = COALESCE(sqlc.narg(turn_timeout_minutes)::integer, turn_timeout_minutes),
     ask_before = COALESCE(sqlc.narg(ask_before)::jsonb, ask_before),
     updated_at = now()

@@ -19,6 +19,26 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+func validateBotGoogleCloudProject(provider string, requested *string, current string) (string, string) {
+	project := current
+	if provider != bots.AgyCloudProvider && requested == nil {
+		project = ""
+	}
+	if requested != nil {
+		project = strings.TrimSpace(*requested)
+	}
+	if provider == bots.AgyCloudProvider {
+		if !bots.ValidGoogleCloudProject(project) {
+			return "", "googleCloudProject must be a valid Google Cloud project ID (6-30 lowercase letters, digits, or hyphens)"
+		}
+		return project, ""
+	}
+	if project != "" {
+		return "", "googleCloudProject is only allowed when llmProvider is google-cloud"
+	}
+	return "", ""
+}
+
 func (s *server) validateBotTurnTimeout(w http.ResponseWriter, minutes *api.BotTurnTimeoutMinutes) (pgtype.Int4, bool) {
 	if minutes == nil {
 		return pgtype.Int4{}, true
@@ -124,6 +144,11 @@ func (s *server) handleCreateBot(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "OpenRouter requires a provider/model identifier")
 		return
 	}
+	googleCloudProject, projErr := validateBotGoogleCloudProject(provider, req.GoogleCloudProject, "")
+	if projErr != "" {
+		writeError(w, s.logger, http.StatusBadRequest, "validation_error", projErr)
+		return
+	}
 
 	driver := api.DriverType(wsRow.DefaultDriver)
 	if req.DriverType != nil {
@@ -170,6 +195,7 @@ func (s *server) handleCreateBot(w http.ResponseWriter, r *http.Request) {
 		LlmMode:            string(req.LlmMode),
 		LlmProvider:        provider,
 		LlmModel:           model,
+		GoogleCloudProject: googleCloudProject,
 		DriverType:         string(driver),
 		ReplyLanguage:      replyLang,
 		TurnTimeoutMinutes: turnTimeout,
@@ -329,6 +355,7 @@ func (s *server) handleUpdateBot(w http.ResponseWriter, r *http.Request) {
 		LlmMode:            existing.LlmMode,
 		LlmProvider:        existing.LlmProvider,
 		LlmModel:           existing.LlmModel,
+		GoogleCloudProject: existing.GoogleCloudProject,
 		DriverType:         existing.DriverType,
 		ReplyLanguage:      existing.ReplyLanguage,
 		TurnTimeoutMinutes: turnTimeout,
@@ -384,6 +411,12 @@ func (s *server) handleUpdateBot(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "OpenRouter requires a provider/model identifier")
 		return
 	}
+	nextProject, projErr := validateBotGoogleCloudProject(params.LlmProvider, req.GoogleCloudProject, existing.GoogleCloudProject)
+	if projErr != "" {
+		writeError(w, s.logger, http.StatusBadRequest, "validation_error", projErr)
+		return
+	}
+	params.GoogleCloudProject = nextProject
 	if req.DriverType != nil {
 		if !req.DriverType.Valid() {
 			writeError(w, s.logger, http.StatusBadRequest, "validation_error", "invalid driverType")

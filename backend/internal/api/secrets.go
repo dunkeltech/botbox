@@ -184,6 +184,30 @@ func validateSecretValue(val string) (string, bool) {
 	return "", true
 }
 
+func validateGoogleCloudSecretBinding(parsed validatedSecretInput) string {
+	if parsed.name != secrets.GoogleCloudSecretName {
+		return ""
+	}
+	if parsed.domainMatch != secrets.GoogleCloudUpstreamHost || parsed.matchSubdomains || parsed.pathPrefix != "" || parsed.authScheme != string(api.SecretAuthSchemeBearer) {
+		return "llm-google-cloud must use bearer auth on aiplatform.googleapis.com without subdomains or path prefix"
+	}
+	return ""
+}
+
+func prepareSecretPayload(name, rawValue string) ([]byte, string, string, string) {
+	if name == secrets.GoogleCloudSecretName {
+		canonical, sa, err := secrets.CanonicalizeGoogleCloudServiceAccount([]byte(rawValue))
+		if err != nil {
+			return nil, "", "", "llm-google-cloud requires a valid Google Cloud service account JSON key"
+		}
+		return canonical, secrets.MaskGoogleCloudServiceAccount(sa), secrets.SecretAuthKindGoogleCloudSA, ""
+	}
+	if valErr, validVal := validateSecretValue(rawValue); !validVal {
+		return nil, "", "", valErr
+	}
+	return []byte(rawValue), secrets.MaskedPreview(rawValue), "", ""
+}
+
 func normalizeAndValidateHost(raw string) (string, bool) {
 	return egresspolicy.NormalizeAndValidateHost(raw)
 }
@@ -261,25 +285,38 @@ func (s *server) handleCreateWorkspaceSecret(w http.ResponseWriter, r *http.Requ
 	}
 
 	parsed, errMsg := validateSecretInput(req.Name, req.DomainMatch, req.MatchSubdomains, req.PathPrefix, req.AuthScheme, req.HeaderName, req.Username)
+	if errMsg == "" {
+		errMsg = validateGoogleCloudSecretBinding(parsed)
+	}
 	if errMsg != "" {
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", errMsg)
 		return
 	}
-	if valErr, validVal := validateSecretValue(req.Value); !validVal {
+	plaintext, maskedPreview, authKind, valErr := prepareSecretPayload(parsed.name, req.Value)
+	if valErr != "" {
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", valErr)
 		return
 	}
 
 	wsID := fromPGUUID(wsRow.ID)
 	secretID := uuid.New()
-	env, err := s.keyRing.Encrypt([]byte(req.Value), secretAAD(wsID, string(api.SecretScopeWorkspace), secretID))
+	env, err := s.keyRing.Encrypt(plaintext, secretAAD(wsID, string(api.SecretScopeWorkspace), secretID))
 	if err != nil {
 		s.logger.Error("encrypt workspace secret", "err", err)
 		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to encrypt secret")
 		return
 	}
 
-	row, err := s.queries.CreateWorkspaceSecret(r.Context(), db.CreateWorkspaceSecretParams{
+	tx, err := s.pool.Begin(r.Context())
+	if err != nil {
+		s.logger.Error("begin create workspace secret tx", "err", err)
+		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to store secret")
+		return
+	}
+	defer rollbackTx(r.Context(), tx)
+	txq := s.queries.WithTx(tx)
+
+	row, err := txq.CreateWorkspaceSecret(r.Context(), db.CreateWorkspaceSecretParams{
 		ID:              toPGUUID(secretID),
 		WorkspaceID:     wsRow.ID,
 		Name:            parsed.name,
@@ -292,7 +329,7 @@ func (s *server) handleCreateWorkspaceSecret(w http.ResponseWriter, r *http.Requ
 		KekID:           env.KeyID,
 		WrappedDek:      env.WrappedDEK,
 		EncryptedValue:  env.Ciphertext,
-		MaskedPreview:   secrets.MaskedPreview(req.Value),
+		MaskedPreview:   maskedPreview,
 		CreatedBy:       toPGUUID(claims.Subject),
 	})
 	if err != nil {
@@ -301,6 +338,23 @@ func (s *server) handleCreateWorkspaceSecret(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		s.logger.Error("create workspace secret", "err", err)
+		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to store secret")
+		return
+	}
+	if authKind != "" {
+		if err := txq.SetWorkspaceSecretAuthKind(r.Context(), db.SetWorkspaceSecretAuthKindParams{
+			WorkspaceID: wsRow.ID,
+			ID:          row.ID,
+			AuthKind:    authKind,
+		}); err != nil {
+			s.logger.Error("set workspace secret auth kind", "err", err)
+			writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to store secret")
+			return
+		}
+		row.AuthKind = authKind
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		s.logger.Error("commit workspace secret", "err", err)
 		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to store secret")
 		return
 	}
@@ -344,6 +398,9 @@ func (s *server) handleUpdateWorkspaceSecret(w http.ResponseWriter, r *http.Requ
 	}
 
 	parsed, errMsg := validateSecretInput(req.Name, req.DomainMatch, req.MatchSubdomains, req.PathPrefix, req.AuthScheme, req.HeaderName, req.Username)
+	if errMsg == "" {
+		errMsg = validateGoogleCloudSecretBinding(parsed)
+	}
 	if errMsg != "" {
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", errMsg)
 		return
@@ -360,13 +417,16 @@ func (s *server) handleUpdateWorkspaceSecret(w http.ResponseWriter, r *http.Requ
 	wrappedDEK := existing.WrappedDek
 	encryptedVal := existing.EncryptedValue
 	maskedPreview := existing.MaskedPreview
+	nextAuthKind := existing.AuthKind
 
-	if req.Value != nil && *req.Value != "" {
-		if valErr, validVal := validateSecretValue(*req.Value); !validVal {
+	hasNewValue := req.Value != nil && *req.Value != ""
+	if hasNewValue {
+		plaintext, nextPreview, authKind, valErr := prepareSecretPayload(parsed.name, *req.Value)
+		if valErr != "" {
 			writeError(w, s.logger, http.StatusBadRequest, "validation_error", valErr)
 			return
 		}
-		env, encErr := s.keyRing.Encrypt([]byte(*req.Value), secretAAD(wsID, string(api.SecretScopeWorkspace), secretID))
+		env, encErr := s.keyRing.Encrypt(plaintext, secretAAD(wsID, string(api.SecretScopeWorkspace), secretID))
 		if encErr != nil {
 			s.logger.Error("re-encrypt workspace secret", "err", encErr)
 			writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to encrypt secret")
@@ -375,7 +435,15 @@ func (s *server) handleUpdateWorkspaceSecret(w http.ResponseWriter, r *http.Requ
 		kekID = env.KeyID
 		wrappedDEK = env.WrappedDEK
 		encryptedVal = env.Ciphertext
-		maskedPreview = secrets.MaskedPreview(*req.Value)
+		maskedPreview = nextPreview
+		nextAuthKind = authKind
+	} else if parsed.name == secrets.GoogleCloudSecretName {
+		if existing.AuthKind != secrets.SecretAuthKindGoogleCloudSA {
+			writeError(w, s.logger, http.StatusBadRequest, "validation_error", "llm-google-cloud requires a valid Google Cloud service account JSON key")
+			return
+		}
+	} else if existing.AuthKind == secrets.SecretAuthKindGoogleCloudSA {
+		nextAuthKind = ""
 	}
 
 	updated, err := s.queries.UpdateWorkspaceSecretByWorkspaceAndID(r.Context(), db.UpdateWorkspaceSecretByWorkspaceAndIDParams{
@@ -402,13 +470,18 @@ func (s *server) handleUpdateWorkspaceSecret(w http.ResponseWriter, r *http.Requ
 		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to update secret")
 		return
 	}
-	if req.Value != nil && *req.Value != "" && existing.AuthKind != "" {
-		if resetErr := s.queries.ResetWorkspaceSecretAuthKind(r.Context(), db.ResetWorkspaceSecretAuthKindParams{
+	if nextAuthKind != existing.AuthKind {
+		if setErr := s.queries.SetWorkspaceSecretAuthKind(r.Context(), db.SetWorkspaceSecretAuthKindParams{
 			WorkspaceID: wsRow.ID,
 			ID:          existing.ID,
-		}); resetErr != nil {
-			s.logger.Error("reset workspace secret auth kind", "err", resetErr)
+			AuthKind:    nextAuthKind,
+		}); setErr != nil {
+			s.logger.Error("set workspace secret auth kind", "err", setErr)
+		} else {
+			updated.AuthKind = nextAuthKind
 		}
+	}
+	if hasNewValue && existing.AuthKind != "" {
 		if delErr := s.queries.DeleteCodexPlanConnectionByWorkspaceSecret(r.Context(), db.DeleteCodexPlanConnectionByWorkspaceSecretParams{
 			WorkspaceID:       wsRow.ID,
 			WorkspaceSecretID: existing.ID,
@@ -504,25 +577,38 @@ func (s *server) handleCreateBotSecret(w http.ResponseWriter, r *http.Request) {
 	}
 
 	parsed, errMsg := validateSecretInput(req.Name, req.DomainMatch, req.MatchSubdomains, req.PathPrefix, req.AuthScheme, req.HeaderName, req.Username)
+	if errMsg == "" {
+		errMsg = validateGoogleCloudSecretBinding(parsed)
+	}
 	if errMsg != "" {
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", errMsg)
 		return
 	}
-	if valErr, validVal := validateSecretValue(req.Value); !validVal {
+	plaintext, maskedPreview, authKind, valErr := prepareSecretPayload(parsed.name, req.Value)
+	if valErr != "" {
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", valErr)
 		return
 	}
 
 	wsID := fromPGUUID(wsRow.ID)
 	secretID := uuid.New()
-	env, err := s.keyRing.Encrypt([]byte(req.Value), secretAAD(wsID, string(api.SecretScopeBot), secretID))
+	env, err := s.keyRing.Encrypt(plaintext, secretAAD(wsID, string(api.SecretScopeBot), secretID))
 	if err != nil {
 		s.logger.Error("encrypt bot secret", "err", err)
 		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to encrypt secret")
 		return
 	}
 
-	row, err := s.queries.CreateBotSecret(r.Context(), db.CreateBotSecretParams{
+	tx, err := s.pool.Begin(r.Context())
+	if err != nil {
+		s.logger.Error("begin create bot secret tx", "err", err)
+		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to store secret")
+		return
+	}
+	defer rollbackTx(r.Context(), tx)
+	txq := s.queries.WithTx(tx)
+
+	row, err := txq.CreateBotSecret(r.Context(), db.CreateBotSecretParams{
 		ID:              toPGUUID(secretID),
 		WorkspaceID:     wsRow.ID,
 		BotID:           botRow.ID,
@@ -536,7 +622,7 @@ func (s *server) handleCreateBotSecret(w http.ResponseWriter, r *http.Request) {
 		KekID:           env.KeyID,
 		WrappedDek:      env.WrappedDEK,
 		EncryptedValue:  env.Ciphertext,
-		MaskedPreview:   secrets.MaskedPreview(req.Value),
+		MaskedPreview:   maskedPreview,
 		CreatedBy:       toPGUUID(actorID),
 	})
 	if err != nil {
@@ -545,6 +631,24 @@ func (s *server) handleCreateBotSecret(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.logger.Error("create bot secret", "err", err)
+		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to store secret")
+		return
+	}
+	if authKind != "" {
+		if err := txq.SetBotSecretAuthKind(r.Context(), db.SetBotSecretAuthKindParams{
+			WorkspaceID: wsRow.ID,
+			BotID:       botRow.ID,
+			ID:          row.ID,
+			AuthKind:    authKind,
+		}); err != nil {
+			s.logger.Error("set bot secret auth kind", "err", err)
+			writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to store secret")
+			return
+		}
+		row.AuthKind = authKind
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		s.logger.Error("commit bot secret", "err", err)
 		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to store secret")
 		return
 	}
@@ -590,6 +694,9 @@ func (s *server) handleUpdateBotSecret(w http.ResponseWriter, r *http.Request) {
 	}
 
 	parsed, errMsg := validateSecretInput(req.Name, req.DomainMatch, req.MatchSubdomains, req.PathPrefix, req.AuthScheme, req.HeaderName, req.Username)
+	if errMsg == "" {
+		errMsg = validateGoogleCloudSecretBinding(parsed)
+	}
 	if errMsg != "" {
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", errMsg)
 		return
@@ -606,13 +713,16 @@ func (s *server) handleUpdateBotSecret(w http.ResponseWriter, r *http.Request) {
 	wrappedDEK := existing.WrappedDek
 	encryptedVal := existing.EncryptedValue
 	maskedPreview := existing.MaskedPreview
+	nextAuthKind := existing.AuthKind
 
-	if req.Value != nil && *req.Value != "" {
-		if valErr, validVal := validateSecretValue(*req.Value); !validVal {
+	hasNewValue := req.Value != nil && *req.Value != ""
+	if hasNewValue {
+		plaintext, nextPreview, authKind, valErr := prepareSecretPayload(parsed.name, *req.Value)
+		if valErr != "" {
 			writeError(w, s.logger, http.StatusBadRequest, "validation_error", valErr)
 			return
 		}
-		env, encErr := s.keyRing.Encrypt([]byte(*req.Value), secretAAD(wsID, string(api.SecretScopeBot), secretID))
+		env, encErr := s.keyRing.Encrypt(plaintext, secretAAD(wsID, string(api.SecretScopeBot), secretID))
 		if encErr != nil {
 			s.logger.Error("re-encrypt bot secret", "err", encErr)
 			writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to encrypt secret")
@@ -621,7 +731,15 @@ func (s *server) handleUpdateBotSecret(w http.ResponseWriter, r *http.Request) {
 		kekID = env.KeyID
 		wrappedDEK = env.WrappedDEK
 		encryptedVal = env.Ciphertext
-		maskedPreview = secrets.MaskedPreview(*req.Value)
+		maskedPreview = nextPreview
+		nextAuthKind = authKind
+	} else if parsed.name == secrets.GoogleCloudSecretName {
+		if existing.AuthKind != secrets.SecretAuthKindGoogleCloudSA {
+			writeError(w, s.logger, http.StatusBadRequest, "validation_error", "llm-google-cloud requires a valid Google Cloud service account JSON key")
+			return
+		}
+	} else if existing.AuthKind == secrets.SecretAuthKindGoogleCloudSA {
+		nextAuthKind = ""
 	}
 
 	updated, err := s.queries.UpdateBotSecretByWorkspaceBotAndID(r.Context(), db.UpdateBotSecretByWorkspaceBotAndIDParams{
@@ -649,14 +767,19 @@ func (s *server) handleUpdateBotSecret(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to update secret")
 		return
 	}
-	if req.Value != nil && *req.Value != "" && existing.AuthKind != "" {
-		if resetErr := s.queries.ResetBotSecretAuthKind(r.Context(), db.ResetBotSecretAuthKindParams{
+	if nextAuthKind != existing.AuthKind {
+		if setErr := s.queries.SetBotSecretAuthKind(r.Context(), db.SetBotSecretAuthKindParams{
 			WorkspaceID: wsRow.ID,
 			BotID:       botRow.ID,
 			ID:          existing.ID,
-		}); resetErr != nil {
-			s.logger.Error("reset bot secret auth kind", "err", resetErr)
+			AuthKind:    nextAuthKind,
+		}); setErr != nil {
+			s.logger.Error("set bot secret auth kind", "err", setErr)
+		} else {
+			updated.AuthKind = nextAuthKind
 		}
+	}
+	if hasNewValue && existing.AuthKind != "" {
 		if delErr := s.queries.DeleteCodexPlanConnectionByBotSecret(r.Context(), db.DeleteCodexPlanConnectionByBotSecretParams{
 			WorkspaceID: wsRow.ID,
 			BotSecretID: existing.ID,

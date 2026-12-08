@@ -3,6 +3,7 @@
 package llmproxy
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -36,15 +37,19 @@ func (h *proxyHandler) forwardResponse(
 	h.audit(route, "token_added")
 	guarded := h.options.Guardrails != nil && resp.StatusCode >= 200 && resp.StatusCode < 300
 	if guarded && !stream {
-		return h.forwardGuardedJSON(ctx, w, resp, route, model, metered)
+		return h.forwardGuardedJSON(ctx, w, resp, route, model, cfg, metered)
 	}
-	return h.forwardBody(ctx, w, resp, route, model, cfg.SecretValue, metered, stream, guarded, plan)
+	return h.forwardBody(ctx, w, resp, route, model, cfg, metered, stream, guarded, plan)
 }
 
-func (h *proxyHandler) forwardGuardedJSON(ctx context.Context, w http.ResponseWriter, resp *http.Response, route proxyRoute, model string, metered bool) Usage {
+func (h *proxyHandler) forwardGuardedJSON(ctx context.Context, w http.ResponseWriter, resp *http.Response, route proxyRoute, model string, cfg *SecretConfig, metered bool) Usage {
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxModelBodyBytes+1))
 	if err != nil || len(body) > maxModelBodyBytes {
 		writeError(w, h.options.Logger, http.StatusBadGateway, "upstream_error", "upstream response exceeds maximum size")
+		return Usage{}
+	}
+	if cfg != nil && cfg.AuthKind == AuthKindGoogleCloudSA && cfg.SecretValue != "" && bytes.Contains(body, []byte(cfg.SecretValue)) {
+		writeError(w, h.options.Logger, http.StatusBadGateway, "upstream_error", "upstream response rejected")
 		return Usage{}
 	}
 	collector := newUsageCollector(resp.Header.Get("Content-Type"))
@@ -84,7 +89,7 @@ func (h *proxyHandler) forwardBody(
 	resp *http.Response,
 	route proxyRoute,
 	model string,
-	planToken string,
+	cfg *SecretConfig,
 	metered, stream, guarded, plan bool,
 ) Usage {
 	contentType := resp.Header.Get("Content-Type")
@@ -102,6 +107,11 @@ func (h *proxyHandler) forwardBody(
 		// Flush small chunks so clients see live activity and cancellation.
 		destination = flushingWriter{w}
 	}
+	var tokenGuard *tokenBlockingWriter
+	if cfg != nil && cfg.AuthKind == AuthKindGoogleCloudSA && cfg.SecretValue != "" {
+		tokenGuard = newTokenBlockingWriter(destination, []byte(cfg.SecretValue))
+		destination = tokenGuard
+	}
 	var guardCloser io.WriteCloser
 	if guarded && stream {
 		guardCloser = h.options.Guardrails.WrapSSEOutput(ctx, route.provider, model, route.path, destination)
@@ -115,14 +125,19 @@ func (h *proxyHandler) forwardBody(
 		source = io.TeeReader(resp.Body, collector)
 	}
 	var copyErr error
-	if plan {
-		copyErr = copyPlanStream(destination, source, planToken)
+	if plan && cfg != nil {
+		copyErr = copyPlanStream(destination, source, cfg.SecretValue)
 	} else {
 		_, copyErr = io.Copy(destination, source)
 	}
 	if guardCloser != nil {
 		if closeErr := guardCloser.Close(); copyErr == nil {
 			copyErr = closeErr
+		}
+	}
+	if tokenGuard != nil {
+		if flushErr := tokenGuard.Close(); copyErr == nil {
+			copyErr = flushErr
 		}
 	}
 	if copyErr != nil {
@@ -147,4 +162,50 @@ func (h *proxyHandler) forwardBody(
 			"usage_report_seen", collector.responsesUsageComplete, "invalid_usage", collector.invalid)
 	}
 	return usage
+}
+
+var errTokenEcho = errors.New("upstream echoed credential")
+
+// tokenBlockingWriter holds back len(token)-1 trailing bytes across chunks so
+// a server-side Bearer token can never be streamed out if echoed upstream.
+type tokenBlockingWriter struct {
+	dst   io.Writer
+	token []byte
+	tail  []byte
+}
+
+func newTokenBlockingWriter(dst io.Writer, token []byte) *tokenBlockingWriter {
+	return &tokenBlockingWriter{dst: dst, token: token}
+}
+
+func (w *tokenBlockingWriter) Write(p []byte) (int, error) {
+	combined := make([]byte, len(w.tail)+len(p))
+	copy(combined, w.tail)
+	copy(combined[len(w.tail):], p)
+	if bytes.Contains(combined, w.token) {
+		w.tail = nil
+		return 0, errTokenEcho
+	}
+	keep := min(len(combined), len(w.token)-1)
+	safeLen := len(combined) - keep
+	if safeLen > 0 {
+		if _, err := w.dst.Write(combined[:safeLen]); err != nil {
+			return 0, err
+		}
+	}
+	w.tail = append(w.tail[:0], combined[safeLen:]...)
+	return len(p), nil
+}
+
+func (w *tokenBlockingWriter) Close() error {
+	if len(w.tail) == 0 {
+		return nil
+	}
+	if bytes.Contains(w.tail, w.token) {
+		w.tail = nil
+		return errTokenEcho
+	}
+	_, err := w.dst.Write(w.tail)
+	w.tail = nil
+	return err
 }

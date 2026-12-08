@@ -343,6 +343,12 @@
     "agyACPModelHelp": "Enter a model identifier available to your Antigravity account. The computer requires a Google model price for that identifier.",
     "agyACPLicenseNotice": "Check that your subscription or license covers use by other workspace members and automated tasks.",
     "agyACPSetupHelp": "Start the bot computer and send a chat message to prepare the isolated ACP runtime. Sign in from a terminal on the Docker host. ACP tools run on the bot computer.",
+    "googleCloudProjectLabel": "Google Cloud project ID",
+    "googleCloudProjectPlaceholder": "my-vertex-project-123",
+    "googleCloudProjectHelp": "6–30 lowercase letters, digits, or hyphens. All model calls are enforced against this project.",
+    "googleCloudProjectInvalid": "Enter a valid Google Cloud project ID (6–30 lowercase letters, digits, or hyphens, starting with a letter).",
+    "googleCloudBillingNotice": "Pay-per-use billing on your Google Cloud project",
+    "googleCloudSetupHelp": "Configure a write-only Google Cloud Service Account JSON secret named llm-google-cloud for aiplatform.googleapis.com under Secrets & network. Workspace and bot budgets apply.",
     "modelLabel": "Model identifier",
     "choosePricedModel": "Select a priced model",
     "modelPricesLoading": "Loading workspace model prices…",
@@ -370,6 +376,7 @@
       "openai": "Codex · OpenAI",
       "google": "agy · Google Antigravity",
       "google-acp": "agy · ACP with Google sign-in",
+      "google-cloud": "agy · Google Cloud (Pay-per-use)",
       "openrouter": "Pi · OpenRouter"
     },
     "languages": {
@@ -527,6 +534,7 @@
     "cliToolsTabListAria": "CLI tool providers",
     "cliToolsTabClaude": "Claude Pro / Max",
     "cliToolsTabCodex": "ChatGPT Codex plan",
+    "cliToolsTabGoogleCloud": "Google Cloud (Pay-per-use)",
     "cliToolsReadOnly": "You have read-only access for this bot's CLI tool connections.",
     "cliToolsInactiveNote": "This bot currently uses {provider} ({mode}). Switch the runtime in General & runtime to run with this CLI tool.",
     "logBadgeTokenAdded": "Token added",
@@ -566,7 +574,13 @@
     "claudeSubscriptionConfigure": "Configure Claude Pro / Max",
     "claudeSubscriptionCommand": "claude setup-token",
     "claudeSubscriptionDockerSetup": "Without a local Claude installation, run this project command in your own terminal. It opens a temporary trusted login helper; use the printed browser link and paste the returned code into that terminal.",
-    "claudeSubscriptionDockerCommand": "make claude-login"
+    "claudeSubscriptionDockerCommand": "make claude-login",
+    "googleCloudServiceAccountTitle": "Google Cloud Service Account (Pay-per-use)",
+    "googleCloudServiceAccountSetup": "Create a Service Account in your Google Cloud project with Vertex AI permissions (for example roles/aiplatform.user) and enable aiplatform.googleapis.com. Then prepare the form and paste the Service Account JSON key.",
+    "googleCloudServiceAccountPrivacy": "The Service Account key stays encrypted outside the bot computer. The egress proxy exchanges short-lived OAuth tokens server-side and enforces your configured Google Cloud project.",
+    "googleCloudServiceAccountConfigure": "Configure Google Cloud Service Account",
+    "googleCloudServiceAccountJsonHelp": "Paste the complete Google Cloud Service Account JSON key (write-only).",
+    "googleCloudServiceAccountJsonPlaceholder": "'{\"type\":\"service_account\",\"project_id\":\"...\",\"private_key_id\":\"...\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\n...\",\"client_email\":\"...\"}'"
   },
   "members": {
     "eyebrow": "Workspace · {workspaceName}",

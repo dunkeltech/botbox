@@ -1272,6 +1272,8 @@ type RunCLIRequest struct {
 	SessionId          string                 `protobuf:"bytes,3,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	Model              string                 `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
 	ClaudeSubscription bool                   `protobuf:"varint,5,opt,name=claude_subscription,json=claudeSubscription,proto3" json:"claude_subscription,omitempty"`
+	GoogleCloudProject string                 `protobuf:"bytes,6,opt,name=google_cloud_project,json=googleCloudProject,proto3" json:"google_cloud_project,omitempty"`
+	AgyGoogleCloud     bool                   `protobuf:"varint,7,opt,name=agy_google_cloud,json=agyGoogleCloud,proto3" json:"agy_google_cloud,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -1337,6 +1339,20 @@ func (x *RunCLIRequest) GetModel() string {
 func (x *RunCLIRequest) GetClaudeSubscription() bool {
 	if x != nil {
 		return x.ClaudeSubscription
+	}
+	return false
+}
+
+func (x *RunCLIRequest) GetGoogleCloudProject() string {
+	if x != nil {
+		return x.GoogleCloudProject
+	}
+	return ""
+}
+
+func (x *RunCLIRequest) GetAgyGoogleCloud() bool {
+	if x != nil {
+		return x.AgyGoogleCloud
 	}
 	return false
 }
@@ -2015,14 +2031,16 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x11WriteFileResponse\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\"\x9f\x01\n" +
+	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\"\xfb\x01\n" +
 	"\rRunCLIRequest\x12\x10\n" +
 	"\x03cli\x18\x01 \x01(\tR\x03cli\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x03 \x01(\tR\tsessionId\x12\x14\n" +
 	"\x05model\x18\x04 \x01(\tR\x05model\x12/\n" +
-	"\x13claude_subscription\x18\x05 \x01(\bR\x12claudeSubscription\"q\n" +
+	"\x13claude_subscription\x18\x05 \x01(\bR\x12claudeSubscription\x120\n" +
+	"\x14google_cloud_project\x18\x06 \x01(\tR\x12googleCloudProject\x12(\n" +
+	"\x10agy_google_cloud\x18\a \x01(\bR\x0eagyGoogleCloud\"q\n" +
 	"\x0eRunCLIResponse\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x16\n" +
 	"\x06stderr\x18\x02 \x01(\bR\x06stderr\x12\x16\n" +
