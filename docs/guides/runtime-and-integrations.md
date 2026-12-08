@@ -50,11 +50,13 @@ provider credentials in the sandbox environment. Existing unproxied sandboxes
 must be recreated, retaining their named home volume.
 
 Each CLI request is metered before the next one is admitted. Missing usage blocks
-applicable monetary budgets until reconciled. Under **Workspace settings →
-Budgets & model prices → Unresolved subscription usage**, owners and admins can
-record the input, output, and cached-input tokens from a provider report or
-identify the adjustment as an operator estimate. bot.Box applies the matching
-workspace rate and audits the adjustment. CLI aggregates do not double charge
+applicable monetary budgets until reconciled. Turns blocked this way fail with
+`engine.usage_reconciliation_required`. Under **Workspace settings → Budgets &
+model prices → Unresolved usage**, owners and admins see both subscription
+requests and metered requests that settled without a cost. They can record the
+input, output, and cached-input tokens from a provider report or identify the
+adjustment as an operator estimate. bot.Box applies the matching workspace rate
+and audits the adjustment. CLI aggregates do not double charge
 proxy-metered requests. See ADR-0008, ADR-0009, and ADR-0039.
 
 After building both images, run the optional real-Docker check with
@@ -283,7 +285,8 @@ that runs Docker.
 The server must report token usage in streams (`stream_options.include_usage`)
 and end them with `[DONE]`. Without usage, token counts are unknown. With zero
 rates such a request costs 0 and does not block budgets. With non-zero rates
-it blocks monetary budgets until reconciled.
+it blocks monetary budgets until an owner or admin reconciles it under
+**Unresolved usage**.
 
 Each MCP server assigned to the bot adds its tool definitions to every request.
 The **Context window** setting does not cover them. A GitLab MCP server alone

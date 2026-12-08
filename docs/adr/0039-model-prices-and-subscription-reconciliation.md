@@ -37,3 +37,21 @@ Operators must enter prices for existing bots before starting their computers.
 An operator estimate is explicitly identified in the audit log. It settles the
 internal budget commitment for that request. ChatGPT and Claude subscription
 allowances and provider billing are managed by the respective providers.
+
+## Amendment: metered requests
+
+A metered request can also settle without a cost, for example when a local
+model server crashes mid-stream (ADR-0059). Budget admission blocks on it like
+on unknown subscription usage, but the list and the reconcile endpoint only
+covered subscription requests. One such request blocked every bot of a
+workspace with a workspace-wide budget until the period ended, and the turn
+showed only the generic `engine.turn_failed`.
+
+The list and the reconcile endpoint now also cover settled metered requests
+without a cost (`usage_known` is set, `cost_micros` is NULL). In-flight
+requests (`usage_known` NULL) are not listed. Reconciling a metered request
+sets `cost_micros` from the workspace rate and is audited as
+`metered_usage.reconciled`. The provider may be `openai-compatible`. The
+endpoint paths keep their `subscription-usage` names for compatibility. A turn
+blocked by unresolved usage fails with `engine.usage_reconciliation_required`
+and links owners and admins to the list.

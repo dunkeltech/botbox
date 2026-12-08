@@ -11,7 +11,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List up to 100 unresolved budgeted subscription requests for an owner or admin */
+    /** List up to 100 unresolved budgeted requests (subscription, or metered without a cost) for an owner or admin */
     get: operations['listUnresolvedSubscriptionUsage'];
     put?: never;
     post?: never;
@@ -30,7 +30,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Record an audited manual token adjustment for an unresolved subscription request */
+    /** Record an audited manual token adjustment for an unresolved subscription or metered request */
     post: operations['reconcileSubscriptionUsage'];
     delete?: never;
     options?: never;
@@ -1805,10 +1805,15 @@ export interface components {
       model: string;
       /** Format: date-time */
       createdAt: string;
+      /**
+       * @description Subscription requests settle an internal charge; metered requests settle their cost.
+       * @enum {string}
+       */
+      billingKind: 'subscription' | 'metered';
     };
     ReconcileSubscriptionUsageRequest: {
       /** @enum {string} */
-      provider: 'openai' | 'anthropic' | 'google';
+      provider: 'openai' | 'anthropic' | 'google' | 'openai-compatible';
       /** @enum {string} */
       basis: 'provider_report' | 'operator_estimate';
       /**

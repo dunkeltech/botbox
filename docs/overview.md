@@ -51,7 +51,7 @@ Roles apply within a single workspace. This table covers common operations.
 | Manage workspace secrets, budgets, GitLab and Gitea instances, MCP servers, LLM endpoints, and guardrails | Yes | Yes | No | No |
 | Manage inter-sandbox HTTP grants and decide sandbox access requests | Yes | Yes | No | No |
 | View workspace audit logs | Yes | Yes | No | No |
-| Reconcile unresolved subscription usage | Yes | Yes | No | No |
+| Reconcile unresolved usage (subscription or metered) | Yes | Yes | No | No |
 | Manage members and invitations | All roles | Member and viewer roles | No | No |
 | Set or edit human member role descriptions | Any member | Member, viewer, and self | Self | No |
 | Change workspace settings or delete the workspace | Yes | No | No | No |

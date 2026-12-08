@@ -54,6 +54,7 @@ it('validates cached input and reconciles a request with an explicitly estimated
                   provider: 'openai',
                   model: 'gpt-fixture',
                   createdAt: '2026-11-19T19:46:47Z',
+                  billingKind: 'subscription',
                 },
               ],
         ),
@@ -97,12 +98,8 @@ it('validates cached input and reconciles a request with an explicitly estimated
     target: { value: '0' },
   });
   fireEvent.click(save);
-  expect(
-    await screen.findByText('Subscription usage reconciled.'),
-  ).toBeVisible();
-  expect(
-    await screen.findByText('No unresolved subscription requests.'),
-  ).toBeVisible();
+  expect(await screen.findByText('Usage reconciled.')).toBeVisible();
+  expect(await screen.findByText('No unresolved requests.')).toBeVisible();
   expect(fetch).toHaveBeenCalledWith(
     '/api/workspaces/ws/subscription-usage/request-1/reconcile',
     expect.objectContaining({
@@ -133,6 +130,7 @@ it('displays and preselects google provider when reconciling unresolved google u
                   provider: 'google',
                   model: 'gemini-2.5-pro',
                   createdAt: '2026-11-19T19:46:47Z',
+                  billingKind: 'subscription',
                 },
               ],
         ),
@@ -164,9 +162,7 @@ it('displays and preselects google provider when reconciling unresolved google u
     target: { value: '2' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Save adjustment' }));
-  expect(
-    await screen.findByText('Subscription usage reconciled.'),
-  ).toBeVisible();
+  expect(await screen.findByText('Usage reconciled.')).toBeVisible();
   expect(fetch).toHaveBeenCalledWith(
     '/api/workspaces/ws/subscription-usage/request-google/reconcile',
     expect.objectContaining({
@@ -177,6 +173,63 @@ it('displays and preselects google provider when reconciling unresolved google u
         inputTokens: 10,
         outputTokens: 5,
         cacheTokens: 2,
+      }),
+    }),
+  );
+});
+
+it('lists metered usage of an openai-compatible endpoint and reconciles it with that provider', async () => {
+  const fetch = vi.fn((path: string, init?: RequestInit) => {
+    if (path.endsWith('/unresolved')) {
+      return Promise.resolve(
+        json([
+          {
+            requestId: 'request-local',
+            botName: 'Local Inkling',
+            provider: 'openai-compatible',
+            model: 'local-model',
+            createdAt: '2026-12-08T23:50:18Z',
+            billingKind: 'metered',
+          },
+        ]),
+      );
+    }
+    if (path.endsWith('/reconcile') && init?.method === 'POST') {
+      return Promise.resolve(new Response(null, { status: 204 }));
+    }
+    return Promise.resolve(json({}));
+  });
+  vi.stubGlobal('fetch', fetch);
+  renderPanel(<SubscriptionReconciliationPanel workspaceId="ws" />);
+  expect(
+    await screen.findByText(
+      /Local Inkling · openai-compatible \/ local-model · .* · metered/,
+    ),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Reconcile' }));
+  expect(screen.getByLabelText('Provider')).toHaveValue('openai-compatible');
+  fireEvent.change(screen.getByLabelText('Basis'), {
+    target: { value: 'operator_estimate' },
+  });
+  for (const label of [
+    'Input tokens (including cached)',
+    'Output tokens',
+    'Cached input tokens',
+  ]) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value: '0' } });
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Save adjustment' }));
+  expect(await screen.findByText('Usage reconciled.')).toBeVisible();
+  expect(fetch).toHaveBeenCalledWith(
+    '/api/workspaces/ws/subscription-usage/request-local/reconcile',
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({
+        provider: 'openai-compatible',
+        basis: 'operator_estimate',
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheTokens: 0,
       }),
     }),
   );

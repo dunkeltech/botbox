@@ -19,7 +19,12 @@ type Adjustment = components['schemas']['ReconcileSubscriptionUsageRequest'];
 function isReconcilableProvider(
   value: unknown,
 ): value is Adjustment['provider'] {
-  return value === 'openai' || value === 'anthropic' || value === 'google';
+  return (
+    value === 'openai' ||
+    value === 'anthropic' ||
+    value === 'google' ||
+    value === 'openai-compatible'
+  );
 }
 
 function tokenCount(form: FormData, field: string): number {
@@ -29,7 +34,7 @@ function tokenCount(form: FormData, field: string): number {
     : Number.NaN;
 }
 
-/** Lets workspace owners and admins reconcile incomplete subscription charges. */
+/** Lets workspace owners and admins reconcile requests whose charge is unknown. */
 export function SubscriptionReconciliationPanel({
   workspaceId,
 }: {
@@ -116,6 +121,7 @@ export function SubscriptionReconciliationPanel({
                   bot: row.botName,
                   provider: row.provider,
                   model: row.model,
+                  kind: row.billingKind,
                   time: format.dateTime(new Date(row.createdAt), {
                     dateStyle: 'medium',
                     timeStyle: 'long',
@@ -168,6 +174,7 @@ export function SubscriptionReconciliationPanel({
               <option value="openai">{t('openai')}</option>
               <option value="anthropic">{t('anthropic')}</option>
               <option value="google">{t('google')}</option>
+              <option value="openai-compatible">{t('openaiCompatible')}</option>
             </Select>
             <Select label={t('basis')} name="basis" required defaultValue="">
               <option value="" disabled>

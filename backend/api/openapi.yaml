@@ -9,7 +9,7 @@ paths:
   /api/workspaces/{workspaceID}/subscription-usage/unresolved:
     get:
       operationId: listUnresolvedSubscriptionUsage
-      summary: List up to 100 unresolved budgeted subscription requests for an owner or admin
+      summary: List up to 100 unresolved budgeted requests (subscription, or metered without a cost) for an owner or admin
       parameters:
         - $ref: '#/components/parameters/WorkspaceID'
       responses:
@@ -28,7 +28,7 @@ paths:
   /api/workspaces/{workspaceID}/subscription-usage/{requestID}/reconcile:
     post:
       operationId: reconcileSubscriptionUsage
-      summary: Record an audited manual token adjustment for an unresolved subscription request
+      summary: Record an audited manual token adjustment for an unresolved subscription or metered request
       parameters:
         - $ref: '#/components/parameters/WorkspaceID'
         - name: requestID
@@ -3659,13 +3659,17 @@ components:
         runningTurn: {$ref: '#/components/schemas/BotRunningTurn'}
     UnresolvedSubscriptionUsage:
       type: object
-      required: [requestId, botName, provider, model, createdAt]
+      required: [requestId, botName, provider, model, createdAt, billingKind]
       properties:
         requestId: {type: string, format: uuid}
         botName: {type: string}
         provider: {type: string}
         model: {type: string}
         createdAt: {type: string, format: date-time}
+        billingKind:
+          type: string
+          enum: [subscription, metered]
+          description: Subscription requests settle an internal charge; metered requests settle their cost.
 
     ReconcileSubscriptionUsageRequest:
       type: object
@@ -3673,7 +3677,7 @@ components:
       properties:
         provider:
           type: string
-          enum: [openai, anthropic, google]
+          enum: [openai, anthropic, google, openai-compatible]
         basis:
           type: string
           enum: [provider_report, operator_estimate]

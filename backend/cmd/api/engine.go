@@ -48,6 +48,12 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 	}
 	ws, bot, conv := pgtype.UUID{Bytes: s.WorkspaceID, Valid: true}, pgtype.UUID{Bytes: s.BotID, Valid: true}, pgtype.UUID{Bytes: s.ConversationID, Valid: true}
 	if err := budgets.CheckSerialized(ctx, pool, s.WorkspaceID, s.BotID, time.Now()); err != nil {
+		if errors.Is(err, budgets.ErrUsageReconciliationRequired) {
+			// Without its own code this showed as a generic turn failure and
+			// was not logged, so the blocking request was hard to find.
+			slog.Warn("turn blocked by unresolved usage", "workspace_id", s.WorkspaceID.String(), "bot_id", s.BotID.String())
+			return engine.WithFailureCode(engine.FailureUsageReconciliation, err)
+		}
 		return err
 	}
 	env, err := q.GetEnvironmentByWorkspaceAndBot(ctx, db.GetEnvironmentByWorkspaceAndBotParams{WorkspaceID: ws, ID: bot})

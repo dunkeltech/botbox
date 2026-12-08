@@ -138,7 +138,7 @@ func ProxyAdmissionWithMetrics(pool *pgxpool.Pool, workspaceID, botID uuid.UUID,
 					return nil, e
 				}
 				if committed.UnknownRows > 0 {
-					return nil, errors.New("usage reconciliation required")
+					return nil, ErrUsageReconciliationRequired
 				}
 				groupSpent = committed.CommittedMicros
 				if groupSpent >= *groupLimit {
