@@ -90,6 +90,11 @@ hostile address.
      the canonical provider.
    - The computer needs a model price before it starts, as for every
      provider. Local models use zero rates.
+   - With all rates at zero, a request that ends without usage settles at
+     cost 0 instead of unknown usage. Any token count costs nothing, so
+     there is nothing to review. A local server that crashes mid-stream,
+     for example out of GPU memory, then cannot block monetary budgets.
+     This applies to every provider with zero rates.
 2. **Endpoints.** The table `llm_endpoints` holds each workspace's name,
    normalized base URL and optional API key.
    - The key is an envelope encrypted like `mcp_servers`, with AAD scope
@@ -182,8 +187,14 @@ hostile address.
   computers. The new worker setting replaces old workers automatically.
 - **Server requirements.**
   - The server must stream `usage` with `include_usage` and end streams with
-    `[DONE]`. Otherwise usage is unknown and blocks monetary budgets until
-    reconciled. LM Studio, Ollama, llama.cpp and vLLM do this.
+    `[DONE]`, or token counts are unknown. LM Studio, Ollama, llama.cpp and
+    vLLM do this. With non-zero rates, unknown usage blocks monetary budgets
+    until reconciled; with zero rates it settles at cost 0.
+  - Pi's context window covers the conversation, not tool definitions.
+    Assigned MCP servers can add tens of thousands of tokens to every
+    request. In the first manual test, a GitLab MCP server raised the prompt
+    from about 10k to 45k tokens. LM Studio had loaded the model with 32k
+    and ran out of GPU memory.
   - On Linux the server must listen on an address the Docker bridge can
     reach, not only `127.0.0.1`. Docker Desktop and OrbStack forward
     `host.docker.internal` to host loopback.

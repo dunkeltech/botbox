@@ -281,8 +281,15 @@ that runs Docker.
   still use cannot be removed.
 
 The server must report token usage in streams (`stream_options.include_usage`)
-and end them with `[DONE]`. Without usage, requests count as unknown usage,
-which blocks monetary budgets until reconciled. Rebuild
+and end them with `[DONE]`. Without usage, token counts are unknown. With zero
+rates such a request costs 0 and does not block budgets. With non-zero rates
+it blocks monetary budgets until reconciled.
+
+Each MCP server assigned to the bot adds its tool definitions to every request.
+The **Context window** setting does not cover them. A GitLab MCP server alone
+can add more than 30k tokens. Load the model with enough context for the
+conversation plus these tools, or assign fewer MCP servers. A server that runs
+out of memory ends the turn with a provider error. Rebuild
 `make sandbox-image proxy-image` after updating. Existing egress workers are
 replaced when their bot computer starts.
 

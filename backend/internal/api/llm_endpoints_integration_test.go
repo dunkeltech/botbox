@@ -495,3 +495,87 @@ func TestOpenAICompatibleProxyResolvesEndpointLiveAndSettlesZeroPricedUsage(t *t
 		t.Fatalf("usage priced=%d input=%d output=%d provider=%q", priced, input, output, provider)
 	}
 }
+
+// A local server that crashes mid-stream (for example out of GPU memory)
+// reports no usage. With zero rates the cost is still known to be zero, so
+// the aborted request must not block the workspace budget for later turns.
+func TestAbortedZeroPricedStreamDoesNotBlockBudgets(t *testing.T) {
+	t.Parallel()
+	h := newTestHarness(t, nil, harnessOpts{})
+	owner, _ := h.completeSetup("owner@example.com", "CorrectHorse123!", "Owner", "Local", "local")
+	ws := owner.ActiveWorkspace.Id
+	base := "/api/workspaces/" + ws.String()
+	abort := true
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		if abort {
+			// The stream ends without usage and without [DONE].
+			_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"partial\"}}]}\n\n")
+			return
+		}
+		_, _ = fmt.Fprint(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":5}}\n\ndata: [DONE]\n\n")
+	}))
+	t.Cleanup(upstream.Close)
+
+	epRes := h.request(http.MethodPost, base+"/llm-endpoints", map[string]any{"name": "LM Studio", "baseUrl": upstream.URL + "/v1"}, owner.AccessToken, nil, true)
+	var ep apigen.LLMEndpoint
+	epRes.decode(t, &ep)
+	botRes := h.request(http.MethodPost, base+"/bots", map[string]any{
+		"name": "Local", "avatarSeed": "local", "llmMode": "cli", "llmProvider": "openai-compatible",
+		"llmModel": "qwen2.5-coder:7b", "llmEndpointId": ep.Id.String(),
+	}, owner.AccessToken, nil, true)
+	var bot apigen.Bot
+	botRes.decode(t, &bot)
+	setEnvironmentModelPrice(t, h, base, owner.AccessToken, "openai-compatible", "qwen2.5-coder:7b")
+	// A workspace-wide budget applies to every bot, as in a real workspace.
+	if r := h.request(http.MethodPut, base+"/budgets", map[string]any{"period": "month", "limitMicros": 100000000}, owner.AccessToken, nil, true); r.status != http.StatusOK {
+		t.Fatalf("budget=%d %s", r.status, r.body)
+	}
+	proxy, err := llmproxy.NewScopedHandler(ws.String(), bot.Id.String(), secrets.CLIProviderResolver(h.queries, h.keyRing, ws, bot.Id), &llmproxy.Options{
+		Admit:          budgets.ProxyAdmission(h.pool, ws, bot.Id, h.clock.Now),
+		EndpointClient: llmendpoints.NewHTTPClient(nil, nil, 0, 5*time.Second),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(want int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/llm/openai-compatible/chat/completions",
+			strings.NewReader(`{"model":"qwen2.5-coder:7b","stream":true,"stream_options":{"include_usage":true},"messages":[]}`))
+		rec := httptest.NewRecorder()
+		proxy.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("status=%d want=%d body=%s", rec.Code, want, rec.Body.String())
+		}
+	}
+	unresolved := func() int {
+		t.Helper()
+		var n int
+		if err := h.pool.QueryRow(context.Background(), `SELECT count(*) FROM usage_records WHERE workspace_id=$1 AND cost_micros IS NULL AND internal_charge_micros IS NULL`, ws).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	call(http.StatusOK)
+	if n := unresolved(); n != 0 {
+		t.Fatalf("aborted zero-priced stream left %d unpriced usage records", n)
+	}
+	abort = false
+	call(http.StatusOK)
+
+	// With a real price, unknown usage still blocks budgets until reviewed.
+	if r := h.request(http.MethodPut, base+"/model-prices", map[string]any{
+		"provider": "openai-compatible", "model": "qwen2.5-coder:7b",
+		"inputMicrosPerMillion": 1000000, "outputMicrosPerMillion": 1000000, "cacheMicrosPerMillion": 0,
+	}, owner.AccessToken, nil, true); r.status != http.StatusOK {
+		t.Fatalf("price=%d %s", r.status, r.body)
+	}
+	abort = true
+	call(http.StatusOK)
+	if n := unresolved(); n != 1 {
+		t.Fatalf("priced unknown usage records=%d, want 1", n)
+	}
+	abort = false
+	call(http.StatusServiceUnavailable)
+}

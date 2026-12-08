@@ -216,10 +216,17 @@ func ProxyAdmissionWithMetrics(pool *pgxpool.Pool, workspaceID, botID uuid.UUID,
 				}
 				var cost, internalCharge pgtype.Int8
 				valid := usage.Known && usage.InputTokens >= 0 && usage.OutputTokens >= 0 && usage.CacheTokens >= 0 && usage.CacheTokens <= usage.InputTokens
-				if valid && budgeted {
+				// With all rates at zero the charge is zero for any token count,
+				// so a stream that ended without usage (for example a local model
+				// server that ran out of memory, ADR-0059) needs no review and
+				// must not block monetary budgets.
+				freeModel := priceErr == nil && price.InputMicrosPerMillion == 0 && price.OutputMicrosPerMillion == 0 && price.CacheMicrosPerMillion == 0
+				if (valid || freeModel) && budgeted {
 					var amount int64
 					var e error
 					switch {
+					case !valid:
+						amount = 0
 					case usage.ReportedCost != "" && !subscription:
 						amount, e = ReportedMicros(string(usage.ReportedCost))
 					case usage.InputTokens == 0 && usage.OutputTokens == 0:
