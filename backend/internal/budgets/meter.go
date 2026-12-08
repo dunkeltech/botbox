@@ -179,7 +179,7 @@ func ProxyAdmissionWithMetrics(pool *pgxpool.Pool, workspaceID, botID uuid.UUID,
 			billingKind = "subscription"
 		}
 		request := pgtype.UUID{Bytes: uuid.New(), Valid: true}
-		if err = q.RecordTurnUsage(ctx, db.RecordTurnUsageParams{WorkspaceID: ws, BotID: bot, TurnID: turnID, RequestID: request, Source: "proxy_meter", Model: model, BillingKind: billingKind, SubscriptionBudgeted: subscriptionBudgeted, CreatedAt: pgtype.Timestamptz{Time: now(), Valid: true}}); err != nil {
+		if err = q.RecordTurnUsage(ctx, db.RecordTurnUsageParams{WorkspaceID: ws, BotID: bot, TurnID: turnID, RequestID: request, Source: "proxy_meter", Provider: priceProvider, Model: model, BillingKind: billingKind, SubscriptionBudgeted: subscriptionBudgeted, CreatedAt: pgtype.Timestamptz{Time: now(), Valid: true}}); err != nil {
 			return nil, err
 		}
 		if reserved.Valid {

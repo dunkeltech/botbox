@@ -3501,10 +3501,11 @@ components:
         paused: {type: boolean}
     UnresolvedSubscriptionUsage:
       type: object
-      required: [requestId, botName, model, createdAt]
+      required: [requestId, botName, provider, model, createdAt]
       properties:
         requestId: {type: string, format: uuid}
         botName: {type: string}
+        provider: {type: string}
         model: {type: string}
         createdAt: {type: string, format: date-time}
 
@@ -3514,7 +3515,7 @@ components:
       properties:
         provider:
           type: string
-          enum: [openai, anthropic]
+          enum: [openai, anthropic, google]
         basis:
           type: string
           enum: [provider_report, operator_estimate]
@@ -3533,8 +3534,9 @@ components:
         enabled: {type: boolean}
     SubscriptionUsage:
       type: object
-      required: [model, period, inputTokens, outputTokens, cacheTokens, internalChargeMicros, unknownRequests]
+      required: [provider, model, period, inputTokens, outputTokens, cacheTokens, internalChargeMicros, unknownRequests]
       properties:
+        provider: {type: string}
         model: {type: string}
         period: {type: string, enum: [5h, day, week, month]}
         inputTokens: {type: integer, format: int64}

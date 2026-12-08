@@ -27,8 +27,8 @@ ON CONFLICT(workspace_id,budget_id) WHERE status='pending' DO NOTHING
 RETURNING id;
 
 -- name: RecordTurnUsage :exec
-INSERT INTO usage_records(workspace_id,bot_id,turn_id,request_id,source,model,input_tokens,output_tokens,cache_tokens,cost_micros,created_at,billing_kind,subscription_budgeted)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,COALESCE(NULLIF(sqlc.arg(billing_kind)::text,''),'metered'),sqlc.arg(subscription_budgeted)) ON CONFLICT(workspace_id,request_id) DO NOTHING;
+INSERT INTO usage_records(workspace_id,bot_id,turn_id,request_id,source,provider,model,input_tokens,output_tokens,cache_tokens,cost_micros,created_at,billing_kind,subscription_budgeted)
+VALUES($1,$2,$3,$4,$5,COALESCE(sqlc.arg(provider)::text,''),$6,$7,$8,$9,$10,$11,COALESCE(NULLIF(sqlc.arg(billing_kind)::text,''),'metered'),sqlc.arg(subscription_budgeted)) ON CONFLICT(workspace_id,request_id) DO NOTHING;
 
 -- name: ListModelPrices :many
 SELECT * FROM model_prices WHERE workspace_id=$1 ORDER BY provider ASC, model ASC;
@@ -80,7 +80,15 @@ UPDATE usage_records SET input_tokens=$3,output_tokens=$4,cache_tokens=$5,cost_m
 WHERE workspace_id=$1 AND request_id=$2 AND source='proxy_meter';
 
 -- name: ListUnresolvedSubscriptionUsage :many
-SELECT u.request_id, u.model, u.created_at, b.name AS bot_name
+SELECT u.request_id,
+       COALESCE(NULLIF(u.provider, ''), CASE b.llm_provider
+           WHEN 'claude' THEN 'anthropic'
+           WHEN 'codex' THEN 'openai'
+           WHEN 'agy' THEN 'google'
+           WHEN 'google-acp' THEN 'google'
+           ELSE b.llm_provider
+       END)::text AS provider,
+       u.model, u.created_at, b.name AS bot_name
 FROM usage_records u
 JOIN bots b ON b.workspace_id = u.workspace_id AND b.id = u.bot_id
 WHERE u.workspace_id = $1 AND u.source = 'proxy_meter'
@@ -136,7 +144,14 @@ WITH periods AS (
     UNION ALL SELECT 'week'::text
     UNION ALL SELECT 'month'::text
 )
-SELECT u.model, period.name AS period,
+SELECT COALESCE(NULLIF(u.provider, ''), CASE b.llm_provider
+           WHEN 'claude' THEN 'anthropic'
+           WHEN 'codex' THEN 'openai'
+           WHEN 'agy' THEN 'google'
+           WHEN 'google-acp' THEN 'google'
+           ELSE b.llm_provider
+       END)::text AS provider,
+       u.model, period.name AS period,
        sum(u.input_tokens)::bigint AS input_tokens,
        sum(u.output_tokens)::bigint AS output_tokens,
        sum(u.cache_tokens)::bigint AS cache_tokens,
@@ -144,6 +159,7 @@ SELECT u.model, period.name AS period,
        count(*) FILTER (WHERE u.usage_known IS FALSE OR
            (u.usage_known IS NULL AND u.input_tokens = 0 AND u.output_tokens = 0))::bigint AS unknown_requests
 FROM usage_records u
+JOIN bots b ON b.workspace_id = u.workspace_id AND b.id = u.bot_id
 CROSS JOIN periods period
 WHERE u.workspace_id = sqlc.arg(workspace_id)
   AND (sqlc.narg(bot_id)::uuid IS NULL OR u.bot_id = sqlc.narg(bot_id))
@@ -152,6 +168,6 @@ WHERE u.workspace_id = sqlc.arg(workspace_id)
       WHEN period.name = '5h' THEN sqlc.arg(as_of)::timestamptz - interval '5 hours'
       ELSE date_trunc(period.name, sqlc.arg(as_of)::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
   END
-GROUP BY period.name, u.model ORDER BY period.name, u.model;
+GROUP BY period.name, 1, u.model ORDER BY period.name, 1, u.model;
 
 -- SPDX-License-Identifier: AGPL-3.0-only

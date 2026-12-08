@@ -367,11 +367,13 @@ export function BudgetPanel({
               <ul className="flex flex-col gap-2">
                 {usage.map((row) => (
                   <li
-                    key={row.model}
+                    key={`${row.provider}:${row.model}`}
                     className="rounded-sm border border-line px-3 py-2 text-[14px] text-ink-2"
                   >
                     <span className="block break-all font-bold text-ink">
-                      {row.model}
+                      {row.provider
+                        ? `${row.provider} / ${row.model}`
+                        : row.model}
                     </span>
                     <span>
                       {t('tokenTotals', {

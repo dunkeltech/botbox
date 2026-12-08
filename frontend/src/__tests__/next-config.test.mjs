@@ -65,3 +65,22 @@ it('emits strict CSP and security headers in production without unsafe-eval', as
   expect(prodMap['X-Frame-Options']).toBe('DENY');
   expect(prodMap['X-Content-Type-Options']).toBe('nosniff');
 });
+
+it('clears the dev distDir in devenv.nix before starting the frontend dev server', () => {
+  const development = configureNext(PHASE_DEVELOPMENT_SERVER);
+  const devenvPath = path.join(development.turbopack.root, 'devenv.nix');
+  const devenvSource = fs.readFileSync(devenvPath, 'utf8');
+  const match = devenvSource.match(/frontend\.exec\s*=\s*''([\s\S]*?)''\s*;/);
+  const block = match?.[1] ?? '';
+  const lines = block
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+
+  const cleanLine = `rm -rf frontend/${development.distDir}`;
+  const startLine = 'exec npm --prefix frontend run dev';
+
+  expect(lines).toContain(cleanLine);
+  expect(lines).toContain(startLine);
+  expect(lines.indexOf(cleanLine)).toBeLessThan(lines.indexOf(startLine));
+});

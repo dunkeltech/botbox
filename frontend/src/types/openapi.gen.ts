@@ -1680,13 +1680,14 @@ export interface components {
       /** Format: uuid */
       requestId: string;
       botName: string;
+      provider: string;
       model: string;
       /** Format: date-time */
       createdAt: string;
     };
     ReconcileSubscriptionUsageRequest: {
       /** @enum {string} */
-      provider: 'openai' | 'anthropic';
+      provider: 'openai' | 'anthropic' | 'google';
       /** @enum {string} */
       basis: 'provider_report' | 'operator_estimate';
       /**
@@ -1703,6 +1704,7 @@ export interface components {
       enabled: boolean;
     };
     SubscriptionUsage: {
+      provider: string;
       model: string;
       /** @enum {string} */
       period: '5h' | 'day' | 'week' | 'month';

@@ -156,7 +156,13 @@ in
         --security-opt seccomp=backend/internal/compute/docker/chromium-seccomp.json \
         --publish 127.0.0.1:8085:8085 --env AUTH_BROKER_ADDR=0.0.0.0:8085 --env AUTH_BROKER_TOKEN --env DATABASE_URL botbox/auth-broker:dev
     '';
-    frontend.exec = "exec npm --prefix frontend run dev";
+    # Clear the Turbopack dev cache on startup so transient Tailwind v3 ENOENT
+    # errors from git checkouts or atomic saves cannot persist across restarts.
+    frontend.exec = ''
+      set -eu
+      rm -rf frontend/.next-dev
+      exec npm --prefix frontend run dev
+    '';
     caddy.exec = "exec caddy run --config Caddyfile --adapter caddyfile";
   };
 

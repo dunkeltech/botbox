@@ -952,6 +952,7 @@ func (e ReconcileSubscriptionUsageRequestBasis) Valid() bool {
 // Defines values for ReconcileSubscriptionUsageRequestProvider.
 const (
 	Anthropic ReconcileSubscriptionUsageRequestProvider = "anthropic"
+	Google    ReconcileSubscriptionUsageRequestProvider = "google"
 	Openai    ReconcileSubscriptionUsageRequestProvider = "openai"
 )
 
@@ -959,6 +960,8 @@ const (
 func (e ReconcileSubscriptionUsageRequestProvider) Valid() bool {
 	switch e {
 	case Anthropic:
+		return true
+	case Google:
 		return true
 	case Openai:
 		return true
@@ -2645,6 +2648,7 @@ type SubscriptionUsage struct {
 	Model                string                  `json:"model"`
 	OutputTokens         int64                   `json:"outputTokens"`
 	Period               SubscriptionUsagePeriod `json:"period"`
+	Provider             string                  `json:"provider"`
 	UnknownRequests      int64                   `json:"unknownRequests"`
 }
 
@@ -2733,6 +2737,7 @@ type UnresolvedSubscriptionUsage struct {
 	BotName   string             `json:"botName"`
 	CreatedAt time.Time          `json:"createdAt"`
 	Model     string             `json:"model"`
+	Provider  string             `json:"provider"`
 	RequestId openapi_types.UUID `json:"requestId"`
 }
 

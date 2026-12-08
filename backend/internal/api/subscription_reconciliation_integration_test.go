@@ -5,6 +5,7 @@ package api_test
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/dunkeltech/botbox/backend/internal/budgets"
 	apigen "github.com/dunkeltech/botbox/backend/internal/gen/api"
@@ -29,13 +30,31 @@ func TestAdminReconcilesSubscriptionUsage(t *testing.T) {
 	other.decode(t, &otherWS)
 
 	bot := createPiBot(t, h, base, owner.AccessToken, "Atlas", "atlas-seed")
+	googleBotResp := h.request(http.MethodPost, base+"/bots", map[string]any{
+		"name": "Gemini", "avatarSeed": "gemini-seed", "llmMode": "cli", "llmProvider": "agy", "llmModel": "gemini-2.5-pro",
+	}, owner.AccessToken, nil, true)
+	if googleBotResp.status != http.StatusCreated {
+		t.Fatalf("create google bot: %d %s", googleBotResp.status, googleBotResp.body)
+	}
+	var googleBot apigen.Bot
+	googleBotResp.decode(t, &googleBot)
 	requestID := uuid.New()
+	googleRequestID := uuid.New()
 	ctx := t.Context()
+	// Store explicit provider 'openai' even though the bot is openrouter (e.g. desktop Codex plan).
+	if _, err := h.pool.Exec(ctx, `INSERT INTO usage_records
+		(workspace_id, bot_id, request_id, source, provider, model, billing_kind, subscription_budgeted,
+		 usage_known, input_tokens, output_tokens, cache_tokens, created_at)
+		VALUES ($1, $2, $3, 'proxy_meter', 'openai', 'gpt-fixture', 'subscription', true, false, 0, 0, 0, $4)`,
+		ws, bot.Id, requestID, h.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// Legacy empty-provider row falls back to canonical provider mapped from bot.llm_provider ('agy' -> 'google').
 	if _, err := h.pool.Exec(ctx, `INSERT INTO usage_records
 		(workspace_id, bot_id, request_id, source, model, billing_kind, subscription_budgeted,
 		 usage_known, input_tokens, output_tokens, cache_tokens, created_at)
-		VALUES ($1, $2, $3, 'proxy_meter', 'gpt-fixture', 'subscription', true, false, 0, 0, 0, $4)`,
-		ws, bot.Id, requestID, h.clock.Now()); err != nil {
+		VALUES ($1, $2, $3, 'proxy_meter', 'gemini-2.5-pro', 'subscription', true, false, 0, 0, 0, $4)`,
+		ws, googleBot.Id, googleRequestID, h.clock.Now().Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if r := h.request(http.MethodPut, base+"/budgets",
@@ -82,7 +101,9 @@ func TestAdminReconcilesSubscriptionUsage(t *testing.T) {
 		r.decode(t, &rows)
 		return rows
 	}
-	if rows := list(owner.AccessToken); len(rows) != 1 || rows[0].RequestId != requestID || rows[0].BotName != "Atlas" {
+	if rows := list(owner.AccessToken); len(rows) != 2 ||
+		rows[0].RequestId != requestID || rows[0].BotName != "Atlas" || rows[0].Provider != "openai" || rows[0].Model != "gpt-fixture" ||
+		rows[1].RequestId != googleRequestID || rows[1].BotName != "Gemini" || rows[1].Provider != "google" || rows[1].Model != "gemini-2.5-pro" {
 		t.Fatalf("unresolved rows: %+v", rows)
 	}
 	for _, invalid := range []map[string]any{
@@ -109,6 +130,20 @@ func TestAdminReconcilesSubscriptionUsage(t *testing.T) {
 	}
 	if r := h.request(http.MethodPost, settlePath, input, admin.AccessToken, nil, true); r.status != http.StatusNotFound {
 		t.Fatalf("repeat reconciliation: %d %s", r.status, r.body)
+	}
+	googleSettlePath := base + "/subscription-usage/" + googleRequestID.String() + "/reconcile"
+	googleInput := apigen.ReconcileSubscriptionUsageRequest{
+		Provider: apigen.Google, Basis: apigen.ProviderReport, InputTokens: 2,
+	}
+	if r := h.request(http.MethodPost, googleSettlePath, googleInput, admin.AccessToken, nil, true); r.status != http.StatusConflict {
+		t.Fatalf("google price missing: %d %s", r.status, r.body)
+	}
+	googlePrice := apigen.ModelPriceRequest{Provider: "google", Model: "gemini-2.5-pro", InputMicrosPerMillion: 1_000_000}
+	if r := h.request(http.MethodPut, base+"/model-prices", googlePrice, admin.AccessToken, nil, true); r.status != http.StatusOK {
+		t.Fatalf("set google price: %d %s", r.status, r.body)
+	}
+	if r := h.request(http.MethodPost, googleSettlePath, googleInput, admin.AccessToken, nil, true); r.status != http.StatusNoContent {
+		t.Fatalf("reconcile google: %d %s", r.status, r.body)
 	}
 	if rows := list(admin.AccessToken); len(rows) != 0 {
 		t.Fatalf("settled request remains listed: %+v", rows)

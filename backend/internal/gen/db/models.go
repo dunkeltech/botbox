@@ -634,6 +634,7 @@ type UsageRecord struct {
 	SubscriptionBudgeted bool               `json:"subscription_budgeted"`
 	InternalChargeMicros pgtype.Int8        `json:"internal_charge_micros"`
 	UsageKnown           pgtype.Bool        `json:"usage_known"`
+	Provider             string             `json:"provider"`
 }
 
 type User struct {

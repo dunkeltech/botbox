@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 
 	"github.com/dunkeltech/botbox/backend/internal/authbroker"
+	"github.com/dunkeltech/botbox/backend/internal/bots"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/secretrequests"
 	"github.com/dunkeltech/botbox/backend/internal/secrets/mitmproxy"
@@ -242,9 +243,13 @@ func (s *turnEvents) recordUsage(ctx context.Context, ev Event) error {
 	if ev.InputTokens < 0 || ev.OutputTokens < 0 || ev.CacheTokens < 0 {
 		return errors.New("invalid usage")
 	}
+	_, provider := bots.RunnerForProvider(s.session.Bot.LlmProvider)
+	if provider == "" {
+		provider = s.session.Bot.LlmProvider
+	}
 	err = s.queries.RecordTurnUsage(ctx, db.RecordTurnUsageParams{
 		WorkspaceID: s.turn.WorkspaceID, BotID: s.turn.BotID, TurnID: s.turn.ID, RequestID: pgID(uuid.New()),
-		Source: "cli_result", CreatedAt: pgtype.Timestamptz{Time: s.worker.now(), Valid: true}, Model: s.session.Bot.LlmModel,
+		Source: "cli_result", CreatedAt: pgtype.Timestamptz{Time: s.worker.now(), Valid: true}, Provider: provider, Model: s.session.Bot.LlmModel,
 		InputTokens: ev.InputTokens, OutputTokens: ev.OutputTokens, CacheTokens: ev.CacheTokens,
 	})
 	if err == nil && s.worker != nil && s.worker.Metrics != nil {
