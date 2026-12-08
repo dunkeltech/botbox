@@ -1357,6 +1357,63 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/workspaces/{workspaceID}/llm-endpoints': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    get: operations['listLLMEndpoints'];
+    put?: never;
+    post: operations['createLLMEndpoint'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/llm-endpoints/{endpointID}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        endpointID: components['parameters']['LLMEndpointID'];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete: operations['deleteLLMEndpoint'];
+    options?: never;
+    head?: never;
+    patch: operations['updateLLMEndpoint'];
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/llm-endpoints/{endpointID}/models': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        endpointID: components['parameters']['LLMEndpointID'];
+      };
+      cookie?: never;
+    };
+    /** @description Reads GET {baseUrl}/models from the endpoint. Owners, admins and members may call it to pick a bot model. */
+    get: operations['listLLMEndpointModels'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/workspaces/{workspaceID}/mcp-servers': {
     parameters: {
       query?: never;
@@ -2521,11 +2578,23 @@ export interface components {
       description: string;
       avatarSeed: string;
       llmMode: components['schemas']['LlmMode'];
-      /** @description Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing. */
+      /** @description Selects the sandbox CLI. OpenRouter uses Pi, openai-compatible uses Pi with a workspace LLM endpoint, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing. */
       llmProvider: string;
       llmModel: string;
       /** @description Google Cloud project ID used when llmProvider is google-cloud. */
       googleCloudProject?: string;
+      /**
+       * Format: uuid
+       * @description Workspace LLM endpoint used when llmProvider is openai-compatible. Required for that provider and rejected for others.
+       */
+      llmEndpointId?: string;
+      /**
+       * Format: int32
+       * @description Context window in tokens that Pi assumes for an openai-compatible model. Defaults to 32768 when unset.
+       */
+      llmContextWindow?: number;
+      /** @description Whether the openai-compatible model accepts images, such as desktop screenshots. Text-only models receive a note instead of the image. */
+      llmImageInput?: boolean;
       driverType: components['schemas']['DriverType'];
       replyLanguage: string;
       turnTimeoutMinutes: components['schemas']['BotTurnTimeoutMinutes'];
@@ -2545,16 +2614,68 @@ export interface components {
     BotListResponse: {
       bots: components['schemas']['Bot'][];
     };
+    LLMEndpoint: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      workspaceId: string;
+      name: string;
+      /** @description OpenAI-compatible base URL, such as http://localhost:1234/v1. Loopback hosts mean the machine that runs Docker. */
+      baseUrl: string;
+      /** @description Whether a write-only API key is stored. The key itself is never returned. */
+      hasApiKey: boolean;
+      /**
+       * Format: int32
+       * @description Number of bots that use this endpoint.
+       */
+      botCount: number;
+      /** Format: date-time */
+      createdAt: string;
+      /** Format: date-time */
+      updatedAt: string;
+    };
+    LLMEndpointList: {
+      endpoints: components['schemas']['LLMEndpoint'][];
+    };
+    CreateLLMEndpointRequest: {
+      name: string;
+      baseUrl: string;
+      /** @description Optional write-only API key, sent upstream as a bearer token. */
+      apiKey?: string;
+    };
+    UpdateLLMEndpointRequest: {
+      name?: string;
+      baseUrl?: string;
+      /** @description Replaces the stored API key. */
+      apiKey?: string;
+      /** @description Removes the stored API key. Cannot be combined with apiKey. */
+      clearApiKey?: boolean;
+    };
+    LLMEndpointModelList: {
+      models: string[];
+    };
     CreateBotRequest: {
       name: string;
       description?: string;
       avatarSeed: string;
       llmMode: components['schemas']['LlmMode'];
-      /** @description Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing. */
+      /** @description Selects the sandbox CLI. OpenRouter uses Pi, openai-compatible uses Pi with a workspace LLM endpoint, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing. */
       llmProvider: string;
       llmModel: string;
       /** @description Google Cloud project ID used when llmProvider is google-cloud. */
       googleCloudProject?: string;
+      /**
+       * Format: uuid
+       * @description Workspace LLM endpoint used when llmProvider is openai-compatible. Required for that provider and rejected for others.
+       */
+      llmEndpointId?: string;
+      /**
+       * Format: int32
+       * @description Context window in tokens that Pi assumes for an openai-compatible model. Defaults to 32768 when unset.
+       */
+      llmContextWindow?: number;
+      /** @description Whether the openai-compatible model accepts images, such as desktop screenshots. Text-only models receive a note instead of the image. */
+      llmImageInput?: boolean;
       driverType?: components['schemas']['DriverType'];
       replyLanguage?: string;
       turnTimeoutMinutes?: components['schemas']['BotTurnTimeoutMinutes'];
@@ -2565,11 +2686,23 @@ export interface components {
       description?: string;
       avatarSeed?: string;
       llmMode?: components['schemas']['LlmMode'];
-      /** @description Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing. */
+      /** @description Selects the sandbox CLI. OpenRouter uses Pi, openai-compatible uses Pi with a workspace LLM endpoint, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing. */
       llmProvider?: string;
       llmModel?: string;
       /** @description Google Cloud project ID used when llmProvider is google-cloud. */
       googleCloudProject?: string;
+      /**
+       * Format: uuid
+       * @description Workspace LLM endpoint used when llmProvider is openai-compatible. Required for that provider and rejected for others.
+       */
+      llmEndpointId?: string;
+      /**
+       * Format: int32
+       * @description Context window in tokens that Pi assumes for an openai-compatible model. Defaults to 32768 when unset.
+       */
+      llmContextWindow?: number;
+      /** @description Whether the openai-compatible model accepts images, such as desktop screenshots. Text-only models receive a note instead of the image. */
+      llmImageInput?: boolean;
       driverType?: components['schemas']['DriverType'];
       replyLanguage?: string;
       turnTimeoutMinutes?: components['schemas']['BotTurnTimeoutMinutes'];
@@ -3239,6 +3372,7 @@ export interface components {
     InvitationID: string;
     InvitationToken: string;
     BotID: string;
+    LLMEndpointID: string;
     SecretID: string;
   };
   requestBodies: never;
@@ -9072,6 +9206,305 @@ export interface operations {
       };
       /** @description Workspace or bot not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  listLLMEndpoints: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Registered OpenAI-compatible model endpoints. API keys are never returned. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LLMEndpointList'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Workspace not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  createLLMEndpoint: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CreateLLMEndpointRequest'];
+      };
+    };
+    responses: {
+      /** @description LLM endpoint registered */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LLMEndpoint'];
+        };
+      };
+      /** @description Validation error */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Owner or admin required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Workspace not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Duplicate endpoint name */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  deleteLLMEndpoint: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        endpointID: components['parameters']['LLMEndpointID'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description LLM endpoint deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Owner or admin required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Workspace or endpoint not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Bots still use the endpoint */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  updateLLMEndpoint: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        endpointID: components['parameters']['LLMEndpointID'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UpdateLLMEndpointRequest'];
+      };
+    };
+    responses: {
+      /** @description LLM endpoint updated. Bots use the new URL and key on their next model request. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LLMEndpoint'];
+        };
+      };
+      /** @description Validation error */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Owner or admin required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Workspace or endpoint not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Duplicate endpoint name */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  listLLMEndpointModels: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        endpointID: components['parameters']['LLMEndpointID'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Model IDs the endpoint offers */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LLMEndpointModelList'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Viewer cannot pick bot models */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Workspace or endpoint not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Endpoint unreachable or returned an invalid model list */
+      502: {
         headers: {
           [name: string]: unknown;
         };

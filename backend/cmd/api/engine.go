@@ -79,6 +79,7 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 	}
 	nativeACP := s.Bot.LlmProvider == bots.AgyACPProvider
 	googleCloud := s.Bot.LlmProvider == bots.AgyCloudProvider
+	endpointBot := s.Bot.LlmProvider == bots.OpenAICompatibleProvider
 	if googleCloud && !bots.ValidGoogleCloudProject(s.Bot.GoogleCloudProject) {
 		return engine.WithFailureCode(engine.FailureCLIUnavailable, nil)
 	}
@@ -147,6 +148,23 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 		}
 		run = func(ctx context.Context, id compute.EnvID, cli, prompt, resume, model string, emit func(engine.Event) error) error {
 			return cloudRunner.RunCLIGoogleCloud(ctx, id, cli, prompt, resume, model, s.Bot.GoogleCloudProject, emit)
+		}
+	} else if endpointBot {
+		// The credential check above already found the bound endpoint; the
+		// egress worker resolves its URL and key again for every request.
+		endpointRunner, ok := driver.(interface {
+			RunCLIOpenAICompatible(context.Context, compute.EnvID, string, string, string, uint32, bool, func(engine.Event) error) error
+		})
+		if !ok {
+			return engine.WithFailureCode(engine.FailureComputerRestart, nil)
+		}
+		var contextWindow uint32
+		if window := s.Bot.LlmContextWindow; window.Valid && window.Int32 > 0 {
+			contextWindow = uint32(window.Int32)
+		}
+		imageInput := s.Bot.LlmImageInput
+		run = func(ctx context.Context, id compute.EnvID, _, prompt, resume, model string, emit func(engine.Event) error) error {
+			return endpointRunner.RunCLIOpenAICompatible(ctx, id, prompt, resume, model, contextWindow, imageInput, emit)
 		}
 	} else if subscription {
 		authenticated, ok := driver.(interface {

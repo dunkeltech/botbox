@@ -1274,8 +1274,15 @@ type RunCLIRequest struct {
 	ClaudeSubscription bool                   `protobuf:"varint,5,opt,name=claude_subscription,json=claudeSubscription,proto3" json:"claude_subscription,omitempty"`
 	GoogleCloudProject string                 `protobuf:"bytes,6,opt,name=google_cloud_project,json=googleCloudProject,proto3" json:"google_cloud_project,omitempty"`
 	AgyGoogleCloud     bool                   `protobuf:"varint,7,opt,name=agy_google_cloud,json=agyGoogleCloud,proto3" json:"agy_google_cloud,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// pi_provider selects Pi's managed provider: empty or "openrouter", or
+	// "openai-compatible" for a workspace LLM endpoint (ADR-0059). The endpoint
+	// URL and key never reach the sandbox; Pi talks only to the egress proxy.
+	PiProvider string `protobuf:"bytes,8,opt,name=pi_provider,json=piProvider,proto3" json:"pi_provider,omitempty"`
+	// context_window and image_input describe the openai-compatible model to Pi.
+	ContextWindow uint32 `protobuf:"varint,9,opt,name=context_window,json=contextWindow,proto3" json:"context_window,omitempty"`
+	ImageInput    bool   `protobuf:"varint,10,opt,name=image_input,json=imageInput,proto3" json:"image_input,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RunCLIRequest) Reset() {
@@ -1353,6 +1360,27 @@ func (x *RunCLIRequest) GetGoogleCloudProject() string {
 func (x *RunCLIRequest) GetAgyGoogleCloud() bool {
 	if x != nil {
 		return x.AgyGoogleCloud
+	}
+	return false
+}
+
+func (x *RunCLIRequest) GetPiProvider() string {
+	if x != nil {
+		return x.PiProvider
+	}
+	return ""
+}
+
+func (x *RunCLIRequest) GetContextWindow() uint32 {
+	if x != nil {
+		return x.ContextWindow
+	}
+	return 0
+}
+
+func (x *RunCLIRequest) GetImageInput() bool {
+	if x != nil {
+		return x.ImageInput
 	}
 	return false
 }
@@ -2031,7 +2059,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x11WriteFileResponse\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\"\xfb\x01\n" +
+	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\"\xe4\x02\n" +
 	"\rRunCLIRequest\x12\x10\n" +
 	"\x03cli\x18\x01 \x01(\tR\x03cli\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x1d\n" +
@@ -2040,7 +2068,13 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x05model\x18\x04 \x01(\tR\x05model\x12/\n" +
 	"\x13claude_subscription\x18\x05 \x01(\bR\x12claudeSubscription\x120\n" +
 	"\x14google_cloud_project\x18\x06 \x01(\tR\x12googleCloudProject\x12(\n" +
-	"\x10agy_google_cloud\x18\a \x01(\bR\x0eagyGoogleCloud\"q\n" +
+	"\x10agy_google_cloud\x18\a \x01(\bR\x0eagyGoogleCloud\x12\x1f\n" +
+	"\vpi_provider\x18\b \x01(\tR\n" +
+	"piProvider\x12%\n" +
+	"\x0econtext_window\x18\t \x01(\rR\rcontextWindow\x12\x1f\n" +
+	"\vimage_input\x18\n" +
+	" \x01(\bR\n" +
+	"imageInput\"q\n" +
 	"\x0eRunCLIResponse\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x16\n" +
 	"\x06stderr\x18\x02 \x01(\bR\x06stderr\x12\x16\n" +

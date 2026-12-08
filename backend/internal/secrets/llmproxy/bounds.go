@@ -33,7 +33,7 @@ func boundedRequest(ctx context.Context, provider, path string, body []byte) con
 	}
 	var fields []string
 	switch path {
-	case "/v1/chat/completions":
+	case "/v1/chat/completions", "/chat/completions":
 		fields = []string{"max_completion_tokens", "max_tokens"}
 	case "/v1/responses":
 		fields = []string{"max_output_tokens"}

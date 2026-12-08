@@ -224,6 +224,68 @@ ID on both the URL path and `X-Goog-User-Project`, runs workspace guardrails,
 and settles `usageMetadata` as metered pay-per-use usage against workspace,
 bot, and group budgets. Rebuild `make sandbox-image proxy-image` after updating.
 
+### Local and self-hosted models with Pi
+
+Choose **Pi · OpenAI-compatible endpoint** (`openai-compatible`) to run a bot on
+a model server that speaks the OpenAI Chat Completions API. Examples are LM
+Studio, Ollama, llama.cpp, vLLM, or a hosted gateway. See
+[ADR-0059](../adr/0059-openai-compatible-llm-endpoints.md).
+
+1. **Start the server.**
+   - LM Studio: start the local server. It shows a base URL such as
+     `http://localhost:1234/v1`.
+   - Ollama: serve on `http://localhost:11434/v1`.
+   - Load the model with a context length that fits the bot's work, for
+     example 32k tokens or more. Tool definitions and desktop screenshots fill
+     small windows quickly.
+2. **Register the endpoint.** Under **Workspace settings → Integrations → LLM
+   endpoints**, an owner or admin adds it with that base URL.
+   - Add an API key only if the server needs one. The key is write-only and
+     sent as a bearer token.
+   - **Test connection** lists the models the server offers.
+3. **Price the model.** Under **Workspace settings → Budgets & model prices**,
+   add the exact model ID under the provider `openai-compatible`. Local models
+   can use zero rates. Bot computers need a price before they start.
+4. **Configure the bot.** Under **Bot settings → General**, select **Pi ·
+   OpenAI-compatible endpoint**, the endpoint, and a priced model.
+   - Set **Context window** to the length the server loads the model with.
+     Empty means 32768.
+   - Turn on **Model accepts images** for vision models, so the bot can read
+     desktop screenshots.
+
+**Network.** `localhost` and `127.0.0.1` in an endpoint URL mean the machine
+that runs Docker.
+
+- The bot's egress worker reaches that machine through `host.docker.internal`.
+- Docker Desktop and OrbStack forward this name to services on the host's
+  loopback.
+- On Linux, the worker uses `host-gateway`. The server must then listen on an
+  address the Docker bridge can reach, for example `0.0.0.0`. In LM Studio,
+  enable **Serve on Local Network**.
+- When the API runs in a container, set `BOTBOX_LLM_ENDPOINT_HOST_ALIAS` so
+  that **Test connection** and the bot editor can list models. `compose.yaml`
+  sets it to `host.docker.internal`.
+- Endpoints on the LAN or a VPN (for example Tailscale) work with their
+  address or name.
+
+**What the bot can reach.**
+
+- The sandbox never receives the endpoint address or key. Pi talks to
+  `http://egress:8081/llm/openai-compatible` with a placeholder key.
+- The worker forwards only `POST /chat/completions`, and only for the bot's
+  saved model.
+- Link-local and cloud metadata addresses, multicast, and the control-plane
+  services the worker uses (Postgres, NATS, auth broker, sandbox relay) are
+  refused, even when an endpoint URL points at them.
+- URL and key changes apply to the next model request. An endpoint that bots
+  still use cannot be removed.
+
+The server must report token usage in streams (`stream_options.include_usage`)
+and end them with `[DONE]`. Without usage, requests count as unknown usage,
+which blocks monetary budgets until reconciled. Rebuild
+`make sandbox-image proxy-image` after updating. Existing egress workers are
+replaced when their bot computer starts.
+
 ### Deterministic engine doubles
 
 `backend/internal/engine/enginetest` provides a scripted HTTP provider and a fake

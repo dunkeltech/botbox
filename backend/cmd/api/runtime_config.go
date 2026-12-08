@@ -5,8 +5,13 @@ package main
 import (
 	"errors"
 	"net"
+	"net/http"
 	"net/url"
+	"os"
 	"strings"
+	"time"
+
+	"github.com/dunkeltech/botbox/backend/internal/llmendpoints"
 )
 
 // proxyDatabaseURL keeps control-plane credentials outside the sandbox while
@@ -96,4 +101,18 @@ func isLoopbackHost(host string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+// llmEndpointModelClient lists models of workspace LLM endpoints. Endpoints may
+// be private (ADR-0059), so the API's own services stay unreachable through it.
+func llmEndpointModelClient(listenAddr string) *http.Client {
+	deny := llmendpoints.DenyFromAddresses(
+		listenAddr,
+		os.Getenv("DATABASE_URL"),
+		os.Getenv("NATS_URL"),
+		os.Getenv("BOTBOX_AUTH_BROKER_URL"),
+		envOrDefault("BOTBOX_SANDBOX_RELAY_ADDR", "127.0.0.1:8086"),
+		os.Getenv("BOTBOX_METRICS_ADDR"),
+	)
+	return llmendpoints.NewHTTPClient(nil, deny, 5*time.Second, 5*time.Second)
 }

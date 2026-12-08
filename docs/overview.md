@@ -48,7 +48,7 @@ Roles apply within a single workspace. This table covers common operations.
 | Stop or force-stop a running turn in an accessible chat or thread | Own DMs / own groups | Own DMs / own groups | Own DMs / own groups | No |
 | Manage bots, pause/resume, force-stop runtime turns, and manage credentials | Any bot | Any bot | Own bots | No |
 | Reset a bot's CLI session in an accessible chat | Any bot in the chat | Any bot in the chat | Own bots in the chat | No |
-| Manage workspace secrets, budgets, GitLab and Gitea instances, MCP servers, and guardrails | Yes | Yes | No | No |
+| Manage workspace secrets, budgets, GitLab and Gitea instances, MCP servers, LLM endpoints, and guardrails | Yes | Yes | No | No |
 | Manage inter-sandbox HTTP grants and decide sandbox access requests | Yes | Yes | No | No |
 | View workspace audit logs | Yes | Yes | No | No |
 | Reconcile unresolved subscription usage | Yes | Yes | No | No |
@@ -56,6 +56,10 @@ Roles apply within a single workspace. This table covers common operations.
 | Set or edit human member role descriptions | Any member | Member, viewer, and self | Self | No |
 | Change workspace settings or delete the workspace | Yes | No | No | No |
 
+- Everyone in a workspace can see its LLM endpoints, without their API keys.
+  Owners, admins, and members can list an endpoint's models to configure a
+  bot. Endpoints may point at private addresses, so only owners and admins
+  register them. See [ADR-0059](adr/0059-openai-compatible-llm-endpoints.md).
 - Bot managers can set a token for each authenticated MCP server under the
   bot's MCP proxy settings. The bot uses its own token when set and inherits the
   workspace token when the override is cleared.

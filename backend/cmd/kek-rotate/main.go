@@ -74,6 +74,7 @@ func run(logger *slog.Logger, dryRun bool) error {
 		"bot_secrets", report.BotSecrets,
 		"secret_leases", report.SecretLeases,
 		"mcp_servers", report.MCPServers,
+		"llm_endpoints", report.LLMEndpoints,
 		"bot_mcp_credentials", report.BotMCPCredentials,
 		"codex_plan_connections", report.CodexPlanConnections,
 		"total", report.Total(),

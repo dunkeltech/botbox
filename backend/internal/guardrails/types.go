@@ -82,6 +82,7 @@ var CoveredProviders = []string{
 	"openai",
 	"openai-plan",
 	"openrouter",
+	"openai-compatible",
 	"google",
 }
 

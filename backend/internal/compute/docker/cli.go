@@ -39,6 +39,21 @@ func (d *Driver) RunCLIGoogleCloud(ctx context.Context, id compute.EnvID, cli, p
 	}, emit)
 }
 
+// RunCLIOpenAICompatible runs Pi against the bot's workspace LLM endpoint.
+// Only the model description travels over this RPC; the egress worker
+// resolves the endpoint URL and key for every request (ADR-0059).
+func (d *Driver) RunCLIOpenAICompatible(ctx context.Context, id compute.EnvID, prompt, session, model string, contextWindow uint32, imageInput bool, emit func(engine.Event) error) error {
+	return d.runCLIRequest(ctx, id, &agentv1.RunCLIRequest{
+		Cli:           "pi",
+		Prompt:        prompt,
+		SessionId:     session,
+		Model:         model,
+		PiProvider:    bots.OpenAICompatibleProvider,
+		ContextWindow: contextWindow,
+		ImageInput:    imageInput,
+	}, emit)
+}
+
 func (d *Driver) runCLIRequest(ctx context.Context, id compute.EnvID, req *agentv1.RunCLIRequest, emit func(engine.Event) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

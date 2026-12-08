@@ -191,6 +191,15 @@ export type CreateBotRequest = components['schemas']['CreateBotRequest'];
 
 export type UpdateBotRequest = components['schemas']['UpdateBotRequest'];
 
+export type LLMEndpoint = components['schemas']['LLMEndpoint'];
+export type LLMEndpointList = components['schemas']['LLMEndpointList'];
+export type CreateLLMEndpointRequest =
+  components['schemas']['CreateLLMEndpointRequest'];
+export type UpdateLLMEndpointRequest =
+  components['schemas']['UpdateLLMEndpointRequest'];
+export type LLMEndpointModelList =
+  components['schemas']['LLMEndpointModelList'];
+
 export type EnvironmentStatus = 'creating' | 'running' | 'stopped' | 'error';
 
 export interface EnvironmentStats {

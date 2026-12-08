@@ -25,10 +25,14 @@ INSERT INTO bots (
     driver_type,
     reply_language,
     turn_timeout_minutes,
-    ask_before
+    ask_before,
+    llm_endpoint_id,
+    llm_context_window,
+    llm_image_input
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12::integer, 10), COALESCE($13::jsonb, '[]'::jsonb))
-RETURNING id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12::integer, 10), COALESCE($13::jsonb, '[]'::jsonb),
+    $14::uuid, $15::integer, $16::boolean)
+RETURNING id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project, llm_endpoint_id, llm_context_window, llm_image_input
 `
 
 type CreateBotParams struct {
@@ -45,6 +49,9 @@ type CreateBotParams struct {
 	ReplyLanguage      string      `json:"reply_language"`
 	TurnTimeoutMinutes pgtype.Int4 `json:"turn_timeout_minutes"`
 	AskBefore          []byte      `json:"ask_before"`
+	LlmEndpointID      pgtype.UUID `json:"llm_endpoint_id"`
+	LlmContextWindow   pgtype.Int4 `json:"llm_context_window"`
+	LlmImageInput      bool        `json:"llm_image_input"`
 }
 
 func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, error) {
@@ -62,6 +69,9 @@ func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, erro
 		arg.ReplyLanguage,
 		arg.TurnTimeoutMinutes,
 		arg.AskBefore,
+		arg.LlmEndpointID,
+		arg.LlmContextWindow,
+		arg.LlmImageInput,
 	)
 	var i Bot
 	err := row.Scan(
@@ -82,6 +92,9 @@ func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, erro
 		&i.TurnTimeoutMinutes,
 		&i.AskBefore,
 		&i.GoogleCloudProject,
+		&i.LlmEndpointID,
+		&i.LlmContextWindow,
+		&i.LlmImageInput,
 	)
 	return i, err
 }
@@ -105,7 +118,7 @@ func (q *Queries) DeleteBotByWorkspaceAndID(ctx context.Context, arg DeleteBotBy
 }
 
 const getBotByWorkspaceAndID = `-- name: GetBotByWorkspaceAndID :one
-SELECT id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project
+SELECT id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project, llm_endpoint_id, llm_context_window, llm_image_input
 FROM bots
 WHERE workspace_id = $1 AND id = $2
 `
@@ -136,12 +149,15 @@ func (q *Queries) GetBotByWorkspaceAndID(ctx context.Context, arg GetBotByWorksp
 		&i.TurnTimeoutMinutes,
 		&i.AskBefore,
 		&i.GoogleCloudProject,
+		&i.LlmEndpointID,
+		&i.LlmContextWindow,
+		&i.LlmImageInput,
 	)
 	return i, err
 }
 
 const listBotsByWorkspace = `-- name: ListBotsByWorkspace :many
-SELECT id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project
+SELECT id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project, llm_endpoint_id, llm_context_window, llm_image_input
 FROM bots
 WHERE workspace_id = $1
 ORDER BY created_at ASC, name ASC
@@ -174,6 +190,9 @@ func (q *Queries) ListBotsByWorkspace(ctx context.Context, workspaceID pgtype.UU
 			&i.TurnTimeoutMinutes,
 			&i.AskBefore,
 			&i.GoogleCloudProject,
+			&i.LlmEndpointID,
+			&i.LlmContextWindow,
+			&i.LlmImageInput,
 		); err != nil {
 			return nil, err
 		}
@@ -186,7 +205,7 @@ func (q *Queries) ListBotsByWorkspace(ctx context.Context, workspaceID pgtype.UU
 }
 
 const lockBotByWorkspaceAndID = `-- name: LockBotByWorkspaceAndID :one
-SELECT id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project
+SELECT id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project, llm_endpoint_id, llm_context_window, llm_image_input
 FROM bots
 WHERE workspace_id = $1 AND id = $2
 FOR NO KEY UPDATE
@@ -218,6 +237,9 @@ func (q *Queries) LockBotByWorkspaceAndID(ctx context.Context, arg LockBotByWork
 		&i.TurnTimeoutMinutes,
 		&i.AskBefore,
 		&i.GoogleCloudProject,
+		&i.LlmEndpointID,
+		&i.LlmContextWindow,
+		&i.LlmImageInput,
 	)
 	return i, err
 }
@@ -235,9 +257,12 @@ SET name = $3,
     reply_language = $11,
     turn_timeout_minutes = COALESCE($12::integer, turn_timeout_minutes),
     ask_before = COALESCE($13::jsonb, ask_before),
+    llm_endpoint_id = $14::uuid,
+    llm_context_window = $15::integer,
+    llm_image_input = $16::boolean,
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2
-RETURNING id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project
+RETURNING id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project, llm_endpoint_id, llm_context_window, llm_image_input
 `
 
 type UpdateBotByWorkspaceAndIDParams struct {
@@ -254,6 +279,9 @@ type UpdateBotByWorkspaceAndIDParams struct {
 	ReplyLanguage      string      `json:"reply_language"`
 	TurnTimeoutMinutes pgtype.Int4 `json:"turn_timeout_minutes"`
 	AskBefore          []byte      `json:"ask_before"`
+	LlmEndpointID      pgtype.UUID `json:"llm_endpoint_id"`
+	LlmContextWindow   pgtype.Int4 `json:"llm_context_window"`
+	LlmImageInput      bool        `json:"llm_image_input"`
 }
 
 func (q *Queries) UpdateBotByWorkspaceAndID(ctx context.Context, arg UpdateBotByWorkspaceAndIDParams) (Bot, error) {
@@ -271,6 +299,9 @@ func (q *Queries) UpdateBotByWorkspaceAndID(ctx context.Context, arg UpdateBotBy
 		arg.ReplyLanguage,
 		arg.TurnTimeoutMinutes,
 		arg.AskBefore,
+		arg.LlmEndpointID,
+		arg.LlmContextWindow,
+		arg.LlmImageInput,
 	)
 	var i Bot
 	err := row.Scan(
@@ -291,6 +322,9 @@ func (q *Queries) UpdateBotByWorkspaceAndID(ctx context.Context, arg UpdateBotBy
 		&i.TurnTimeoutMinutes,
 		&i.AskBefore,
 		&i.GoogleCloudProject,
+		&i.LlmEndpointID,
+		&i.LlmContextWindow,
+		&i.LlmImageInput,
 	)
 	return i, err
 }

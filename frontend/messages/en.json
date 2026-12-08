@@ -377,7 +377,8 @@
       "google": "agy · Google Antigravity",
       "google-acp": "agy · ACP with Google sign-in",
       "google-cloud": "agy · Google Cloud (Pay-per-use)",
-      "openrouter": "Pi · OpenRouter"
+      "openrouter": "Pi · OpenRouter",
+      "openai-compatible": "Pi · OpenAI-compatible endpoint"
     },
     "languages": {
       "en": "English (en)",
@@ -389,7 +390,23 @@
       "ariaLabel": "Bot configuration sections",
       "general": "General",
       "secrets": "Secrets & network"
-    }
+    },
+    "endpointLabel": "LLM endpoint",
+    "chooseEndpoint": "Choose an endpoint",
+    "endpointsLoading": "Loading LLM endpoints…",
+    "endpointsError": "Could not load LLM endpoints.",
+    "endpointsEmpty": "No LLM endpoints yet. Owners and admins add them under Workspace settings → Integrations.",
+    "openLLMEndpoints": "Open LLM endpoints",
+    "endpointModelsLoading": "Loading models from the endpoint…",
+    "endpointModelsError": "The endpoint did not return its models. Priced models are still listed.",
+    "endpointModelUnpriced": "{model} (no price)",
+    "endpointModelNeedsPrice": "Add a price for this model under provider openai-compatible before you can select it. Local models can use a price of 0.",
+    "contextWindowLabel": "Context window (tokens)",
+    "contextWindowHelp": "Match the context length the server loads the model with. Leave empty for 32768.",
+    "contextWindowInvalid": "Use a whole number from 2048 to 2000000.",
+    "imageInputLabel": "Model accepts images",
+    "imageInputHelp": "Turn this on for vision models so the bot can read desktop screenshots. Text-only models get a short note instead.",
+    "openAICompatibleHelp": "Pi runs in the bot computer and reaches the endpoint only through the egress proxy. The endpoint’s address and key never enter the bot computer."
   },
   "secrets": {
     "eyebrow": "Secrets & egress network",
@@ -778,7 +795,7 @@
       "members": "Members & access",
       "budgets": "Budgets & model prices",
       "secrets": "Workspace secrets",
-      "integrations": "MCP servers & GitLab",
+      "integrations": "LLM endpoints & integrations",
       "guardrails": "LLM guardrails",
       "sandboxAccess": "Sandbox access",
       "audit": "Audit log"
@@ -2218,5 +2235,42 @@
     "loadError": "Could not load Git changes from the bot sandbox.",
     "loading": "Loading Git changes…",
     "renamedFrom": "Renamed from {oldPath}"
+  },
+  "llmEndpoints": {
+    "title": "LLM endpoints",
+    "description": "Connect OpenAI-compatible model servers such as LM Studio, Ollama, llama.cpp or vLLM. Bots with the agent “Pi · OpenAI-compatible endpoint” use them through their egress proxy, so the address and key never enter a bot computer.",
+    "loading": "Loading LLM endpoints…",
+    "empty": "No LLM endpoints yet.",
+    "addTitle": "Add LLM endpoint",
+    "name": "Endpoint name",
+    "namePlaceholder": "LM Studio on my Mac",
+    "baseUrl": "Base URL",
+    "baseUrlHint": "The OpenAI-compatible base URL, for example http://localhost:1234/v1 for LM Studio or http://localhost:11434/v1 for Ollama. localhost means the machine that runs Docker.",
+    "apiKey": "API key (optional)",
+    "apiKeyHint": "Only needed if the server requires one. The key is write-only and sent as a bearer token.",
+    "replaceKey": "New API key",
+    "replaceKeyHint": "Leave empty to keep the stored key.",
+    "clearKey": "Remove the stored API key",
+    "keyStored": "API key stored",
+    "noKey": "No API key",
+    "botCount": "{count, plural, =0 {No bots use it} one {# bot uses it} other {# bots use it}}",
+    "add": "Add endpoint",
+    "edit": "Edit",
+    "editNamed": "Edit {name}",
+    "save": "Save endpoint",
+    "cancel": "Cancel",
+    "remove": "Remove",
+    "removeNamed": "Remove {name}",
+    "inUseHint": "Switch its bots to another endpoint or agent before removing it.",
+    "test": "Test connection",
+    "testNamed": "Test connection to {name}",
+    "testing": "Testing…",
+    "testSucceeded": "{count, plural, =0 {Connected, but the endpoint lists no models.} one {Connected. # model available:} other {Connected. # models available:}}",
+    "testFailed": "The endpoint did not answer with a model list. Check that the server runs, listens on the network Docker can reach, and accepts the key.",
+    "error": "Could not load or update LLM endpoints.",
+    "errorConflict": "An endpoint with this name already exists.",
+    "errorInUse": "Bots still use this endpoint.",
+    "errorValidation": "Check the name, the base URL and the key. Link-local, metadata and multicast addresses are not allowed.",
+    "networkNotice": "Endpoints may point at your own machine or private network. Only owners and admins can add them, and bots can only send chat completion requests to them."
   }
 }

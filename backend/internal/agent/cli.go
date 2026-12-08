@@ -45,6 +45,10 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 	if !req.AgyGoogleCloud && req.GoogleCloudProject != "" {
 		return status.Error(codes.InvalidArgument, "Google Cloud project requires Google Cloud mode")
 	}
+	piEndpoint, err := piEndpointFromRequest(req)
+	if err != nil {
+		return err
+	}
 	timeout := bots.DefaultTurnTimeout
 	// gRPC carries the worker's per-turn deadline. Keep an agent-side cap
 	// for callers without one or with a deadline beyond the supported limit.
@@ -74,11 +78,15 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 		}
 		args = append(args, "-")
 	case "pi":
-		if !bots.ValidOpenRouterModel(req.Model) || (req.SessionId != "" && !piSessionID.MatchString(req.SessionId)) {
+		validModel := bots.ValidOpenRouterModel(req.Model)
+		if piEndpoint != nil {
+			validModel = bots.ValidEndpointModel(req.Model)
+		}
+		if !validModel || (req.SessionId != "" && !piSessionID.MatchString(req.SessionId)) {
 			return status.Error(codes.InvalidArgument, "invalid Pi model or session")
 		}
 		args = []string{"--mode", "json", "--offline", "--no-approve", "--no-extensions", "--extension", "builtin:mcp",
-			"--no-skills", "--no-prompt-templates", "--provider", "openrouter", "--api-key", "botbox-placeholder",
+			"--no-skills", "--no-prompt-templates", "--provider", piProviderID(piEndpoint), "--api-key", "botbox-placeholder",
 			"--session-dir", filepath.Join(s.homeDir, ".botbox", "pi-sessions")}
 		if req.SessionId != "" {
 			args = append(args, "--session-id", req.SessionId)
@@ -128,7 +136,7 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 			return status.Error(codes.Internal, "cannot prepare Pi configuration")
 		}
 		defer func() { _ = os.RemoveAll(piConfig) }()
-		if err := writePiConfig(piConfig, proxy, assignedSlugs); err != nil {
+		if err := writePiConfig(piConfig, proxy, assignedSlugs, piEndpoint); err != nil {
 			return status.Error(codes.Internal, "cannot prepare Pi configuration")
 		}
 	} else if configPath, mcpErr := InstallBotMCPServers(req.Cli, s.homeDir, assignedSlugs); mcpErr == nil && req.Cli == "claude" && configPath != "" {
@@ -137,8 +145,9 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 	if req.Model != "" {
 		model := req.Model
 		if req.Cli == "pi" {
-			// Pi consumes the first provider prefix. Preserve OpenRouter IDs such as openrouter/auto.
-			model = "openrouter/" + model
+			// Pi consumes the first provider prefix. Preserve IDs that contain
+			// slashes, such as openrouter/auto or thinkingmachines/inkling-2-mini.
+			model = piProviderID(piEndpoint) + "/" + model
 		}
 		args = append(args, "--model", model)
 	}

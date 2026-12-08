@@ -439,6 +439,118 @@ printf '%s\n' '{"type":"agent_settled","aborted":false}'
 	}
 }
 
+func TestPiUsesManagedOpenAICompatibleEndpointConfiguration(t *testing.T) {
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}`))
+	}))
+	defer proxy.Close()
+	t.Setenv("HTTP_PROXY", proxy.URL)
+	t.Setenv("OPENAI_BASE_URL", "http://192.168.1.20:1234/v1")
+	t.Setenv("OPENAI_API_KEY", "host-secret")
+
+	home := t.TempDir()
+	captured := filepath.Join(home, "captured-models.json")
+	binary := filepath.Join(home, "fake-pi")
+	script := `#!/bin/sh
+set -eu
+[ -z "${OPENAI_API_KEY:-}" ]
+[ -z "${OPENAI_BASE_URL:-}" ]
+cp "$PI_CODING_AGENT_DIR/models.json" "` + captured + `"
+printf '%s\n' "$*" > "` + captured + `.args"
+printf '%s\n' '{"type":"agent_settled","aborted":false}'
+`
+	//nolint:gosec // the process is an executable fixture under the test home
+	if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	server := agent.NewServerWithOptions(agent.ServerOptions{HomeDir: home, CLIBinaries: map[string]string{"pi": binary}})
+	for _, tc := range []struct {
+		name          string
+		req           *agentv1.RunCLIRequest
+		contextWindow int
+		maxTokens     int
+		input         string
+	}{
+		{"defaults", &agentv1.RunCLIRequest{Model: "qwen2.5-coder:7b"}, 32768, 8192, `["text"]`},
+		{"vision model", &agentv1.RunCLIRequest{Model: "thinkingmachines/inkling-2-mini", ContextWindow: 262144, ImageInput: true}, 262144, 16384, `["text","image"]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.req.Cli, tc.req.Prompt, tc.req.PiProvider = "pi", "fixture prompt", "openai-compatible"
+			stream := &fakeCLIStream{ctx: context.Background()}
+			if err := server.RunCLI(tc.req, stream); err != nil {
+				t.Fatal(err)
+			}
+			if last := stream.frames[len(stream.frames)-1]; !last.Exited || last.ExitCode != 0 {
+				t.Fatalf("unexpected Pi subprocess frames: %v", stream.frames)
+			}
+			raw, err := os.ReadFile(captured) //nolint:gosec // test fixture path
+			if err != nil {
+				t.Fatal(err)
+			}
+			var cfg struct {
+				Providers map[string]struct {
+					BaseURL string         `json:"baseUrl"`
+					API     string         `json:"api"`
+					APIKey  string         `json:"apiKey"`
+					Compat  map[string]any `json:"compat"`
+					Models  []struct {
+						ID            string          `json:"id"`
+						ContextWindow int             `json:"contextWindow"`
+						MaxTokens     int             `json:"maxTokens"`
+						Input         json.RawMessage `json:"input"`
+					} `json:"models"`
+				} `json:"providers"`
+			}
+			if err := json.Unmarshal(raw, &cfg); err != nil {
+				t.Fatal(err)
+			}
+			provider, ok := cfg.Providers["openai-compatible"]
+			if len(cfg.Providers) != 1 || !ok {
+				t.Fatalf("providers = %s", raw)
+			}
+			// The sandbox only knows the proxy route and a placeholder key.
+			if provider.BaseURL != proxy.URL+"/llm/openai-compatible" || provider.API != "openai-completions" || provider.APIKey != "botbox-placeholder" {
+				t.Fatalf("provider = %+v", provider)
+			}
+			if strings.Contains(string(raw), "192.168.1.20") || strings.Contains(string(raw), "host-secret") {
+				t.Fatal("host endpoint or key reached the Pi configuration")
+			}
+			if provider.Compat["supportsDeveloperRole"] != false || provider.Compat["maxTokensField"] != "max_tokens" || provider.Compat["supportsUsageInStreaming"] != true {
+				t.Fatalf("compat = %v", provider.Compat)
+			}
+			if len(provider.Models) != 1 || provider.Models[0].ID != tc.req.Model || provider.Models[0].ContextWindow != tc.contextWindow ||
+				provider.Models[0].MaxTokens != tc.maxTokens || string(provider.Models[0].Input) != tc.input {
+				t.Fatalf("models = %+v", provider.Models)
+			}
+			args, err := os.ReadFile(captured + ".args") //nolint:gosec // test fixture path
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(args), "--provider openai-compatible --api-key botbox-placeholder") ||
+				!strings.HasSuffix(strings.TrimSpace(string(args)), "--model openai-compatible/"+tc.req.Model) {
+				t.Fatalf("args = %s", args)
+			}
+		})
+	}
+	for _, invalid := range []*agentv1.RunCLIRequest{
+		{Cli: "pi", Prompt: "p", PiProvider: "openai-compatible"},
+		{Cli: "pi", Prompt: "p", PiProvider: "openai-compatible", Model: "bad model"},
+		{Cli: "pi", Prompt: "p", PiProvider: "openai-compatible", Model: "m\n--provider"},
+		{Cli: "pi", Prompt: "p", PiProvider: "openai-compatible", Model: "m", ContextWindow: 1024},
+		{Cli: "pi", Prompt: "p", PiProvider: "openai-compatible", Model: "m", ContextWindow: 3000000},
+		{Cli: "pi", Prompt: "p", PiProvider: "lmstudio", Model: "m"},
+		{Cli: "pi", Prompt: "p", Model: "openrouter/auto", ContextWindow: 32768},
+		{Cli: "pi", Prompt: "p", Model: "openrouter/auto", ImageInput: true},
+		{Cli: "codex", Prompt: "p", PiProvider: "openai-compatible", Model: "m"},
+		{Cli: "claude", Prompt: "p", PiProvider: "openrouter", Model: "m"},
+	} {
+		if err := server.RunCLI(invalid, &fakeCLIStream{ctx: context.Background()}); status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("invalid request %v accepted: %v", invalid, err)
+		}
+	}
+}
+
 func TestAgyGoogleCloudUsesADCEndpointsAndRejectsInvalidInputs(t *testing.T) {
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

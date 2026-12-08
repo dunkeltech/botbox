@@ -6,6 +6,7 @@ import type {
   Bot,
   BotListResponse,
   CreateBotRequest,
+  CreateLLMEndpointRequest,
   CreateSecretRequest,
   CreatedInvitationResponse,
   CreateInvitationRequest,
@@ -20,6 +21,9 @@ import type {
   FileListResponse,
   InvitationListResponse,
   InvitationPreviewResponse,
+  LLMEndpoint,
+  LLMEndpointList,
+  LLMEndpointModelList,
   LoginRequest,
   MeResponse,
   ModelPriceListResponse,
@@ -34,6 +38,7 @@ import type {
   TerminalExecResponse,
   UpdateBotRequest,
   UpdateEgressPolicyRequest,
+  UpdateLLMEndpointRequest,
   UpdateWorkspaceRequest,
   UpdateMemberRoleRequest,
   UpdateSecretRequest,
@@ -388,6 +393,61 @@ export function setModelPrice(
   return requestJson<{ saved: boolean }>(
     `/api/workspaces/${encodeURIComponent(workspaceId)}/model-prices`,
     { method: 'PUT', body },
+  );
+}
+
+function llmEndpointsPath(workspaceId: string, endpointId?: string): string {
+  const base = `/api/workspaces/${encodeURIComponent(workspaceId)}/llm-endpoints`;
+  return endpointId ? `${base}/${encodeURIComponent(endpointId)}` : base;
+}
+
+/** Lists the workspace's OpenAI-compatible model endpoints. API keys are never returned. */
+export function listLLMEndpoints(
+  workspaceId: string,
+): Promise<LLMEndpointList> {
+  return requestJson<LLMEndpointList>(llmEndpointsPath(workspaceId));
+}
+
+/** Registers an OpenAI-compatible model endpoint; owners and admins only. */
+export function createLLMEndpoint(
+  workspaceId: string,
+  body: CreateLLMEndpointRequest,
+): Promise<LLMEndpoint> {
+  return requestJson<LLMEndpoint>(llmEndpointsPath(workspaceId), {
+    method: 'POST',
+    body,
+  });
+}
+
+/** Renames an endpoint, changes its URL, or replaces or clears its write-only API key. */
+export function updateLLMEndpoint(
+  workspaceId: string,
+  endpointId: string,
+  body: UpdateLLMEndpointRequest,
+): Promise<LLMEndpoint> {
+  return requestJson<LLMEndpoint>(llmEndpointsPath(workspaceId, endpointId), {
+    method: 'PATCH',
+    body,
+  });
+}
+
+/** Removes an endpoint. The API refuses while bots still use it. */
+export function deleteLLMEndpoint(
+  workspaceId: string,
+  endpointId: string,
+): Promise<void> {
+  return requestJson<void>(llmEndpointsPath(workspaceId, endpointId), {
+    method: 'DELETE',
+  });
+}
+
+/** Reads the model IDs that an endpoint currently offers through its /models route. */
+export function listLLMEndpointModels(
+  workspaceId: string,
+  endpointId: string,
+): Promise<LLMEndpointModelList> {
+  return requestJson<LLMEndpointModelList>(
+    `${llmEndpointsPath(workspaceId, endpointId)}/models`,
   );
 }
 

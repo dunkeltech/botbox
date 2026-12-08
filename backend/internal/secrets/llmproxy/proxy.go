@@ -61,6 +61,10 @@ const (
 	ProviderGoogle      = "google"
 	ProviderGoogleCloud = "google-cloud"
 	ProviderOpenRouter  = "openrouter"
+	// ProviderOpenAICompatible routes to the bot's workspace LLM endpoint,
+	// such as LM Studio or Ollama. Paths are relative to the endpoint's base
+	// URL, so only /chat/completions is a model request (ADR-0059).
+	ProviderOpenAICompatible = "openai-compatible"
 
 	AuthKindAnthropicKey  = "anthropic_key"
 	AuthKindBearer        = "bearer"
@@ -69,6 +73,9 @@ const (
 	AuthKindOAuthRefresh  = "oauth_refresh"
 	AuthKindGoogleAPIKey  = "google_api_key"
 	AuthKindGoogleCloudSA = "google_cloud_sa"
+	// AuthKindNone forwards without a credential. Only an OpenAI-compatible
+	// endpoint without an API key may use it.
+	AuthKindNone = "none"
 )
 
 // SecretConfig holds the upstream base URL and credential material stored outside the sandbox.
@@ -139,6 +146,11 @@ type Options struct {
 	Logger              *slog.Logger
 	// Now replaces the clock in tests.
 	Now func() time.Time
+
+	// EndpointClient reaches workspace LLM endpoints, which may be private. It
+	// must dial through llmendpoints.NewHTTPClient; requests on that route
+	// fail closed when it is nil, so they never fall back to Client.
+	EndpointClient *http.Client
 }
 
 type errorEnvelope struct {
@@ -304,6 +316,9 @@ func (h *proxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		outReq.Header.Set("anthropic-beta", beta+"oauth-2025-04-20")
 	}
 	upstreamClient := opts.Client
+	if provider == ProviderOpenAICompatible {
+		upstreamClient = opts.EndpointClient
+	}
 	if planProtocol {
 		withoutRedirects := *opts.Client
 		withoutRedirects.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -374,7 +389,7 @@ func parseLLMPath(path string) (provider, upstreamPath string, ok bool) {
 
 func isSupportedProvider(provider string) bool {
 	switch provider {
-	case ProviderAnthropic, ProviderOpenAI, ProviderOpenAIPlan, ProviderGoogle, ProviderOpenRouter:
+	case ProviderAnthropic, ProviderOpenAI, ProviderOpenAIPlan, ProviderGoogle, ProviderOpenRouter, ProviderOpenAICompatible:
 		return true
 	default:
 		return false
@@ -399,6 +414,9 @@ func injectCredential(ctx context.Context, h http.Header, cfg *SecretConfig, exc
 		return nil
 	case AuthKindBearer, AuthKindClaudeOAuth, AuthKindOpenAIPlan:
 		h.Set("Authorization", "Bearer "+cfg.SecretValue)
+		return nil
+	case AuthKindNone:
+		// The placeholder headers are already stripped; the endpoint takes no key.
 		return nil
 	case AuthKindOAuthRefresh:
 		if exchange == nil {
@@ -491,6 +509,8 @@ func meteredPath(provider, path string) bool {
 		return path == "/v1/responses" || path == "/v1/chat/completions"
 	case ProviderOpenRouter:
 		return path == "/v1/chat/completions" || path == "/v1/messages"
+	case ProviderOpenAICompatible:
+		return path == "/chat/completions"
 	case ProviderAnthropic:
 		return path == "/v1/messages" || path == "/v1/messages/count_tokens"
 	case ProviderGoogle:

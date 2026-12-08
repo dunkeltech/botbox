@@ -109,6 +109,11 @@ func ProxyAdmissionWithMetrics(pool *pgxpool.Pool, workspaceID, botID uuid.UUID,
 					// Pi can resolve model patterns fuzzily. Meter only the exact saved OpenRouter ID.
 					return nil, errors.New("OpenRouter model is not configured for bot")
 				}
+				if provider == llmproxy.ProviderOpenAICompatible && model != config.LlmModel {
+					// An endpoint can serve many models under one price key, so
+					// only the saved model is admitted and priced (ADR-0059).
+					return nil, errors.New("endpoint model is not configured for bot")
+				}
 			}
 		}
 
