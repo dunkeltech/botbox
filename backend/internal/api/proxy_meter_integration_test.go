@@ -245,14 +245,14 @@ func TestPhase4ClaudeSubscriptionMetersTokensWithoutAPICost(t *testing.T) {
 	if calls != 2 {
 		t.Fatalf("provider calls=%d", calls)
 	}
-	var count, subscriptions int
+	var count, subscriptions, anthropicCount int
 	var input, output int64
 	var cost pgtype.Int8
-	if err = h.pool.QueryRow(context.Background(), "SELECT count(*),count(*) FILTER(WHERE billing_kind='subscription'),sum(input_tokens)::bigint,sum(output_tokens)::bigint,sum(cost_micros)::bigint FROM usage_records WHERE workspace_id=$1 AND bot_id=$2", ws, bot.Id).Scan(&count, &subscriptions, &input, &output, &cost); err != nil {
+	if err = h.pool.QueryRow(context.Background(), "SELECT count(*),count(*) FILTER(WHERE billing_kind='subscription'),count(*) FILTER(WHERE provider='anthropic'),sum(input_tokens)::bigint,sum(output_tokens)::bigint,sum(cost_micros)::bigint FROM usage_records WHERE workspace_id=$1 AND bot_id=$2", ws, bot.Id).Scan(&count, &subscriptions, &anthropicCount, &input, &output, &cost); err != nil {
 		t.Fatal(err)
 	}
-	if count != 2 || subscriptions != 2 || input != 24 || output != 6 || cost.Valid {
-		t.Fatalf("count=%d subscription=%d input=%d output=%d cost=%+v", count, subscriptions, input, output, cost)
+	if count != 2 || subscriptions != 2 || anthropicCount != 2 || input != 24 || output != 6 || cost.Valid {
+		t.Fatalf("count=%d subscription=%d anthropic=%d input=%d output=%d cost=%+v", count, subscriptions, anthropicCount, input, output, cost)
 	}
 	if err = budgets.CheckSerialized(context.Background(), h.pool, ws, bot.Id, h.clock.Now()); err != nil {
 		t.Fatalf("tokens-only usage treated as missing billing: %v", err)

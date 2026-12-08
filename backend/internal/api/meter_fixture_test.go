@@ -5,6 +5,7 @@ package api_test
 import (
 	"context"
 
+	"github.com/dunkeltech/botbox/backend/internal/bots"
 	"github.com/dunkeltech/botbox/backend/internal/engine"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/google/uuid"
@@ -14,6 +15,10 @@ import (
 // recordMeteredFixture substitutes for proxy settlement in tests of chat and
 // group behavior. The token and monetary accounting path has its own tests.
 func recordMeteredFixture(ctx context.Context, h *testHarness, s engine.Session, cost int64, known bool) error {
+	_, provider := bots.RunnerForProvider(s.Bot.LlmProvider)
+	if provider == "" {
+		provider = s.Bot.LlmProvider
+	}
 	return h.queries.RecordTurnUsage(ctx, db.RecordTurnUsageParams{
 		WorkspaceID: pgtype.UUID{Bytes: s.WorkspaceID, Valid: true},
 		BotID:       pgtype.UUID{Bytes: s.BotID, Valid: true},
@@ -21,6 +26,7 @@ func recordMeteredFixture(ctx context.Context, h *testHarness, s engine.Session,
 		RequestID:   pgtype.UUID{Bytes: uuid.New(), Valid: true},
 		Source:      "proxy_meter",
 		BillingKind: "metered",
+		Provider:    provider,
 		Model:       s.Bot.LlmModel,
 		CostMicros:  pgtype.Int8{Int64: cost, Valid: known},
 		CreatedAt:   pgtype.Timestamptz{Time: h.clock.Now(), Valid: true},

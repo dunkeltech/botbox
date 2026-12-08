@@ -30,7 +30,7 @@ func (s *server) handleListUnresolvedSubscriptionUsage(w http.ResponseWriter, r 
 	for _, row := range rows {
 		out = append(out, api.UnresolvedSubscriptionUsage{
 			RequestId: fromPGUUID(row.RequestID), BotName: row.BotName,
-			Model: row.Model, CreatedAt: row.CreatedAt.Time.UTC(),
+			Provider: row.Provider, Model: row.Model, CreatedAt: row.CreatedAt.Time.UTC(),
 		})
 	}
 	writeJSON(w, s.logger, http.StatusOK, out)

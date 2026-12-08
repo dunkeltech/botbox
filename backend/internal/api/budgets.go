@@ -73,7 +73,7 @@ func (s *server) handleBudgetSummary(w http.ResponseWriter, r *http.Request) {
 	}
 	usage := make([]apigen.SubscriptionUsage, 0, len(subTotals))
 	for _, total := range subTotals {
-		usage = append(usage, apigen.SubscriptionUsage{Model: total.Model, Period: apigen.SubscriptionUsagePeriod(total.Period),
+		usage = append(usage, apigen.SubscriptionUsage{Provider: total.Provider, Model: total.Model, Period: apigen.SubscriptionUsagePeriod(total.Period),
 			InputTokens: total.InputTokens, OutputTokens: total.OutputTokens, CacheTokens: total.CacheTokens,
 			InternalChargeMicros: total.InternalChargeMicros, UnknownRequests: total.UnknownRequests})
 	}

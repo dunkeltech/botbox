@@ -16,6 +16,12 @@ import type { components } from '@/types/openapi.gen';
 
 type Adjustment = components['schemas']['ReconcileSubscriptionUsageRequest'];
 
+function isReconcilableProvider(
+  value: unknown,
+): value is Adjustment['provider'] {
+  return value === 'openai' || value === 'anthropic' || value === 'google';
+}
+
 function tokenCount(form: FormData, field: string): number {
   const value = form.get(field);
   return typeof value === 'string' && /^\d+$/.test(value)
@@ -68,7 +74,7 @@ export function SubscriptionReconciliationPanel({
     const outputTokens = tokenCount(data, 'outputTokens');
     const cacheTokens = tokenCount(data, 'cacheTokens');
     if (
-      (provider !== 'openai' && provider !== 'anthropic') ||
+      !isReconcilableProvider(provider) ||
       (basis !== 'provider_report' && basis !== 'operator_estimate') ||
       ![inputTokens, outputTokens, cacheTokens].every(Number.isSafeInteger) ||
       cacheTokens > inputTokens
@@ -108,6 +114,7 @@ export function SubscriptionReconciliationPanel({
               <span className="text-[14px] text-ink">
                 {t('request', {
                   bot: row.botName,
+                  provider: row.provider,
                   model: row.model,
                   time: format.dateTime(new Date(row.createdAt), {
                     dateStyle: 'medium',
@@ -149,13 +156,18 @@ export function SubscriptionReconciliationPanel({
               label={t('provider')}
               name="provider"
               required
-              defaultValue=""
+              defaultValue={
+                isReconcilableProvider(selected.provider)
+                  ? selected.provider
+                  : ''
+              }
             >
               <option value="" disabled>
                 {t('chooseProvider')}
               </option>
               <option value="openai">{t('openai')}</option>
               <option value="anthropic">{t('anthropic')}</option>
+              <option value="google">{t('google')}</option>
             </Select>
             <Select label={t('basis')} name="basis" required defaultValue="">
               <option value="" disabled>

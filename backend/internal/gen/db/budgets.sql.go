@@ -340,7 +340,14 @@ WITH periods AS (
     UNION ALL SELECT 'week'::text
     UNION ALL SELECT 'month'::text
 )
-SELECT u.model, period.name AS period,
+SELECT COALESCE(NULLIF(u.provider, ''), CASE b.llm_provider
+           WHEN 'claude' THEN 'anthropic'
+           WHEN 'codex' THEN 'openai'
+           WHEN 'agy' THEN 'google'
+           WHEN 'google-acp' THEN 'google'
+           ELSE b.llm_provider
+       END)::text AS provider,
+       u.model, period.name AS period,
        sum(u.input_tokens)::bigint AS input_tokens,
        sum(u.output_tokens)::bigint AS output_tokens,
        sum(u.cache_tokens)::bigint AS cache_tokens,
@@ -348,6 +355,7 @@ SELECT u.model, period.name AS period,
        count(*) FILTER (WHERE u.usage_known IS FALSE OR
            (u.usage_known IS NULL AND u.input_tokens = 0 AND u.output_tokens = 0))::bigint AS unknown_requests
 FROM usage_records u
+JOIN bots b ON b.workspace_id = u.workspace_id AND b.id = u.bot_id
 CROSS JOIN periods period
 WHERE u.workspace_id = $1
   AND ($2::uuid IS NULL OR u.bot_id = $2)
@@ -356,7 +364,7 @@ WHERE u.workspace_id = $1
       WHEN period.name = '5h' THEN $3::timestamptz - interval '5 hours'
       ELSE date_trunc(period.name, $3::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
   END
-GROUP BY period.name, u.model ORDER BY period.name, u.model
+GROUP BY period.name, 1, u.model ORDER BY period.name, 1, u.model
 `
 
 type ListSubscriptionUsageParams struct {
@@ -366,6 +374,7 @@ type ListSubscriptionUsageParams struct {
 }
 
 type ListSubscriptionUsageRow struct {
+	Provider             string `json:"provider"`
 	Model                string `json:"model"`
 	Period               string `json:"period"`
 	InputTokens          int64  `json:"input_tokens"`
@@ -385,6 +394,7 @@ func (q *Queries) ListSubscriptionUsage(ctx context.Context, arg ListSubscriptio
 	for rows.Next() {
 		var i ListSubscriptionUsageRow
 		if err := rows.Scan(
+			&i.Provider,
 			&i.Model,
 			&i.Period,
 			&i.InputTokens,
@@ -404,7 +414,15 @@ func (q *Queries) ListSubscriptionUsage(ctx context.Context, arg ListSubscriptio
 }
 
 const listUnresolvedSubscriptionUsage = `-- name: ListUnresolvedSubscriptionUsage :many
-SELECT u.request_id, u.model, u.created_at, b.name AS bot_name
+SELECT u.request_id,
+       COALESCE(NULLIF(u.provider, ''), CASE b.llm_provider
+           WHEN 'claude' THEN 'anthropic'
+           WHEN 'codex' THEN 'openai'
+           WHEN 'agy' THEN 'google'
+           WHEN 'google-acp' THEN 'google'
+           ELSE b.llm_provider
+       END)::text AS provider,
+       u.model, u.created_at, b.name AS bot_name
 FROM usage_records u
 JOIN bots b ON b.workspace_id = u.workspace_id AND b.id = u.bot_id
 WHERE u.workspace_id = $1 AND u.source = 'proxy_meter'
@@ -416,6 +434,7 @@ LIMIT 100
 
 type ListUnresolvedSubscriptionUsageRow struct {
 	RequestID pgtype.UUID        `json:"request_id"`
+	Provider  string             `json:"provider"`
 	Model     string             `json:"model"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	BotName   string             `json:"bot_name"`
@@ -432,6 +451,7 @@ func (q *Queries) ListUnresolvedSubscriptionUsage(ctx context.Context, workspace
 		var i ListUnresolvedSubscriptionUsageRow
 		if err := rows.Scan(
 			&i.RequestID,
+			&i.Provider,
 			&i.Model,
 			&i.CreatedAt,
 			&i.BotName,
@@ -512,8 +532,8 @@ func (q *Queries) ReconcileSubscriptionUsage(ctx context.Context, arg ReconcileS
 }
 
 const recordTurnUsage = `-- name: RecordTurnUsage :exec
-INSERT INTO usage_records(workspace_id,bot_id,turn_id,request_id,source,model,input_tokens,output_tokens,cache_tokens,cost_micros,created_at,billing_kind,subscription_budgeted)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,COALESCE(NULLIF($12::text,''),'metered'),$13) ON CONFLICT(workspace_id,request_id) DO NOTHING
+INSERT INTO usage_records(workspace_id,bot_id,turn_id,request_id,source,provider,model,input_tokens,output_tokens,cache_tokens,cost_micros,created_at,billing_kind,subscription_budgeted)
+VALUES($1,$2,$3,$4,$5,COALESCE($12::text,''),$6,$7,$8,$9,$10,$11,COALESCE(NULLIF($13::text,''),'metered'),$14) ON CONFLICT(workspace_id,request_id) DO NOTHING
 `
 
 type RecordTurnUsageParams struct {
@@ -528,6 +548,7 @@ type RecordTurnUsageParams struct {
 	CacheTokens          int64              `json:"cache_tokens"`
 	CostMicros           pgtype.Int8        `json:"cost_micros"`
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	Provider             string             `json:"provider"`
 	BillingKind          string             `json:"billing_kind"`
 	SubscriptionBudgeted bool               `json:"subscription_budgeted"`
 }
@@ -545,6 +566,7 @@ func (q *Queries) RecordTurnUsage(ctx context.Context, arg RecordTurnUsageParams
 		arg.CacheTokens,
 		arg.CostMicros,
 		arg.CreatedAt,
+		arg.Provider,
 		arg.BillingKind,
 		arg.SubscriptionBudgeted,
 	)

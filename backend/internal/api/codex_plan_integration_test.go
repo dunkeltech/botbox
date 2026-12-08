@@ -262,6 +262,11 @@ FROM usage_records WHERE workspace_id=$1 AND bot_id=$2 AND turn_id IS NULL AND c
 		len(summary.Budgets) != 1 || summary.Budgets[0].SpentMicros != 23 || !summary.Budgets[0].Exceeded {
 		t.Fatalf("summary %+v", summary)
 	}
+	for _, entry := range *summary.SubscriptionUsage {
+		if entry.Provider != "openai" || entry.Model != "fixture" {
+			t.Fatalf("unexpected subscription usage entry: %+v", entry)
+		}
+	}
 	var wsSummary apigen.BudgetSummary
 	do("GET", base+"/budgets", nil, token, 200).decode(t, &wsSummary)
 	if wsSummary.SpendTodayMicros != 0 || wsSummary.SpendThisWeekMicros != 0 ||

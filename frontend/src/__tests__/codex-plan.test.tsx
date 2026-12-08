@@ -51,6 +51,7 @@ it('validates cached input and reconciles a request with an explicitly estimated
                 {
                   requestId: 'request-1',
                   botName: 'Mace Windu',
+                  provider: 'openai',
                   model: 'gpt-fixture',
                   createdAt: '2026-11-19T19:46:47Z',
                 },
@@ -66,10 +67,11 @@ it('validates cached input and reconciles a request with an explicitly estimated
   });
   vi.stubGlobal('fetch', fetch);
   renderPanel(<SubscriptionReconciliationPanel workspaceId="ws" />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Reconcile' }));
-  fireEvent.change(screen.getByLabelText('Provider'), {
-    target: { value: 'openai' },
-  });
+  expect(
+    await screen.findByText(/Mace Windu · openai \/ gpt-fixture ·/),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Reconcile' }));
+  expect(screen.getByLabelText('Provider')).toHaveValue('openai');
   fireEvent.change(screen.getByLabelText('Basis'), {
     target: { value: 'operator_estimate' },
   });
@@ -111,6 +113,70 @@ it('validates cached input and reconciles a request with an explicitly estimated
         inputTokens: 1,
         outputTokens: 0,
         cacheTokens: 0,
+      }),
+    }),
+  );
+});
+
+it('displays and preselects google provider when reconciling unresolved google usage', async () => {
+  let settled = false;
+  const fetch = vi.fn((path: string, init?: RequestInit) => {
+    if (path.endsWith('/unresolved')) {
+      return Promise.resolve(
+        json(
+          settled
+            ? []
+            : [
+                {
+                  requestId: 'request-google',
+                  botName: 'Gemini',
+                  provider: 'google',
+                  model: 'gemini-2.5-pro',
+                  createdAt: '2026-11-19T19:46:47Z',
+                },
+              ],
+        ),
+      );
+    }
+    if (path.endsWith('/reconcile') && init?.method === 'POST') {
+      settled = true;
+      return Promise.resolve(new Response(null, { status: 204 }));
+    }
+    return Promise.resolve(json({}));
+  });
+  vi.stubGlobal('fetch', fetch);
+  renderPanel(<SubscriptionReconciliationPanel workspaceId="ws" />);
+  expect(
+    await screen.findByText(/Gemini · google \/ gemini-2.5-pro ·/),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Reconcile' }));
+  expect(screen.getByLabelText('Provider')).toHaveValue('google');
+  fireEvent.change(screen.getByLabelText('Basis'), {
+    target: { value: 'provider_report' },
+  });
+  fireEvent.change(screen.getByLabelText('Input tokens (including cached)'), {
+    target: { value: '10' },
+  });
+  fireEvent.change(screen.getByLabelText('Output tokens'), {
+    target: { value: '5' },
+  });
+  fireEvent.change(screen.getByLabelText('Cached input tokens'), {
+    target: { value: '2' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save adjustment' }));
+  expect(
+    await screen.findByText('Subscription usage reconciled.'),
+  ).toBeVisible();
+  expect(fetch).toHaveBeenCalledWith(
+    '/api/workspaces/ws/subscription-usage/request-google/reconcile',
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({
+        provider: 'google',
+        basis: 'provider_report',
+        inputTokens: 10,
+        outputTokens: 5,
+        cacheTokens: 2,
       }),
     }),
   );
@@ -226,6 +292,7 @@ it('shows subscription tokens and estimated charges by period', async () => {
           countSubscriptionUsage: true,
           subscriptionUsage: [
             {
+              provider: 'openai',
               model: 'codex-fixture',
               period: 'month',
               inputTokens: 120,
@@ -240,7 +307,7 @@ it('shows subscription tokens and estimated charges by period', async () => {
     ),
   );
   renderPanel(<BudgetPanel workspaceId="ws" botId="bot" />);
-  expect(await screen.findByText('codex-fixture')).toBeVisible();
+  expect(await screen.findByText('openai / codex-fixture')).toBeVisible();
   expect(
     screen.getByText('120 input · 60 output · 15 cached input'),
   ).toBeVisible();
