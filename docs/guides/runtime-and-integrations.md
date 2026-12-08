@@ -191,6 +191,39 @@ provider with subscription accounting. Explicit host blocks in
 See [ADR-0041](../adr/0041-native-antigravity-acp.md) and the
 [Antigravity ACP guide](https://antigravity.google/docs/ide/extensions/acp/).
 
+### Google Cloud (Pay-per-use) with agy
+
+Choose **agy · Google Cloud (Pay-per-use)** (`google-cloud`) to run `agy` against
+a specific Google Cloud project with Vertex AI pay-per-use billing and
+zero-secret sandbox isolation ([ADR-0057](../adr/0057-agy-google-cloud-pay-per-use.md)).
+
+1. In your Google Cloud project (with an active billing account), enable the
+   Vertex AI API (`aiplatform.googleapis.com`) and create a Service Account with
+   the minimal required role (for example `roles/aiplatform.user`). Download its
+   JSON key.
+2. Under **Bot settings → General**, select **agy · Google Cloud (Pay-per-use)**,
+   enter the exact **Google Cloud project ID** (6–30 lowercase letters, digits,
+   or hyphens), and select a priced model.
+3. Under **Workspace settings → Budgets & model prices**, add prices under the
+   **Google** provider for the configured model and any models `agy` subagents
+   may call.
+4. Under **Bot settings → Secrets & network** (or workspace secrets), click
+   **Configure Google Cloud Service Account** (under **CLI tools → Google Cloud
+   (Pay-per-use)**) to prefill `llm-google-cloud` targeting
+   `aiplatform.googleapis.com` without subdomains, then paste the Service
+   Account JSON key. The key is stored encrypted and write-only outside the
+   sandbox.
+
+Inside the sandbox, `agy` starts with `AGY_ADC_AUTH=true`,
+`GOOGLE_CLOUD_PROJECT=<project-id>`, and `GCE_METADATA_HOST` pointing at the
+bot's egress proxy, receiving only the synthetic placeholder
+`botbox-placeholder-adc`. The egress proxy exchanges the Service Account JSON
+for short-lived OAuth2 tokens at `https://oauth2.googleapis.com/token`, inspects
+`aiplatform.googleapis.com:443` traffic, enforces the bot's configured project
+ID on both the URL path and `X-Goog-User-Project`, runs workspace guardrails,
+and settles `usageMetadata` as metered pay-per-use usage against workspace,
+bot, and group budgets. Rebuild `make sandbox-image proxy-image` after updating.
+
 ### Deterministic engine doubles
 
 `backend/internal/engine/enginetest` provides a scripted HTTP provider and a fake

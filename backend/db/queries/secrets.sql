@@ -113,6 +113,12 @@ SET auth_kind = '',
     updated_at = now()
 WHERE workspace_id = $1 AND bot_id = $2 AND id = $3;
 
+-- name: SetBotSecretAuthKind :exec
+UPDATE bot_secrets
+SET auth_kind = $4,
+    updated_at = now()
+WHERE workspace_id = $1 AND bot_id = $2 AND id = $3;
+
 -- name: DeleteOpenAIPlanBotSecret :execrows
 DELETE FROM bot_secrets
 WHERE workspace_id = $1 AND bot_id = $2 AND id = $3 AND auth_kind IN ('openai_plan', 'openai_plan_reconnect');
@@ -245,6 +251,12 @@ WHERE workspace_id = $1 AND id = $2 AND auth_kind IN ('openai_plan', 'openai_pla
 -- name: ResetWorkspaceSecretAuthKind :exec
 UPDATE workspace_secrets
 SET auth_kind = '',
+    updated_at = now()
+WHERE workspace_id = $1 AND id = $2;
+
+-- name: SetWorkspaceSecretAuthKind :exec
+UPDATE workspace_secrets
+SET auth_kind = $3,
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2;
 

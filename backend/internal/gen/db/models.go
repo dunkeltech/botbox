@@ -52,6 +52,7 @@ type Bot struct {
 	MemoryAutoSave     bool               `json:"memory_auto_save"`
 	TurnTimeoutMinutes int32              `json:"turn_timeout_minutes"`
 	AskBefore          []byte             `json:"ask_before"`
+	GoogleCloudProject string             `json:"google_cloud_project"`
 }
 
 type BotGiteaInstance struct {

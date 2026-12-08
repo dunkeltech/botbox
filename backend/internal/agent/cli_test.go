@@ -438,3 +438,76 @@ printf '%s\n' '{"type":"agent_settled","aborted":false}'
 		t.Fatalf("Pi started without a proxy: %v", err)
 	}
 }
+
+func TestAgyGoogleCloudUsesADCEndpointsAndRejectsInvalidInputs(t *testing.T) {
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}`))
+	}))
+	defer proxy.Close()
+	t.Setenv("HTTP_PROXY", proxy.URL)
+	t.Setenv("HTTPS_PROXY", proxy.URL)
+	t.Setenv("GEMINI_API_KEY", "host-gemini-secret")
+	t.Setenv("GOOGLE_GEMINI_BASE_URL", "http://host-endpoint.invalid")
+
+	run := runFakeAgy(t, "agy", &agentv1.RunCLIRequest{
+		Cli:                "agy",
+		Prompt:             "fixture",
+		Model:              "gemini-3.1-pro",
+		AgyGoogleCloud:     true,
+		GoogleCloudProject: "my-gcp-project",
+	})
+	if run.env["AGY_ADC_AUTH"] != "true" {
+		t.Fatalf("AGY_ADC_AUTH = %q, want true", run.env["AGY_ADC_AUTH"])
+	}
+	if run.env["GOOGLE_CLOUD_PROJECT"] != "my-gcp-project" {
+		t.Fatalf("GOOGLE_CLOUD_PROJECT = %q, want my-gcp-project", run.env["GOOGLE_CLOUD_PROJECT"])
+	}
+	wantProxyHost := strings.TrimPrefix(proxy.URL, "http://")
+	if run.env["GCE_METADATA_HOST"] != wantProxyHost {
+		t.Fatalf("GCE_METADATA_HOST = %q, want %q", run.env["GCE_METADATA_HOST"], wantProxyHost)
+	}
+	if run.env["HTTPS_PROXY"] != proxy.URL {
+		t.Fatalf("HTTPS_PROXY = %q, want %q", run.env["HTTPS_PROXY"], proxy.URL)
+	}
+	if _, ok := run.env["GEMINI_API_KEY"]; ok {
+		t.Fatal("google-cloud mode must not inject GEMINI_API_KEY")
+	}
+	if _, ok := run.env["GOOGLE_GEMINI_BASE_URL"]; ok {
+		t.Fatal("google-cloud mode must not inject GOOGLE_GEMINI_BASE_URL")
+	}
+	if slices.Contains(run.args, "--settings") {
+		t.Fatalf("google-cloud mode must not pass --settings: %v", run.args)
+	}
+	if !slices.Contains(run.args, "--model") || !slices.Contains(run.args, "gemini-3.1-pro") {
+		t.Fatalf("expected --model gemini-3.1-pro in args: %v", run.args)
+	}
+
+	home := t.TempDir()
+	binary := filepath.Join(home, "fake-agy")
+	//nolint:gosec // executable fixture owned by this test
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	server := agent.NewServerWithOptions(agent.ServerOptions{HomeDir: home, CLIBinaries: map[string]string{"agy": binary}})
+	for _, invalid := range []*agentv1.RunCLIRequest{
+		{Cli: "agy", Prompt: "fixture", AgyGoogleCloud: true, GoogleCloudProject: ""},
+		{Cli: "agy", Prompt: "fixture", AgyGoogleCloud: true, GoogleCloudProject: "INVALID_ID"},
+		{Cli: "claude", Prompt: "fixture", AgyGoogleCloud: true, GoogleCloudProject: "my-gcp-project"},
+		{Cli: "agy", Prompt: "fixture", AgyGoogleCloud: false, GoogleCloudProject: "my-gcp-project"},
+	} {
+		if err := server.RunCLI(invalid, &fakeCLIStream{ctx: context.Background()}); status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("invalid google-cloud request accepted (%+v): %v", invalid, err)
+		}
+	}
+
+	t.Setenv("HTTP_PROXY", "")
+	if err := server.RunCLI(&agentv1.RunCLIRequest{
+		Cli:                "agy",
+		Prompt:             "fixture",
+		AgyGoogleCloud:     true,
+		GoogleCloudProject: "my-gcp-project",
+	}, &fakeCLIStream{ctx: context.Background()}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("agy google-cloud started without HTTP_PROXY: %v", err)
+	}
+}

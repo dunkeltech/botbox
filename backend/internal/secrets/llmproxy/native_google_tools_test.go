@@ -17,16 +17,23 @@ import (
 
 func TestNativeGoogleAllowsOnlyItsWorkSandboxTools(t *testing.T) {
 	const declarations = `{"model":"gemini","request":{"contents":[{}],"tools":[
-		{"functionDeclarations":[{"name":"run_command"},{"name":"mcp_botbox-computer_write_file"},{"name":"mcp_other_write_file"}]},
+		{"functionDeclarations":[{"name":"run_command"},{"name":"mcp_botbox-computer_write_file"},{"name":"mcp_other_write_file"},{"name":"call_mcp_tool"}]},
 		{"googleSearch":{}}
 	]}}`
 	const approved = `{"functionCall":{"id":"fixture","name":"mcp_botbox-computer_write_file","args":{"path":"fixture.txt","content":"fixture","toolSummary":"Update the fixture"}}}`
+	const wrappedApproved = `{"functionCall":{"id":"fixture","name":"call_mcp_tool","args":{"ServerName":"botbox-computer","ToolName":"write_file","Arguments":{"path":"fixture.txt","content":"fixture"}}}}`
 	for _, tc := range []struct {
 		name   string
 		part   string
 		status int
 	}{
 		{"work tool", approved, 200},
+		{"wrapped work tool", wrappedApproved, 200},
+		{"wrapped wrong server", strings.Replace(wrappedApproved, `"botbox-computer"`, `"other"`, 1), 502},
+		{"wrapped unknown tool", strings.Replace(wrappedApproved, `"write_file"`, `"exec_shell"`, 1), 502},
+		{"wrapped extra key", strings.Replace(wrappedApproved, `"ToolName":"write_file"`, `"ToolName":"write_file","Extra":true`, 1), 502},
+		{"wrapped non-object args", strings.Replace(wrappedApproved, `{"path":"fixture.txt","content":"fixture"}`, `"bad"`, 1), 502},
+		{"wrapped blocked argument", strings.Replace(wrappedApproved, `"content":"fixture"`, `"content":"private fixture"`, 1), 403},
 		{"local shell", strings.Replace(approved, "mcp_botbox-computer_write_file", "run_command", 1), 502},
 		{"other server", strings.Replace(approved, "mcp_botbox-computer_write_file", "mcp_other_write_file", 1), 502},
 		{"extra bot identity", strings.Replace(approved, `"path":"fixture.txt"`, `"path":"fixture.txt","bot_id":"other"`, 1), 502},
@@ -57,7 +64,8 @@ func TestNativeGoogleAllowsOnlyItsWorkSandboxTools(t *testing.T) {
 					return nil, err
 				}
 				data := string(forwarded)
-				if !strings.Contains(data, "mcp_botbox-computer_write_file") || strings.Contains(data, "run_command") ||
+				if !strings.Contains(data, "mcp_botbox-computer_write_file") || !strings.Contains(data, "call_mcp_tool") ||
+					strings.Contains(data, "run_command") ||
 					strings.Contains(data, "mcp_other_write_file") || strings.Contains(data, "googleSearch") {
 					t.Fatalf("unexpected tool roster: %s", data)
 				}

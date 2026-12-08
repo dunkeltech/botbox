@@ -17,12 +17,29 @@ import (
 
 // RunCLI streams a sandbox CLI turn through the authenticated agent connection.
 func (d *Driver) RunCLI(ctx context.Context, id compute.EnvID, cli, prompt, session, model string, emit func(engine.Event) error) error {
-	return d.RunCLIWithSubscription(ctx, id, cli, prompt, session, model, false, emit)
+	return d.runCLIRequest(ctx, id, &agentv1.RunCLIRequest{Cli: cli, Prompt: prompt, SessionId: session, Model: model}, emit)
 }
 
 // RunCLIWithSubscription selects a placeholder-only subscription environment.
 // The real token is resolved by the external proxy, never passed over this RPC.
 func (d *Driver) RunCLIWithSubscription(ctx context.Context, id compute.EnvID, cli, prompt, session, model string, subscription bool, emit func(engine.Event) error) error {
+	return d.runCLIRequest(ctx, id, &agentv1.RunCLIRequest{Cli: cli, Prompt: prompt, SessionId: session, Model: model, ClaudeSubscription: subscription}, emit)
+}
+
+// RunCLIGoogleCloud runs agy inside the sandbox using AGY_ADC_AUTH and a
+// placeholder metadata endpoint; the real Service Account token stays in the proxy.
+func (d *Driver) RunCLIGoogleCloud(ctx context.Context, id compute.EnvID, cli, prompt, session, model, project string, emit func(engine.Event) error) error {
+	return d.runCLIRequest(ctx, id, &agentv1.RunCLIRequest{
+		Cli:                cli,
+		Prompt:             prompt,
+		SessionId:          session,
+		Model:              model,
+		GoogleCloudProject: project,
+		AgyGoogleCloud:     true,
+	}, emit)
+}
+
+func (d *Driver) runCLIRequest(ctx context.Context, id compute.EnvID, req *agentv1.RunCLIRequest, emit func(engine.Event) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	client, rpcCtx, closeConn, err := d.agentClient(ctx, id)
@@ -30,7 +47,7 @@ func (d *Driver) RunCLIWithSubscription(ctx context.Context, id compute.EnvID, c
 		return err
 	}
 	defer closeConn()
-	stream, err := client.RunCLI(rpcCtx, &agentv1.RunCLIRequest{Cli: cli, Prompt: prompt, SessionId: session, Model: model, ClaudeSubscription: subscription})
+	stream, err := client.RunCLI(rpcCtx, req)
 	if err != nil {
 		return err
 	}
@@ -79,7 +96,7 @@ func (d *Driver) RunCLIWithSubscription(ctx context.Context, id compute.EnvID, c
 			}
 		}
 	}()
-	parseErr := engine.Stream(ctx, cli, stdout, stderr, emit)
+	parseErr := engine.Stream(ctx, req.Cli, stdout, stderr, emit)
 	cancel()
 	recvErr := <-finished
 	if parseErr != nil {

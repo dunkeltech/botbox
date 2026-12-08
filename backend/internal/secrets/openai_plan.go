@@ -54,6 +54,9 @@ func ExtractSecretMatchValues(authKind string, plaintext []byte) []string {
 	if len(plaintext) == 0 {
 		return nil
 	}
+	if authKind == SecretAuthKindGoogleCloudSA {
+		return extractGoogleCloudSAMatchValues(plaintext)
+	}
 	if authKind == SecretAuthKindOpenAIPlan || authKind == SecretAuthKindOpenAIPlanReconnect {
 		var tokens OpenAIPlanTokens
 		if json.Unmarshal(plaintext, &tokens) == nil {

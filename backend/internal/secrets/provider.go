@@ -37,6 +37,9 @@ func CLIProviderResolver(q *db.Queries, ring *KeyRing, workspaceID, botID uuid.U
 			// A Gemini API key, never a Google account token (ADR-0040).
 			target = llmproxy.GeminiUpstreamURL
 			auth = llmproxy.AuthKindGoogleAPIKey
+		case "google-cloud":
+			target = "https://" + GoogleCloudUpstreamHost
+			auth = llmproxy.AuthKindGoogleCloudSA
 		default:
 			return nil, llmproxy.ErrSecretNotFound
 		}
@@ -58,6 +61,9 @@ func CLIProviderResolver(q *db.Queries, ring *KeyRing, workspaceID, botID uuid.U
 			if authKind == SecretAuthKindOpenAIPlanReconnect {
 				return nil, llmproxy.ErrPlanReconnect
 			}
+			if provider == "google-cloud" && (subdomains || authKind != SecretAuthKindGoogleCloudSA) {
+				return nil, llmproxy.ErrSecretNotFound
+			}
 			aad := fmt.Appendf(nil, "workspace:%s/scope:%s/id:%s", workspaceID, scope, uuid.UUID(id.Bytes))
 			plaintext, err := ring.Decrypt(EnvelopeCiphertext{KeyID: key, WrappedDEK: wrapped, Ciphertext: value}, aad)
 			if err != nil {
@@ -65,6 +71,11 @@ func CLIProviderResolver(q *db.Queries, ring *KeyRing, workspaceID, botID uuid.U
 			}
 			secretValue := string(plaintext)
 			resolvedAuth := auth
+			if provider == "google-cloud" {
+				if _, _, saErr := ParseGoogleCloudServiceAccount(plaintext); saErr != nil {
+					return nil, llmproxy.ErrSecretNotFound
+				}
+			}
 			if authKind == SecretAuthKindOpenAIPlan {
 				tokens, parseErr := UnmarshalOpenAIPlanTokens(plaintext)
 				if parseErr != nil {

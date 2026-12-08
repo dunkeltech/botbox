@@ -989,6 +989,48 @@ func (q *Queries) ResetWorkspaceSecretAuthKind(ctx context.Context, arg ResetWor
 	return err
 }
 
+const setBotSecretAuthKind = `-- name: SetBotSecretAuthKind :exec
+UPDATE bot_secrets
+SET auth_kind = $4,
+    updated_at = now()
+WHERE workspace_id = $1 AND bot_id = $2 AND id = $3
+`
+
+type SetBotSecretAuthKindParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	BotID       pgtype.UUID `json:"bot_id"`
+	ID          pgtype.UUID `json:"id"`
+	AuthKind    string      `json:"auth_kind"`
+}
+
+func (q *Queries) SetBotSecretAuthKind(ctx context.Context, arg SetBotSecretAuthKindParams) error {
+	_, err := q.db.Exec(ctx, setBotSecretAuthKind,
+		arg.WorkspaceID,
+		arg.BotID,
+		arg.ID,
+		arg.AuthKind,
+	)
+	return err
+}
+
+const setWorkspaceSecretAuthKind = `-- name: SetWorkspaceSecretAuthKind :exec
+UPDATE workspace_secrets
+SET auth_kind = $3,
+    updated_at = now()
+WHERE workspace_id = $1 AND id = $2
+`
+
+type SetWorkspaceSecretAuthKindParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+	AuthKind    string      `json:"auth_kind"`
+}
+
+func (q *Queries) SetWorkspaceSecretAuthKind(ctx context.Context, arg SetWorkspaceSecretAuthKindParams) error {
+	_, err := q.db.Exec(ctx, setWorkspaceSecretAuthKind, arg.WorkspaceID, arg.ID, arg.AuthKind)
+	return err
+}
+
 const updateBotSecretByWorkspaceBotAndID = `-- name: UpdateBotSecretByWorkspaceBotAndID :one
 UPDATE bot_secrets
 SET name = $4,

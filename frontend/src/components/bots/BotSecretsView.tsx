@@ -44,6 +44,7 @@ import {
   Input,
   RadioCardGroup,
   Select,
+  Textarea,
 } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import {
@@ -81,7 +82,7 @@ export interface BotSecretsViewProps {
 }
 
 type LogFilter = 'all' | EgressLogAction;
-type CliToolTab = 'claude' | 'codex';
+type CliToolTab = 'claude' | 'codex' | 'google-cloud';
 
 const EGRESS_LOG_FETCH_LIMIT = 200;
 const EGRESS_LOG_PAGE_SIZE = 10;
@@ -178,16 +179,20 @@ export function BotSecretsView({
   const subdomainsCheckboxId = useId();
   const cliTabClaudeId = useId();
   const cliTabCodexId = useId();
+  const cliTabGoogleCloudId = useId();
   const cliPanelClaudeId = useId();
   const cliPanelCodexId = useId();
+  const cliPanelGoogleCloudId = useId();
   const egressSearchInputId = useId();
 
   const isClaudeCliBot =
     bot.llmMode === 'cli' && ['anthropic', 'claude'].includes(bot.llmProvider);
   const isCodexCliBot =
     bot.llmMode === 'cli' && ['openai', 'codex'].includes(bot.llmProvider);
+  const isGoogleCloudCliBot =
+    bot.llmMode === 'cli' && bot.llmProvider === 'google-cloud';
   const [activeCliTab, setActiveCliTab] = useState<CliToolTab>(
-    isClaudeCliBot ? 'claude' : 'codex',
+    isGoogleCloudCliBot ? 'google-cloud' : isClaudeCliBot ? 'claude' : 'codex',
   );
 
   const [secrets, setSecrets] = useState<SecretMetadata[]>([]);
@@ -350,6 +355,26 @@ export function BotSecretsView({
     setScope('bot');
     setSecretName('llm-anthropic-oauth');
     setDomainMatch('api.anthropic.com');
+    setMatchSubdomains(false);
+    setPathPrefix('');
+    setAuthScheme('bearer');
+    setHeaderName('Authorization');
+    setUsername('');
+    setSecretValue('');
+    document
+      .getElementById('secret-form')
+      ?.scrollIntoView?.({ block: 'start' });
+  }
+
+  function prepareGoogleCloudServiceAccount() {
+    const existing = secrets.find(
+      (secret) => secret.scope === 'bot' && secret.name === 'llm-google-cloud',
+    );
+    if (existing) startEditSecret(existing);
+    else resetSecretForm();
+    setScope('bot');
+    setSecretName('llm-google-cloud');
+    setDomainMatch('aiplatform.googleapis.com');
     setMatchSubdomains(false);
     setPathPrefix('');
     setAuthScheme('bearer');
@@ -680,6 +705,21 @@ export function BotSecretsView({
             >
               {t('cliToolsTabCodex')}
             </button>
+            <button
+              type="button"
+              role="tab"
+              id={cliTabGoogleCloudId}
+              aria-selected={activeCliTab === 'google-cloud'}
+              aria-controls={cliPanelGoogleCloudId}
+              onClick={() => setActiveCliTab('google-cloud')}
+              className={`inline-flex min-h-[44px] items-center px-4 text-[14px] font-bold transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
+                activeCliTab === 'google-cloud'
+                  ? 'text-green-600 shadow-[inset_0_-2px_0_#3f9147]'
+                  : 'text-ink-2 hover:text-green-600'
+              }`}
+            >
+              {t('cliToolsTabGoogleCloud')}
+            </button>
           </div>
 
           {activeCliTab === 'claude' ? (
@@ -727,7 +767,7 @@ export function BotSecretsView({
                 <Alert tone="info">{t('cliToolsReadOnly')}</Alert>
               )}
             </div>
-          ) : (
+          ) : activeCliTab === 'codex' ? (
             <div
               role="tabpanel"
               id={cliPanelCodexId}
@@ -751,6 +791,42 @@ export function BotSecretsView({
                   canManageWorkspaceSecrets={canEditWorkspaceSecrets}
                   onSecretsChanged={() => void refreshSecretsAndPolicy()}
                 />
+              ) : (
+                <Alert tone="info">{t('cliToolsReadOnly')}</Alert>
+              )}
+            </div>
+          ) : (
+            <div
+              role="tabpanel"
+              id={cliPanelGoogleCloudId}
+              aria-labelledby={cliTabGoogleCloudId}
+              className="flex flex-col gap-3"
+            >
+              <h3 className="text-[18px] font-black text-ink">
+                {t('googleCloudServiceAccountTitle')}
+              </h3>
+              {!isGoogleCloudCliBot ? (
+                <p className="text-[13px] font-bold text-muted">
+                  {t('cliToolsInactiveNote', {
+                    provider: bot.llmProvider,
+                    mode: bot.llmMode,
+                  })}
+                </p>
+              ) : null}
+              <p className="text-[14px] text-ink-2">
+                {t('googleCloudServiceAccountSetup')}
+              </p>
+              <p className="text-[14px] text-ink-2">
+                {t('googleCloudServiceAccountPrivacy')}
+              </p>
+              {canEditBotSecrets ? (
+                <Button
+                  variant="secondary"
+                  disabled={loading || savingSecret}
+                  onClick={prepareGoogleCloudServiceAccount}
+                >
+                  {t('googleCloudServiceAccountConfigure')}
+                </Button>
               ) : (
                 <Alert tone="info">{t('cliToolsReadOnly')}</Alert>
               )}
@@ -1197,25 +1273,48 @@ export function BotSecretsView({
                   ) : null}
                 </div>
 
-                <Input
-                  name="secretValue"
-                  type="password"
-                  autoComplete="new-password"
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  label={
-                    editingSecret
-                      ? t('valueReplaceLabel')
-                      : t('valueCreateLabel')
-                  }
-                  placeholder={t('valuePlaceholder')}
-                  mono
-                  value={secretValue}
-                  disabled={!formEditable || savingSecret}
-                  required={editingSecret === null}
-                  onChange={(event) => setSecretValue(event.target.value)}
-                />
+                {secretName.trim() === 'llm-google-cloud' ? (
+                  <Textarea
+                    name="secretValue"
+                    rows={6}
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    label={
+                      editingSecret
+                        ? t('valueReplaceLabel')
+                        : t('valueCreateLabel')
+                    }
+                    helperText={t('googleCloudServiceAccountJsonHelp')}
+                    placeholder={t('googleCloudServiceAccountJsonPlaceholder')}
+                    mono
+                    value={secretValue}
+                    disabled={!formEditable || savingSecret}
+                    required={editingSecret === null}
+                    onChange={(event) => setSecretValue(event.target.value)}
+                  />
+                ) : (
+                  <Input
+                    name="secretValue"
+                    type="password"
+                    autoComplete="new-password"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    label={
+                      editingSecret
+                        ? t('valueReplaceLabel')
+                        : t('valueCreateLabel')
+                    }
+                    placeholder={t('valuePlaceholder')}
+                    mono
+                    value={secretValue}
+                    disabled={!formEditable || savingSecret}
+                    required={editingSecret === null}
+                    onChange={(event) => setSecretValue(event.target.value)}
+                  />
+                )}
 
                 {formEditable ? (
                   <div className="flex justify-end border-t border-line pt-4">
