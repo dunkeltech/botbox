@@ -96,6 +96,49 @@ describe('runner control', () => {
     await screen.findByText('Bot paused');
     expect(screen.getByRole('alert')).toHaveTextContent('Could not update');
   });
+  it('exposes force stop turn in runtime controls only to managers', async () => {
+    request
+      .mockResolvedValueOnce({
+        paused: false,
+        runningTurn: {
+          id: 'turn-1',
+          conversationId: 'conv-1',
+          stopRequested: true,
+          startedAt: '2026-12-08T17:00:00Z',
+        },
+      })
+      .mockResolvedValueOnce({ paused: false });
+    show(true);
+    const forceBtn = await screen.findByRole('button', {
+      name: 'Force stop turn',
+    });
+    fireEvent.click(forceBtn);
+    expect(request).toHaveBeenCalledWith(
+      '/api/workspaces/ws/bots/bot/runtime/force-stop',
+      { method: 'POST' },
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Force stop turn' }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+  it('hides force stop turn from non-managers', async () => {
+    request.mockResolvedValue({
+      paused: false,
+      runningTurn: {
+        id: 'turn-1',
+        conversationId: 'conv-1',
+        stopRequested: true,
+        startedAt: '2026-12-08T17:00:00Z',
+      },
+    });
+    show(false);
+    await screen.findByText('Bot ready');
+    expect(
+      screen.queryByRole('button', { name: 'Force stop turn' }),
+    ).not.toBeInTheDocument();
+  });
   it.each([
     ['owner', 'user', true],
     ['admin', 'user', true],

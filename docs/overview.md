@@ -45,7 +45,8 @@ Roles apply within a single workspace. This table covers common operations.
 | Inspect bot sandbox files and Git diffs (`working_tree`, `branch`, and accessible `turn` snapshots) | Yes | Yes | Yes | Yes |
 | Read a group chat | In own groups | In own groups | In own groups | In own groups |
 | Create bots or groups and send chat messages | Yes | Yes | Yes | No |
-| Manage bots and their credentials | Any bot | Any bot | Own bots | No |
+| Stop or force-stop a running turn in an accessible chat or thread | Own DMs / own groups | Own DMs / own groups | Own DMs / own groups | No |
+| Manage bots, pause/resume, force-stop runtime turns, and manage credentials | Any bot | Any bot | Own bots | No |
 | Reset a bot's CLI session in an accessible chat | Any bot in the chat | Any bot in the chat | Own bots in the chat | No |
 | Manage workspace secrets, budgets, GitLab and Gitea instances, MCP servers, and guardrails | Yes | Yes | No | No |
 | Manage inter-sandbox HTTP grants and decide sandbox access requests | Yes | Yes | No | No |

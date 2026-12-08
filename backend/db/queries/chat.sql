@@ -110,6 +110,25 @@ SELECT * FROM bot_turns WHERE workspace_id=$1 AND id=$2;
 UPDATE bot_turns SET stop_requested=true
 WHERE workspace_id=$1 AND conversation_id=$2 AND id=$3 AND status='running' AND NOT stop_requested;
 
+-- name: GetBotRunningTurn :one
+SELECT * FROM bot_turns
+WHERE workspace_id=$1 AND bot_id=$2 AND status='running'
+LIMIT 1;
+
+-- name: ForceStopRunningBotTurn :one
+UPDATE bot_turns
+SET status='interrupted',
+    error_code='engine.interrupted',
+    stop_requested=true,
+    updated_at=sqlc.arg(as_of)::timestamptz
+WHERE workspace_id=$1 AND id=$2 AND status='running'
+RETURNING *;
+
+-- name: NextQueuedBotTurnID :one
+SELECT id FROM bot_turns
+WHERE workspace_id=$1 AND bot_id=$2 AND status='queued'
+ORDER BY position LIMIT 1;
+
 -- name: GetBotTurnStopState :one
 -- The worker polls both flags. budget_stopped is set by the LLM proxy (ADR-0048).
 SELECT stop_requested, budget_stopped FROM bot_turns WHERE workspace_id=$1 AND id=$2;
@@ -239,6 +258,14 @@ error_code=CASE WHEN stop_requested THEN 'engine.interrupted' ELSE 'engine.worke
 updated_at=sqlc.arg(as_of)::timestamptz
 WHERE workspace_id=$1 AND bot_id=$2 AND status='running'
 AND COALESCE(run_deadline_at + interval '5 minutes', updated_at + interval '20 minutes') < sqlc.arg(as_of)::timestamptz;
+
+-- name: ExpireAllStaleBotTurns :many
+UPDATE bot_turns SET status='interrupted',
+error_code=CASE WHEN stop_requested THEN 'engine.interrupted' ELSE 'engine.worker_lost' END,
+updated_at=sqlc.arg(as_of)::timestamptz
+WHERE status='running'
+AND COALESCE(run_deadline_at + interval '5 minutes', updated_at + interval '20 minutes') < sqlc.arg(as_of)::timestamptz
+RETURNING *;
 
 -- name: CountPendingBotTurns :one
 SELECT count(*) FROM bot_turns WHERE workspace_id=$1 AND bot_id=$2 AND status IN ('queued','running','waiting_secret');

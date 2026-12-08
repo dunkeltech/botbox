@@ -203,6 +203,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/workspaces/{workspaceID}/bots/{botID}/runtime/force-stop': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: string;
+        botID: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Force-interrupt a stuck running turn for this bot */
+    post: operations['forceStopBotRuntimeTurn'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/workspaces/{workspaceID}/budgets': {
     parameters: {
       query?: never;
@@ -350,6 +370,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/workspaces/{workspaceID}/conversations/{conversationID}/turns/{turnID}/force-stop': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Force-interrupt a running or stuck turn in a private chat or thread */
+    post: operations['forceStopChatTurn'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/workspaces/{workspaceID}/conversations/{conversationID}/bots/{botID}/session': {
     parameters: {
       query?: never;
@@ -436,6 +473,23 @@ export interface paths {
     get?: never;
     put?: never;
     post: operations['stopGroupTurn'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/groups/{groupID}/turns/{turnID}/force-stop': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Force-interrupt a running or stuck turn in a group chat or thread */
+    post: operations['forceStopGroupTurn'];
     delete?: never;
     options?: never;
     head?: never;
@@ -1673,8 +1727,18 @@ export interface components {
     GiteaInstanceList: {
       instances: components['schemas']['GiteaInstance'][];
     };
+    BotRunningTurn: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      conversationId: string;
+      stopRequested: boolean;
+      /** Format: date-time */
+      startedAt: string;
+    };
     BotRuntime: {
       paused: boolean;
+      runningTurn?: components['schemas']['BotRunningTurn'];
     };
     UnresolvedSubscriptionUsage: {
       /** Format: uuid */
@@ -4138,6 +4202,57 @@ export interface operations {
       };
     };
   };
+  forceStopBotRuntimeTurn: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: string;
+        botID: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Updated bot runtime state after interrupting any running turn */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BotRuntime'];
+        };
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Bot manager required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Bot or workspace not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Chat service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   getBudgetSummary: {
     parameters: {
       query?: {
@@ -4798,6 +4913,63 @@ export interface operations {
       };
     };
   };
+  forceStopChatTurn: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: string;
+        conversationID: string;
+        turnID: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Running turn force-interrupted. Other states are a no-op. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid identifier */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Viewers cannot stop turns */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Private conversation or turn not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Chat service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   resetBotSession: {
     parameters: {
       query?: never;
@@ -5254,6 +5426,63 @@ export interface operations {
     requestBody?: never;
     responses: {
       /** @description Stop requested for the running turn. Other states are a no-op. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid identifier */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Viewers cannot stop turns */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Group or turn not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Chat service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  forceStopGroupTurn: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: string;
+        groupID: string;
+        turnID: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Running turn force-interrupted. Other states are a no-op. */
       204: {
         headers: {
           [name: string]: unknown;

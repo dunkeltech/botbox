@@ -248,6 +248,14 @@ func (s *server) handleStopGroupTurn(w http.ResponseWriter, r *http.Request) {
 	s.stopConversationTurn(w, r, row.WorkspaceID, row.ID)
 }
 
+func (s *server) handleForceStopGroupTurn(w http.ResponseWriter, r *http.Request) {
+	row, ok := s.groupForMember(w, r, true)
+	if !ok {
+		return
+	}
+	s.forceStopConversationTurn(w, r, row.WorkspaceID, row.ID)
+}
+
 func (s *server) handleDeleteGroup(w http.ResponseWriter, r *http.Request) {
 	row, ok := s.groupForMember(w, r, true)
 	if !ok {

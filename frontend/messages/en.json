@@ -1390,6 +1390,11 @@
     "stoppingTurn": "Stopping…",
     "stoppingBotTurn": "Stopping {name}…",
     "stopTurnFailed": "Could not stop this response. Please try again.",
+    "forceStopTurn": "Force stop",
+    "forceStopBotTurn": "Force stop response from {name}",
+    "forcingStopTurn": "Force stopping…",
+    "forcingStopBotTurn": "Force stopping {name}…",
+    "forceStopTurnFailed": "Could not force-stop this response. Please try again.",
     "resetSessionForBot": "Reset session for {name}",
     "resetSessionTitle": "Reset the session for {name}?",
     "resetSessionWarning": "The next turn starts a fresh CLI session in this chat. The bot will lose context from its previous CLI session, including earlier tool results. The visible chat history is kept.",
@@ -1678,6 +1683,9 @@
     "pause": "Pause bot",
     "resume": "Resume bot",
     "queuePreserved": "Queued messages keep their position. An interrupted turn is not replayed.",
+    "forceStopTurn": "Force stop turn",
+    "forcingStopTurn": "Force stopping…",
+    "forceStopFailed": "Could not force-stop the running turn. Please try again.",
     "failed": "Could not update or load the bot state. Please try again."
   },
   "team": {

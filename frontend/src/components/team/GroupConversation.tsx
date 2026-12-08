@@ -669,6 +669,7 @@ export function GroupConversation({
                 <StopTurnButton
                   botName={name}
                   path={`${base}/groups/${group.id}/turns/${turn.id}/stop`}
+                  forcePath={`${base}/groups/${group.id}/turns/${turn.id}/force-stop`}
                   requested={turn.stopRequested}
                   refresh={history.refetch}
                 />
