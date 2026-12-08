@@ -5,6 +5,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -26,10 +31,11 @@ import (
 
 type preflightComputer struct {
 	compute.Driver
-	proxyErr     error
-	runErr       error
-	calls        int
-	subscription bool
+	proxyErr           error
+	runErr             error
+	calls              int
+	subscription       bool
+	googleCloudProject string
 }
 
 type acpPreflightComputer struct {
@@ -149,6 +155,11 @@ func (d *preflightComputer) RunCLI(_ context.Context, _ compute.EnvID, cli, prom
 
 func (d *preflightComputer) RunCLIWithSubscription(ctx context.Context, id compute.EnvID, cli, prompt, resume, model string, subscription bool, emit func(engine.Event) error) error {
 	d.subscription = subscription
+	return d.RunCLI(ctx, id, cli, prompt, resume, model, emit)
+}
+
+func (d *preflightComputer) RunCLIGoogleCloud(ctx context.Context, id compute.EnvID, cli, prompt, resume, model, project string, emit func(engine.Event) error) error {
+	d.googleCloudProject = project
 	return d.RunCLI(ctx, id, cli, prompt, resume, model, emit)
 }
 
@@ -411,5 +422,125 @@ func TestAgyGeminiKeyPreflight(t *testing.T) {
 	run("")
 	if computer.calls != 1 || computer.subscription {
 		t.Fatalf("calls=%d subscription=%v", computer.calls, computer.subscription)
+	}
+}
+
+func TestAgyGoogleCloudPreflight(t *testing.T) {
+	pool := pgtest.Open(t)
+	q := db.New(pool)
+	ctx := context.Background()
+	ws, other, bot := uuid.New(), uuid.New(), uuid.New()
+	for i, id := range []uuid.UUID{ws, other} {
+		if _, err := pool.Exec(ctx, "INSERT INTO workspaces(id,name,slug) VALUES($1,$2,$2)", id, fmt.Sprintf("gc-ws-%d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO bots(id,workspace_id,name,avatar_seed,llm_mode,llm_provider,llm_model,google_cloud_project) VALUES($1,$2,'Vertex','vtx','cli','google-cloud','gemini-3.8-flash','fixture-gcp-project')", bot, ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO environments(bot_id,driver,env_id,status) VALUES($1,'docker','gc-id','running')", bot); err != nil {
+		t.Fatal(err)
+	}
+	pg := func(id uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }
+	config, err := q.GetBotByWorkspaceAndID(ctx, db.GetBotByWorkspaceAndIDParams{WorkspaceID: pg(ws), ID: pg(bot)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ring, err := secrets.NewKeyRing("v1", map[string][]byte{"v1": bytes.Repeat([]byte{3}, 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkcs8, err := x509.MarshalPKCS8PrivateKey(rsaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	privateKeyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8}))
+	saJSON, err := json.Marshal(map[string]string{ //nolint:gosec // synthetic test fixture
+		"type":           "service_account",
+		"project_id":     "fixture-gcp-project",
+		"private_key_id": "fixture-key-id",
+		"private_key":    privateKeyPEM,
+		"client_email":   "bot@fixture-gcp-project.iam.gserviceaccount.com",
+		"token_uri":      "https://oauth2.googleapis.com/token",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	computer := &preflightComputer{}
+	session := engine.Session{WorkspaceID: ws, BotID: bot, ConversationID: uuid.New(), Bot: config, Messages: []db.Message{{Content: "hi"}}}
+	run := func(want string) {
+		t.Helper()
+		err := runCLITurn(ctx, pool, q, ring, computer, session, func(engine.Event) error { return nil })
+		if engine.TurnFailureCode(err) != want && (want != "" || err != nil) {
+			t.Fatalf("failure=%v want=%q", err, want)
+		}
+		if err != nil && strings.Contains(err.Error(), "BEGIN PRIVATE KEY") {
+			t.Fatal("private key material exposed")
+		}
+	}
+	workspaceSecret := func(workspace uuid.UUID, domain, authKind string, matchSubdomains bool, aad []byte) {
+		t.Helper()
+		id := uuid.New()
+		if aad == nil {
+			aad = secrets.SecretAAD(workspace, "workspace", id)
+		}
+		cipher, err := ring.Encrypt(saJSON, aad)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = q.CreateWorkspaceSecret(ctx, db.CreateWorkspaceSecretParams{
+			ID: pg(id), WorkspaceID: pg(workspace), Name: "llm-google-cloud",
+			DomainMatch: domain, MatchSubdomains: matchSubdomains, AuthScheme: "bearer", HeaderName: "authorization",
+			KekID: cipher.KeyID, WrappedDek: cipher.WrappedDEK, EncryptedValue: cipher.Ciphertext, MaskedPreview: "masked",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err = q.SetWorkspaceSecretAuthKind(ctx, db.SetWorkspaceSecretAuthKindParams{ID: pg(id), WorkspaceID: pg(workspace), AuthKind: authKind}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	run(engine.FailureCredentialsMissing)
+	workspaceSecret(other, "aiplatform.googleapis.com", "google_cloud_sa", false, nil)
+	run(engine.FailureCredentialsMissing)
+	if computer.calls != 0 {
+		t.Fatal("agy google-cloud started without workspace credential")
+	}
+
+	workspaceSecret(ws, "aiplatform.googleapis.com", "google_cloud_sa", false, secrets.SecretAAD(other, "workspace", uuid.New()))
+	run(engine.FailureCredentialsUnavailable)
+	if computer.calls != 0 {
+		t.Fatal("agy google-cloud started with unreadable credential")
+	}
+	if _, err = pool.Exec(ctx, "DELETE FROM workspace_secrets WHERE workspace_id=$1", ws); err != nil {
+		t.Fatal(err)
+	}
+
+	// Wrong domain, wildcard subdomains, or wrong auth_kind must be rejected.
+	for _, bad := range []struct {
+		domain string
+		sub    bool
+		kind   string
+	}{
+		{"api.openai.com", false, "google_cloud_sa"},
+		{"aiplatform.googleapis.com", true, "google_cloud_sa"},
+		{"aiplatform.googleapis.com", false, ""},
+		{"aiplatform.googleapis.com", false, "openai_plan"},
+	} {
+		workspaceSecret(ws, bad.domain, bad.kind, bad.sub, nil)
+		run(engine.FailureCredentialsMissing)
+		if _, err = pool.Exec(ctx, "DELETE FROM workspace_secrets WHERE workspace_id=$1", ws); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	workspaceSecret(ws, "aiplatform.googleapis.com", "google_cloud_sa", false, nil)
+	run("")
+	if computer.calls != 1 || computer.subscription || computer.googleCloudProject != "fixture-gcp-project" {
+		t.Fatalf("calls=%d subscription=%v project=%q", computer.calls, computer.subscription, computer.googleCloudProject)
 	}
 }

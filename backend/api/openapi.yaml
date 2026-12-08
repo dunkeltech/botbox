@@ -4536,10 +4536,16 @@ components:
         llmMode:
           $ref: '#/components/schemas/LlmMode'
         llmProvider:
-          description: Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, and google-acp uses agy over ACP with Google sign-in.
+          description: Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing.
           type: string
         llmModel:
           type: string
+        googleCloudProject:
+          description: Google Cloud project ID used when llmProvider is google-cloud.
+          type: string
+          minLength: 6
+          maxLength: 30
+          pattern: '^[a-z][a-z0-9-]{4,28}[a-z0-9]$'
         driverType:
           $ref: '#/components/schemas/DriverType'
         replyLanguage:
@@ -4595,10 +4601,16 @@ components:
         llmMode:
           $ref: '#/components/schemas/LlmMode'
         llmProvider:
-          description: Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, and google-acp uses agy over ACP with Google sign-in.
+          description: Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing.
           type: string
         llmModel:
           type: string
+        googleCloudProject:
+          description: Google Cloud project ID used when llmProvider is google-cloud.
+          type: string
+          minLength: 6
+          maxLength: 30
+          pattern: '^[a-z][a-z0-9-]{4,28}[a-z0-9]$'
         driverType:
           $ref: '#/components/schemas/DriverType'
         replyLanguage:
@@ -4622,10 +4634,16 @@ components:
         llmMode:
           $ref: '#/components/schemas/LlmMode'
         llmProvider:
-          description: Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, and google-acp uses agy over ACP with Google sign-in.
+          description: Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing.
           type: string
         llmModel:
           type: string
+        googleCloudProject:
+          description: Google Cloud project ID used when llmProvider is google-cloud.
+          type: string
+          minLength: 6
+          maxLength: 30
+          pattern: '^[a-z][a-z0-9-]{4,28}[a-z0-9]$'
         driverType:
           $ref: '#/components/schemas/DriverType'
         replyLanguage:

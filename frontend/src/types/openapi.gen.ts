@@ -2521,9 +2521,11 @@ export interface components {
       description: string;
       avatarSeed: string;
       llmMode: components['schemas']['LlmMode'];
-      /** @description Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, and google-acp uses agy over ACP with Google sign-in. */
+      /** @description Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing. */
       llmProvider: string;
       llmModel: string;
+      /** @description Google Cloud project ID used when llmProvider is google-cloud. */
+      googleCloudProject?: string;
       driverType: components['schemas']['DriverType'];
       replyLanguage: string;
       turnTimeoutMinutes: components['schemas']['BotTurnTimeoutMinutes'];
@@ -2548,9 +2550,11 @@ export interface components {
       description?: string;
       avatarSeed: string;
       llmMode: components['schemas']['LlmMode'];
-      /** @description Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, and google-acp uses agy over ACP with Google sign-in. */
+      /** @description Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing. */
       llmProvider: string;
       llmModel: string;
+      /** @description Google Cloud project ID used when llmProvider is google-cloud. */
+      googleCloudProject?: string;
       driverType?: components['schemas']['DriverType'];
       replyLanguage?: string;
       turnTimeoutMinutes?: components['schemas']['BotTurnTimeoutMinutes'];
@@ -2561,9 +2565,11 @@ export interface components {
       description?: string;
       avatarSeed?: string;
       llmMode?: components['schemas']['LlmMode'];
-      /** @description Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, and google-acp uses agy over ACP with Google sign-in. */
+      /** @description Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing. */
       llmProvider?: string;
       llmModel?: string;
+      /** @description Google Cloud project ID used when llmProvider is google-cloud. */
+      googleCloudProject?: string;
       driverType?: components['schemas']['DriverType'];
       replyLanguage?: string;
       turnTimeoutMinutes?: components['schemas']['BotTurnTimeoutMinutes'];

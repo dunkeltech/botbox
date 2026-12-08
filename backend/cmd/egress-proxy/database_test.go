@@ -11,11 +11,12 @@ import (
 	"testing"
 
 	"github.com/dunkeltech/botbox/backend/internal/codexplan"
+	"github.com/dunkeltech/botbox/backend/internal/secrets/llmproxy"
 	"github.com/dunkeltech/botbox/backend/internal/secrets/mitmproxy"
 )
 
 func TestNativeProviderTunnelsCannotBypassMetering(t *testing.T) {
-	for _, host := range []string{"api.openai.com", "API.ANTHROPIC.COM.", "openrouter.ai", "cloudcode-pa.googleapis.com", "generativelanguage.googleapis.com"} {
+	for _, host := range []string{"api.openai.com", "API.ANTHROPIC.COM.", "openrouter.ai", "cloudcode-pa.googleapis.com", "generativelanguage.googleapis.com", "aiplatform.googleapis.com", "oauth2.googleapis.com"} {
 		if !isLLMHost(host) {
 			t.Fatalf("provider tunnel admitted: %s", host)
 		}
@@ -23,6 +24,82 @@ func TestNativeProviderTunnelsCannotBypassMetering(t *testing.T) {
 	for _, host := range []string{"github.com", "api.openai.com.example.org", "example.com"} {
 		if isLLMHost(host) {
 			t.Fatalf("unrelated host matched: %s", host)
+		}
+	}
+}
+
+func TestGoogleCloudConnectAndMetadataBoundaries(t *testing.T) {
+	ca, err := mitmproxy.NewBotCA("fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	connect, err := mitmproxy.NewHandler(mitmproxy.Config{CA: ca})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var enabled bool
+	projectLookup := func(context.Context) (string, bool, error) {
+		if !enabled {
+			return "", false, nil
+		}
+		return "fixture-gcp-project", true, nil
+	}
+	gcConnect := newGoogleCloudConnect(connect, projectLookup, func(http.ResponseWriter, *http.Request, string, http.RoundTripper) {
+		t.Fatal("unexpected inspected serve call on rejected CONNECT")
+	})
+	h := newEgressHandler(egressDeps{
+		GoogleCloudConnect: gcConnect,
+		GoogleCloudProject: projectLookup,
+		Connect: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			t.Fatal("LLM host fell back to passthrough CONNECT")
+		}),
+	})
+
+	// Non-google-cloud bots are denied both CONNECT aiplatform.googleapis.com and /computeMetadata/.
+	for _, req := range []*http.Request{
+		httptest.NewRequest(http.MethodConnect, "aiplatform.googleapis.com:443", nil),
+		func() *http.Request {
+			r := httptest.NewRequest(http.MethodGet, "http://egress:8081/computeMetadata/v1/project/project-id", nil)
+			r.Header.Set("Metadata-Flavor", "Google")
+			return r
+		}(),
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s %s = %d, want 403", req.Method, req.URL.Path, rec.Code)
+		}
+	}
+
+	// Enable google-cloud mode: metadata requires Metadata-Flavor: Google, other Google hosts still denied.
+	enabled = true
+	noHeader := httptest.NewRecorder()
+	h.ServeHTTP(noHeader, httptest.NewRequest(http.MethodGet, "http://egress:8081/computeMetadata/v1/project/project-id", nil))
+	if noHeader.Code != http.StatusForbidden {
+		t.Fatalf("metadata without Metadata-Flavor = %d, want 403", noHeader.Code)
+	}
+
+	projReq := httptest.NewRequest(http.MethodGet, "http://egress:8081/computeMetadata/v1/project/project-id", nil)
+	projReq.Header.Set("Metadata-Flavor", "Google")
+	projRec := httptest.NewRecorder()
+	h.ServeHTTP(projRec, projReq)
+	if projRec.Code != http.StatusOK || projRec.Body.String() != "fixture-gcp-project" {
+		t.Fatalf("project-id = %d %q", projRec.Code, projRec.Body.String())
+	}
+
+	tokReq := httptest.NewRequest(http.MethodGet, "http://egress:8081/computeMetadata/v1/instance/service-accounts/default/token", nil)
+	tokReq.Header.Set("Metadata-Flavor", "Google")
+	tokRec := httptest.NewRecorder()
+	h.ServeHTTP(tokRec, tokReq)
+	if tokRec.Code != http.StatusOK || !strings.Contains(tokRec.Body.String(), llmproxy.GoogleCloudPlaceholderToken) {
+		t.Fatalf("token = %d %q", tokRec.Code, tokRec.Body.String())
+	}
+
+	for _, target := range []string{"oauth2.googleapis.com:443", "generativelanguage.googleapis.com:443", "aiplatform.googleapis.com:8443"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodConnect, target, nil))
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("CONNECT %s = %d, want 403", target, rec.Code)
 		}
 	}
 }

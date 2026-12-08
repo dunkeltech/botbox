@@ -102,6 +102,11 @@ func TestACPApprovesOnlyAllowedToolsInTheActiveSession(t *testing.T) {
 		name, session, tool, args, option, want string
 	}{
 		{"known tool", "fixture", "mcp_botbox-computer_screenshot", "{}", "allow_once", "selected"},
+		{"wrapped known tool", "fixture", "call_mcp_tool", `{"ServerName":"botbox-computer","ToolName":"screenshot","Arguments":{}}`, "allow_once", "selected"},
+		{"wrapped wrong server", "fixture", "call_mcp_tool", `{"ServerName":"other","ToolName":"screenshot","Arguments":{}}`, "allow_once", "cancelled"},
+		{"wrapped unknown tool", "fixture", "call_mcp_tool", `{"ServerName":"botbox-computer","ToolName":"exec","Arguments":{}}`, "allow_once", "cancelled"},
+		{"wrapped extra key", "fixture", "call_mcp_tool", `{"ServerName":"botbox-computer","ToolName":"screenshot","Arguments":{},"Extra":1}`, "allow_once", "cancelled"},
+		{"wrapped bad arguments", "fixture", "call_mcp_tool", `{"ServerName":"botbox-computer","ToolName":"screenshot","Arguments":{"path":"/tmp"}}`, "allow_once", "cancelled"},
 		{"foreign session", "another", "mcp_botbox-computer_screenshot", "{}", "allow_once", "cancelled"},
 		{"native tool", "fixture", "run_command", "{}", "allow_once", "cancelled"},
 		{"wrong arguments", "fixture", "mcp_botbox-computer_screenshot", `{"path":"/tmp"}`, "allow_once", "cancelled"},

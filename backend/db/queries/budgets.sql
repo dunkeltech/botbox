@@ -86,6 +86,7 @@ SELECT u.request_id,
            WHEN 'codex' THEN 'openai'
            WHEN 'agy' THEN 'google'
            WHEN 'google-acp' THEN 'google'
+           WHEN 'google-cloud' THEN 'google'
            ELSE b.llm_provider
        END)::text AS provider,
        u.model, u.created_at, b.name AS bot_name
@@ -149,6 +150,7 @@ SELECT COALESCE(NULLIF(u.provider, ''), CASE b.llm_provider
            WHEN 'codex' THEN 'openai'
            WHEN 'agy' THEN 'google'
            WHEN 'google-acp' THEN 'google'
+           WHEN 'google-cloud' THEN 'google'
            ELSE b.llm_provider
        END)::text AS provider,
        u.model, period.name AS period,

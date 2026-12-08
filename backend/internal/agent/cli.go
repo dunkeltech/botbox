@@ -39,6 +39,12 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 	if req.ClaudeSubscription && req.Cli != "claude" {
 		return status.Error(codes.InvalidArgument, "subscription authentication requires Claude CLI")
 	}
+	if req.AgyGoogleCloud && (req.Cli != "agy" || !bots.ValidGoogleCloudProject(req.GoogleCloudProject)) {
+		return status.Error(codes.InvalidArgument, "Google Cloud mode requires agy and a valid project ID")
+	}
+	if !req.AgyGoogleCloud && req.GoogleCloudProject != "" {
+		return status.Error(codes.InvalidArgument, "Google Cloud project requires Google Cloud mode")
+	}
 	timeout := bots.DefaultTurnTimeout
 	// gRPC carries the worker's per-turn deadline. Keep an agent-side cap
 	// for callers without one or with a deadline beyond the supported limit.
@@ -79,12 +85,15 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 		}
 	case "agy":
 		seconds := max(1, (timeout+time.Second-1)/time.Second)
-		// modelProvider "gemini" selects the Gemini API with GEMINI_API_KEY
-		// instead of a Google sign-in. The proxy holds the real key (ADR-0040).
 		// Headless agy cannot ask for permission and would deny every tool, so
 		// the sandbox is the boundary here, as for claude and codex.
 		args = []string{"--input-format", "stream-json", "--output-format", "stream-json", "--print-timeout", fmt.Sprintf("%ds", seconds),
-			"--settings", agySettings, "--dangerously-skip-permissions"}
+			"--dangerously-skip-permissions"}
+		if !req.AgyGoogleCloud {
+			// modelProvider "gemini" selects the Gemini API with GEMINI_API_KEY
+			// instead of a Google sign-in. The proxy holds the real key (ADR-0040).
+			args = append(args, "--settings", agySettings)
+		}
 		if req.SessionId != "" {
 			args = append(args, "--conversation", req.SessionId)
 		}
@@ -94,6 +103,15 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 		return status.Error(codes.InvalidArgument, "unsupported CLI")
 	}
 	proxy := strings.TrimSpace(os.Getenv("HTTP_PROXY"))
+	var proxyHost string
+	if proxy != "" {
+		if parsedProxy, parseErr := url.Parse(proxy); parseErr == nil {
+			proxyHost = strings.TrimSpace(parsedProxy.Host)
+		}
+	}
+	if req.AgyGoogleCloud && proxyHost == "" {
+		return status.Error(codes.FailedPrecondition, "Google Cloud mode requires the LLM proxy")
+	}
 	var assignedSlugs []string
 	if proxy != "" {
 		assignedSlugs = DiscoverAssignedMCPSlugs(ctx, proxy)
@@ -151,7 +169,7 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 		if req.Cli != "pi" {
 			cmd.Env = append(cmd.Env, "ANTHROPIC_BASE_URL="+trimmedProxy+"/llm/anthropic", "OPENAI_BASE_URL="+trimmedProxy+"/llm/openai/v1")
 		}
-		if req.Cli == "agy" {
+		if req.Cli == "agy" && !req.AgyGoogleCloud {
 			cmd.Env = append(cmd.Env, "GOOGLE_GEMINI_BASE_URL="+trimmedProxy+"/llm/google")
 		}
 	} else if noProxy := strings.TrimSpace(os.Getenv("NO_PROXY")); noProxy != "" {
@@ -168,7 +186,15 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 		cmd.Env = append(cmd.Env, "OPENAI_API_KEY=botbox-placeholder")
 	}
 	if req.Cli == "agy" {
-		cmd.Env = append(cmd.Env, "GEMINI_API_KEY=botbox-placeholder")
+		if req.AgyGoogleCloud {
+			cmd.Env = append(cmd.Env,
+				"AGY_ADC_AUTH=true",
+				"GOOGLE_CLOUD_PROJECT="+req.GoogleCloudProject,
+				"GCE_METADATA_HOST="+proxyHost,
+			)
+		} else {
+			cmd.Env = append(cmd.Env, "GEMINI_API_KEY=botbox-placeholder")
+		}
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {

@@ -41,23 +41,25 @@ import (
 
 // egressDeps is the per-bot proxy surface. AuthMode must not return credential material.
 type egressDeps struct {
-	Connect         http.Handler
-	SandboxHTTP     *sandboxaccess.ProxyHandler
-	NativeGoogle    http.Handler
-	NativeOnly      bool
-	LLM             http.Handler
-	MCP             http.Handler
-	TeamMCP         http.Handler
-	MemoryMCP       http.Handler
-	AuthMode        func(context.Context) (string, error)
-	OpenAIAuthMode  func(context.Context) (string, error)
-	PlanReady       func(context.Context) error
-	OpenAIReady     func(context.Context) error
-	Health          func(context.Context) error
-	CACert          []byte
-	Broker          authbroker.Client
-	BrokerWorkspace uuid.UUID
-	BrokerBot       uuid.UUID
+	Connect            http.Handler
+	SandboxHTTP        *sandboxaccess.ProxyHandler
+	NativeGoogle       http.Handler
+	GoogleCloudConnect http.Handler
+	GoogleCloudProject func(context.Context) (string, bool, error)
+	NativeOnly         bool
+	LLM                http.Handler
+	MCP                http.Handler
+	TeamMCP            http.Handler
+	MemoryMCP          http.Handler
+	AuthMode           func(context.Context) (string, error)
+	OpenAIAuthMode     func(context.Context) (string, error)
+	PlanReady          func(context.Context) error
+	OpenAIReady        func(context.Context) error
+	Health             func(context.Context) error
+	CACert             []byte
+	Broker             authbroker.Client
+	BrokerWorkspace    uuid.UUID
+	BrokerBot          uuid.UUID
 }
 
 func databaseHandlerWithLifecycle(
@@ -86,6 +88,17 @@ func databaseHandlerWithLifecycle(
 		}
 		return err == nil && config.LlmMode == "cli" && config.LlmProvider == bots.AgyACPProvider, err
 	}
+	googleCloudProject := func(ctx context.Context) (string, bool, error) {
+		config, err := q.GetBotByWorkspaceAndID(ctx, db.GetBotByWorkspaceAndIDParams{WorkspaceID: wsPG, ID: botPG})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", false, nil
+		}
+		if err != nil {
+			return "", false, err
+		}
+		enabled := config.LlmMode == "cli" && config.LlmProvider == bots.AgyCloudProvider && bots.ValidGoogleCloudProject(config.GoogleCloudProject)
+		return config.GoogleCloudProject, enabled, nil
+	}
 
 	var nativeHosts func(context.Context) ([]string, error)
 	if nativeOnly {
@@ -94,6 +107,13 @@ func databaseHandlerWithLifecycle(
 				return nil, err
 			}
 			return nativeGoogleHosts[:], nil
+		}
+	} else {
+		nativeHosts = func(ctx context.Context) ([]string, error) {
+			if _, enabled, err := googleCloudProject(ctx); !enabled {
+				return nil, err
+			}
+			return []string{googleCloudUpstreamHost}, nil
 		}
 	}
 	//nolint:contextcheck // OnAudit creates a bounded cleanup context per request outside startup ctx
@@ -187,6 +207,9 @@ func databaseHandlerWithLifecycle(
 			if enabled, err := nativeGoogleEnabled(ctx); enabled || err != nil {
 				return nil, llmproxy.ErrSecretNotFound
 			}
+			if _, gcEnabled, gcErr := googleCloudProject(ctx); gcEnabled || gcErr != nil {
+				return nil, llmproxy.ErrSecretNotFound
+			}
 			return resolveCLI(ctx, botID, provider)
 		default:
 			return resolveCLI(ctx, botID, provider)
@@ -226,6 +249,8 @@ func databaseHandlerWithLifecycle(
 		return nil, nil, err
 	}
 	var nativeConnect http.Handler
+	var googleCloudConnect http.Handler
+	var googleCloudLookup func(context.Context) (string, bool, error)
 	if nativeOnly {
 		options := llmproxy.Options{
 			Logger: logger, Admit: budgets.ProxyAdmissionWithMetrics(pool, workspace, bot, time.Now, metrics),
@@ -237,6 +262,15 @@ func databaseHandlerWithLifecycle(
 		}
 		nativeGoogle := llmproxy.NewNativeGoogleProxy(bot.String(), options)
 		nativeConnect = newNativeGoogleConnect(connect, nativeGoogleEnabled, nativeGoogle.ServeInspected)
+	} else {
+		gcOptions := llmproxy.Options{
+			Logger: logger, Admit: budgets.ProxyAdmissionWithMetrics(pool, workspace, bot, time.Now, metrics),
+			Guardrails: guardrailSvc.ForBot(workspace, bot),
+			OnAudit:    onLLMAudit,
+		}
+		gcProxy := llmproxy.NewGoogleCloudProxy(bot.String(), resolveCLI, llmproxy.NewGoogleCloudTokenExchanger(), googleCloudProject, gcOptions)
+		googleCloudConnect = newGoogleCloudConnect(connect, googleCloudProject, gcProxy.ServeInspected)
+		googleCloudLookup = googleCloudProject
 	}
 	mcpSvc := mcpproxy.NewService(pool, ring, nil, signal, logger)
 	mcpUnsub := func() {}
@@ -298,14 +332,16 @@ func databaseHandlerWithLifecycle(
 		return codexplan.CheckDesktopOpenAI(ctx, q, wsPG, botPG, "")
 	}
 	return newEgressHandler(egressDeps{
-		Connect:      connect,
-		SandboxHTTP:  sandboxHTTP,
-		NativeGoogle: nativeConnect,
-		NativeOnly:   nativeOnly,
-		LLM:          llm,
-		MCP:          mcpSvc.Handler(workspace, bot),
-		TeamMCP:      mcpproxy.TeamHandler(groups.TeamTools{Pool: pool, Signal: signal}, workspace, bot),
-		MemoryMCP:    mcpproxy.MemoryHandler(memory.Service{Pool: pool, Ring: ring, Signal: signal}, workspace, bot),
+		Connect:            connect,
+		SandboxHTTP:        sandboxHTTP,
+		NativeGoogle:       nativeConnect,
+		GoogleCloudConnect: googleCloudConnect,
+		GoogleCloudProject: googleCloudLookup,
+		NativeOnly:         nativeOnly,
+		LLM:                llm,
+		MCP:                mcpSvc.Handler(workspace, bot),
+		TeamMCP:            mcpproxy.TeamHandler(groups.TeamTools{Pool: pool, Signal: signal}, workspace, bot),
+		MemoryMCP:          mcpproxy.MemoryHandler(memory.Service{Pool: pool, Ring: ring, Signal: signal}, workspace, bot),
 		AuthMode: func(ctx context.Context) (string, error) {
 			return llmproxy.AuthMode(ctx, resolve, bot.String(), llmproxy.ProviderAnthropic)
 		},
@@ -348,6 +384,10 @@ func newEgressHandler(deps egressDeps) http.Handler {
 				deps.NativeGoogle.ServeHTTP(w, r)
 				return
 			}
+			if err == nil && !deps.NativeOnly && isGoogleCloudHost(host) && deps.GoogleCloudConnect != nil {
+				deps.GoogleCloudConnect.ServeHTTP(w, r)
+				return
+			}
 			if err != nil || deps.NativeOnly || isLLMHost(host) {
 				http.Error(w, "metered LLM endpoint required", http.StatusForbidden)
 				return
@@ -378,6 +418,10 @@ func newEgressHandler(deps egressDeps) http.Handler {
 		}
 		// The desktop CLI asks which placeholder to present. The answer is a
 		// mode name only; the encrypted token stays in this process.
+		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/computeMetadata/") {
+			serveGoogleCloudMetadata(w, r, deps.GoogleCloudProject)
+			return
+		}
 		if r.Method == http.MethodGet && r.URL.Path == "/llm/anthropic/auth-mode" {
 			serveAuthMode(w, r, deps.AuthMode)
 			return

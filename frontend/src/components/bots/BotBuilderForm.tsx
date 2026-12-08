@@ -48,6 +48,7 @@ const AGENTS = [
   'openai',
   'google',
   'google-acp',
+  'google-cloud',
   'openrouter',
 ] as const;
 const AGENT_ALIASES: Record<string, string> = {
@@ -55,6 +56,7 @@ const AGENT_ALIASES: Record<string, string> = {
   codex: 'openai',
   agy: 'google',
 };
+const GOOGLE_CLOUD_PROJECT_RE = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
 const STANDARD_LANGUAGES = ['en', 'de', 'fr'] as const;
 const DEFAULT_TURN_TIMEOUT_MINUTES = 10;
 
@@ -102,6 +104,12 @@ export function BotBuilderForm({
   });
   const [llmProvider, setLlmProvider] = useState(savedModel.provider);
   const [llmModel, setLlmModel] = useState(savedModel.model);
+  const [savedGoogleCloudProject, setSavedGoogleCloudProject] = useState(
+    bot?.googleCloudProject ?? '',
+  );
+  const [googleCloudProject, setGoogleCloudProject] = useState(
+    bot?.googleCloudProject ?? '',
+  );
   const [driverType, setDriverType] = useState<DriverType>(
     bot?.driverType ?? workspace.defaultDriver,
   );
@@ -131,7 +139,8 @@ export function BotBuilderForm({
     retry: false,
   });
   const nativeACP = llmProvider === 'google-acp';
-  const priceProvider = nativeACP ? 'google' : llmProvider;
+  const googleCloud = llmProvider === 'google-cloud';
+  const priceProvider = nativeACP || googleCloud ? 'google' : llmProvider;
   const pricedModels = (priceQuery.data?.prices ?? [])
     .filter(
       (price) =>
@@ -143,9 +152,17 @@ export function BotBuilderForm({
     mode === 'edit' &&
     llmProvider === savedModel.provider &&
     llmModel === savedModel.model;
+  const trimmedGoogleCloudProject = googleCloudProject.trim();
+  const googleCloudProjectValid =
+    !googleCloud || GOOGLE_CLOUD_PROJECT_RE.test(trimmedGoogleCloudProject);
+  const googleCloudProjectWarning =
+    googleCloud && trimmedGoogleCloudProject !== '' && !googleCloudProjectValid
+      ? t('googleCloudProjectInvalid')
+      : undefined;
   const modelIsPriced = pricedModels.includes(llmModel);
   const canSaveModel =
-    keepsSavedModel || (nativeACP ? !!llmModel.trim() : modelIsPriced);
+    googleCloudProjectValid &&
+    (keepsSavedModel || (nativeACP ? !!llmModel.trim() : modelIsPriced));
   const hasNoPricedModels =
     !nativeACP && canEdit && priceQuery.isSuccess && pricedModels.length === 0;
   const modelHelp = !canEdit
@@ -180,6 +197,9 @@ export function BotBuilderForm({
           llmMode: 'cli',
           llmProvider,
           llmModel: llmModel.trim(),
+          ...(googleCloud
+            ? { googleCloudProject: trimmedGoogleCloudProject }
+            : {}),
           driverType,
           replyLanguage,
           turnTimeoutMinutes: Number(turnTimeoutMinutes),
@@ -187,13 +207,23 @@ export function BotBuilderForm({
         });
         router.push(`/bots/${created.id}`);
       } else if (bot) {
+        const brainChanged =
+          !keepsSavedModel ||
+          (googleCloud &&
+            trimmedGoogleCloudProject !== savedGoogleCloudProject);
         const updated = await updateBot(workspace.id, bot.id, {
           name: name.trim(),
           description: description.trim(),
           avatarSeed: avatarSeed.trim(),
           llmMode: 'cli',
-          ...(!keepsSavedModel
-            ? { llmProvider, llmModel: llmModel.trim() }
+          ...(brainChanged
+            ? {
+                llmProvider,
+                llmModel: llmModel.trim(),
+                ...(googleCloud
+                  ? { googleCloudProject: trimmedGoogleCloudProject }
+                  : {}),
+              }
             : {}),
           driverType,
           replyLanguage,
@@ -209,6 +239,8 @@ export function BotBuilderForm({
           provider: AGENT_ALIASES[updated.llmProvider] ?? updated.llmProvider,
           model: updated.llmModel,
         });
+        setSavedGoogleCloudProject(updated.googleCloudProject ?? '');
+        setGoogleCloudProject(updated.googleCloudProject ?? '');
         setMissingModelPrice(updated.missingModelPrice);
         setSavedBanner(true);
       }
@@ -410,6 +442,9 @@ export function BotBuilderForm({
               setLlmModel(
                 selected === savedModel.provider ? savedModel.model : '',
               );
+              setGoogleCloudProject(
+                selected === 'google-cloud' ? savedGoogleCloudProject : '',
+              );
             }}
           >
             {AGENTS.map((provider) => (
@@ -463,6 +498,29 @@ export function BotBuilderForm({
             {bot ? (
               <code className="mt-2 block break-all">{`docker exec -it botbox-agy-acp-${bot.id} agy acp --login`}</code>
             ) : null}
+          </div>
+        ) : null}
+        {googleCloud ? (
+          <div className="flex flex-col gap-3">
+            <Input
+              label={t('googleCloudProjectLabel')}
+              placeholder={t('googleCloudProjectPlaceholder')}
+              helperText={t('googleCloudProjectHelp')}
+              warning={googleCloudProjectWarning}
+              mono
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              maxLength={30}
+              value={googleCloudProject}
+              disabled={!canEdit}
+              required
+              onChange={(event) => setGoogleCloudProject(event.target.value)}
+            />
+            <div className="rounded-card border border-mint-line bg-mint-soft p-3 text-[14px] text-ink">
+              <p className="font-bold">{t('googleCloudBillingNotice')}</p>
+              <p className="mt-1.5 text-ink-2">{t('googleCloudSetupHelp')}</p>
+            </div>
           </div>
         ) : null}
         {hasNoPricedModels &&

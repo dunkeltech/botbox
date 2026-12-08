@@ -177,6 +177,8 @@ message RunCLIRequest {
  string session_id = 3;
  string model = 4;
  bool claude_subscription = 5;
+ string google_cloud_project = 6;
+ bool agy_google_cloud = 7;
 }
 message RunCLIResponse {
  bytes data = 1;

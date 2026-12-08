@@ -2,7 +2,12 @@
 
 package llmproxy
 
-import "encoding/json"
+import (
+	"bytes"
+	"encoding/json"
+)
+
+const callMCPToolName = "call_mcp_tool"
 
 func nativeMCPDeclarations(raw []byte, tools map[string]func(json.RawMessage) error) (json.RawMessage, bool) {
 	if len(raw) == 0 {
@@ -24,7 +29,8 @@ func nativeMCPDeclarations(raw []byte, tools map[string]func(json.RawMessage) er
 			if !decodeJSONObject(raw, &function) {
 				return nil, false
 			}
-			if tools[function.Name] == nil {
+			allowed := tools[function.Name] != nil || (len(tools) > 0 && function.Name == callMCPToolName)
+			if !allowed {
 				continue
 			}
 			if seen[function.Name] {
@@ -60,10 +66,6 @@ func validNativeMCPCall(value any, tools map[string]func(json.RawMessage) error)
 		}
 	}
 	name, _ := call["name"].(string)
-	validate := tools[name]
-	if validate == nil {
-		return false
-	}
 	var payload json.RawMessage
 	if args, present := call["args"]; present {
 		data, err := json.Marshal(args)
@@ -72,5 +74,41 @@ func validNativeMCPCall(value any, tools map[string]func(json.RawMessage) error)
 		}
 		payload = data
 	}
-	return validate(payload) == nil
+	if validate := tools[name]; validate != nil {
+		return validate(payload) == nil
+	}
+	if name == callMCPToolName && len(tools) > 0 {
+		return validWrappedMCPCall(payload, tools)
+	}
+	return false
+}
+
+func validWrappedMCPCall(raw json.RawMessage, tools map[string]func(json.RawMessage) error) bool {
+	var fields map[string]json.RawMessage
+	if len(raw) == 0 || json.Unmarshal(raw, &fields) != nil || fields == nil {
+		return false
+	}
+	for key := range fields {
+		if key != "ServerName" && key != "ToolName" && key != "Arguments" {
+			return false
+		}
+	}
+	var serverName, toolName string
+	if json.Unmarshal(fields["ServerName"], &serverName) != nil || serverName == "" ||
+		json.Unmarshal(fields["ToolName"], &toolName) != nil || toolName == "" {
+		return false
+	}
+	validate := tools["mcp_"+serverName+"_"+toolName]
+	if validate == nil {
+		return false
+	}
+	args := json.RawMessage("{}")
+	if rawArgs, ok := fields["Arguments"]; ok {
+		trimmed := bytes.TrimSpace(rawArgs)
+		if len(trimmed) == 0 || trimmed[0] != '{' {
+			return false
+		}
+		args = trimmed
+	}
+	return validate(args) == nil
 }

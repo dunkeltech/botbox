@@ -4,6 +4,7 @@ package engine
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -234,8 +235,7 @@ func (c *acpClient) permission(params json.RawMessage) map[string]string {
 	if json.Unmarshal(params, &request) != nil || request.SessionID != c.activeSession {
 		return cancelled
 	}
-	validate := c.allowedTools[request.ToolCall.Name]
-	if validate == nil || validate(request.ToolCall.Args) != nil {
+	if !c.allowToolCall(request.ToolCall.Name, request.ToolCall.Args) {
 		return cancelled
 	}
 	for _, option := range request.Options {
@@ -244,6 +244,42 @@ func (c *acpClient) permission(params json.RawMessage) map[string]string {
 		}
 	}
 	return cancelled
+}
+
+func (c *acpClient) allowToolCall(name string, args json.RawMessage) bool {
+	if validate := c.allowedTools[name]; validate != nil {
+		return validate(args) == nil
+	}
+	if name != "call_mcp_tool" {
+		return false
+	}
+	var fields map[string]json.RawMessage
+	if len(args) == 0 || json.Unmarshal(args, &fields) != nil || fields == nil {
+		return false
+	}
+	for key := range fields {
+		if key != "ServerName" && key != "ToolName" && key != "Arguments" {
+			return false
+		}
+	}
+	var serverName, toolName string
+	if json.Unmarshal(fields["ServerName"], &serverName) != nil || serverName == "" ||
+		json.Unmarshal(fields["ToolName"], &toolName) != nil || toolName == "" {
+		return false
+	}
+	validate := c.allowedTools["mcp_"+serverName+"_"+toolName]
+	if validate == nil {
+		return false
+	}
+	payload := json.RawMessage("{}")
+	if rawArgs, ok := fields["Arguments"]; ok {
+		trimmed := bytes.TrimSpace(rawArgs)
+		if len(trimmed) == 0 || trimmed[0] != '{' {
+			return false
+		}
+		payload = trimmed
+	}
+	return validate(payload) == nil
 }
 
 func acpUpdate(params json.RawMessage, sessionID string, emit func(Event) error) error {
