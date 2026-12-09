@@ -190,6 +190,7 @@ export interface BotListResponse {
 export type CreateBotRequest = components['schemas']['CreateBotRequest'];
 
 export type UpdateBotRequest = components['schemas']['UpdateBotRequest'];
+export type SummaryEffort = components['schemas']['SummaryEffort'];
 
 export type LLMEndpoint = components['schemas']['LLMEndpoint'];
 export type LLMEndpointList = components['schemas']['LLMEndpointList'];

@@ -131,7 +131,7 @@ func (q *Queries) CreateBotChat(ctx context.Context, arg CreateBotChatParams) (C
 }
 
 const createBotTurn = `-- name: CreateBotTurn :one
-INSERT INTO bot_turns(workspace_id,bot_id,conversation_id,message_id) VALUES($1,$2,$3,$4) RETURNING id, position, workspace_id, bot_id, conversation_id, message_id, status, error_code, created_at, updated_at, continuation_prompt, stop_requested, heartbeat_at, run_deadline_at, budget_stopped, prompt_sections
+INSERT INTO bot_turns(workspace_id,bot_id,conversation_id,message_id) VALUES($1,$2,$3,$4) RETURNING id, position, workspace_id, bot_id, conversation_id, message_id, status, error_code, created_at, updated_at, continuation_prompt, stop_requested, heartbeat_at, run_deadline_at, budget_stopped, prompt_sections, summary_model
 `
 
 type CreateBotTurnParams struct {
@@ -166,6 +166,7 @@ func (q *Queries) CreateBotTurn(ctx context.Context, arg CreateBotTurnParams) (B
 		&i.RunDeadlineAt,
 		&i.BudgetStopped,
 		&i.PromptSections,
+		&i.SummaryModel,
 	)
 	return i, err
 }
@@ -243,7 +244,7 @@ error_code=CASE WHEN stop_requested THEN 'engine.interrupted' ELSE 'engine.worke
 updated_at=$1::timestamptz
 WHERE status='running'
 AND COALESCE(run_deadline_at + interval '5 minutes', updated_at + interval '20 minutes') < $1::timestamptz
-RETURNING id, position, workspace_id, bot_id, conversation_id, message_id, status, error_code, created_at, updated_at, continuation_prompt, stop_requested, heartbeat_at, run_deadline_at, budget_stopped, prompt_sections
+RETURNING id, position, workspace_id, bot_id, conversation_id, message_id, status, error_code, created_at, updated_at, continuation_prompt, stop_requested, heartbeat_at, run_deadline_at, budget_stopped, prompt_sections, summary_model
 `
 
 func (q *Queries) ExpireAllStaleBotTurns(ctx context.Context, asOf pgtype.Timestamptz) ([]BotTurn, error) {
@@ -272,6 +273,7 @@ func (q *Queries) ExpireAllStaleBotTurns(ctx context.Context, asOf pgtype.Timest
 			&i.RunDeadlineAt,
 			&i.BudgetStopped,
 			&i.PromptSections,
+			&i.SummaryModel,
 		); err != nil {
 			return nil, err
 		}
@@ -352,7 +354,7 @@ SET status='interrupted',
     stop_requested=true,
     updated_at=$3::timestamptz
 WHERE workspace_id=$1 AND id=$2 AND status='running'
-RETURNING id, position, workspace_id, bot_id, conversation_id, message_id, status, error_code, created_at, updated_at, continuation_prompt, stop_requested, heartbeat_at, run_deadline_at, budget_stopped, prompt_sections
+RETURNING id, position, workspace_id, bot_id, conversation_id, message_id, status, error_code, created_at, updated_at, continuation_prompt, stop_requested, heartbeat_at, run_deadline_at, budget_stopped, prompt_sections, summary_model
 `
 
 type ForceStopRunningBotTurnParams struct {
@@ -381,6 +383,7 @@ func (q *Queries) ForceStopRunningBotTurn(ctx context.Context, arg ForceStopRunn
 		&i.RunDeadlineAt,
 		&i.BudgetStopped,
 		&i.PromptSections,
+		&i.SummaryModel,
 	)
 	return i, err
 }
@@ -404,7 +407,7 @@ func (q *Queries) GetBotChatInstructions(ctx context.Context, arg GetBotChatInst
 }
 
 const getBotRunningTurn = `-- name: GetBotRunningTurn :one
-SELECT id, position, workspace_id, bot_id, conversation_id, message_id, status, error_code, created_at, updated_at, continuation_prompt, stop_requested, heartbeat_at, run_deadline_at, budget_stopped, prompt_sections FROM bot_turns
+SELECT id, position, workspace_id, bot_id, conversation_id, message_id, status, error_code, created_at, updated_at, continuation_prompt, stop_requested, heartbeat_at, run_deadline_at, budget_stopped, prompt_sections, summary_model FROM bot_turns
 WHERE workspace_id=$1 AND bot_id=$2 AND status='running'
 LIMIT 1
 `
@@ -434,12 +437,13 @@ func (q *Queries) GetBotRunningTurn(ctx context.Context, arg GetBotRunningTurnPa
 		&i.RunDeadlineAt,
 		&i.BudgetStopped,
 		&i.PromptSections,
+		&i.SummaryModel,
 	)
 	return i, err
 }
 
 const getBotSession = `-- name: GetBotSession :one
-SELECT workspace_id, bot_id, conversation_id, runner, external_session_id FROM bot_sessions WHERE workspace_id=$1 AND bot_id=$2 AND conversation_id=$3
+SELECT workspace_id, bot_id, conversation_id, runner, external_session_id, brief_position FROM bot_sessions WHERE workspace_id=$1 AND bot_id=$2 AND conversation_id=$3
 `
 
 type GetBotSessionParams struct {
@@ -457,12 +461,13 @@ func (q *Queries) GetBotSession(ctx context.Context, arg GetBotSessionParams) (B
 		&i.ConversationID,
 		&i.Runner,
 		&i.ExternalSessionID,
+		&i.BriefPosition,
 	)
 	return i, err
 }
 
 const getBotSessionResetTarget = `-- name: GetBotSessionResetTarget :one
-SELECT b.id, b.workspace_id, b.owner_user_id, b.name, b.description, b.avatar_seed, b.llm_mode, b.llm_provider, b.llm_model, b.driver_type, b.reply_language, b.created_at, b.updated_at, b.memory_auto_save, b.turn_timeout_minutes, b.ask_before, b.google_cloud_project, b.llm_endpoint_id, b.llm_context_window, b.llm_image_input FROM conversations c
+SELECT b.id, b.workspace_id, b.owner_user_id, b.name, b.description, b.avatar_seed, b.llm_mode, b.llm_provider, b.llm_model, b.driver_type, b.reply_language, b.created_at, b.updated_at, b.memory_auto_save, b.turn_timeout_minutes, b.ask_before, b.google_cloud_project, b.llm_endpoint_id, b.llm_context_window, b.llm_image_input, b.summary_model, b.summary_effort FROM conversations c
 JOIN bots b ON b.workspace_id = c.workspace_id AND b.id = $1
 WHERE c.workspace_id = $2 AND c.id = $3
   AND (
@@ -521,12 +526,14 @@ func (q *Queries) GetBotSessionResetTarget(ctx context.Context, arg GetBotSessio
 		&i.LlmEndpointID,
 		&i.LlmContextWindow,
 		&i.LlmImageInput,
+		&i.SummaryModel,
+		&i.SummaryEffort,
 	)
 	return i, err
 }
 
 const getBotTurn = `-- name: GetBotTurn :one
-SELECT id, position, workspace_id, bot_id, conversation_id, message_id, status, error_code, created_at, updated_at, continuation_prompt, stop_requested, heartbeat_at, run_deadline_at, budget_stopped, prompt_sections FROM bot_turns WHERE workspace_id=$1 AND id=$2
+SELECT id, position, workspace_id, bot_id, conversation_id, message_id, status, error_code, created_at, updated_at, continuation_prompt, stop_requested, heartbeat_at, run_deadline_at, budget_stopped, prompt_sections, summary_model FROM bot_turns WHERE workspace_id=$1 AND id=$2
 `
 
 type GetBotTurnParams struct {
@@ -554,6 +561,7 @@ func (q *Queries) GetBotTurn(ctx context.Context, arg GetBotTurnParams) (BotTurn
 		&i.RunDeadlineAt,
 		&i.BudgetStopped,
 		&i.PromptSections,
+		&i.SummaryModel,
 	)
 	return i, err
 }
@@ -874,7 +882,7 @@ func (q *Queries) ListChatMessages(ctx context.Context, arg ListChatMessagesPara
 }
 
 const listConversationTurns = `-- name: ListConversationTurns :many
-SELECT t.id, t.position, t.workspace_id, t.bot_id, t.conversation_id, t.message_id, t.status, t.error_code, t.created_at, t.updated_at, t.continuation_prompt, t.stop_requested, t.heartbeat_at, t.run_deadline_at, t.budget_stopped, t.prompt_sections, (SELECT count(*) FROM bot_turns q WHERE q.workspace_id=t.workspace_id AND q.bot_id=t.bot_id AND q.status IN ('queued','running') AND q.position<t.position)::bigint AS queue_ahead
+SELECT t.id, t.position, t.workspace_id, t.bot_id, t.conversation_id, t.message_id, t.status, t.error_code, t.created_at, t.updated_at, t.continuation_prompt, t.stop_requested, t.heartbeat_at, t.run_deadline_at, t.budget_stopped, t.prompt_sections, t.summary_model, (SELECT count(*) FROM bot_turns q WHERE q.workspace_id=t.workspace_id AND q.bot_id=t.bot_id AND q.status IN ('queued','running') AND q.position<t.position)::bigint AS queue_ahead
 FROM bot_turns t
 JOIN messages m ON m.workspace_id=t.workspace_id AND m.conversation_id=t.conversation_id AND m.id=t.message_id
 WHERE t.workspace_id=$1 AND t.conversation_id=$2
@@ -906,6 +914,7 @@ type ListConversationTurnsRow struct {
 	RunDeadlineAt      pgtype.Timestamptz `json:"run_deadline_at"`
 	BudgetStopped      bool               `json:"budget_stopped"`
 	PromptSections     []byte             `json:"prompt_sections"`
+	SummaryModel       pgtype.Text        `json:"summary_model"`
 	QueueAhead         int64              `json:"queue_ahead"`
 }
 
@@ -935,6 +944,7 @@ func (q *Queries) ListConversationTurns(ctx context.Context, arg ListConversatio
 			&i.RunDeadlineAt,
 			&i.BudgetStopped,
 			&i.PromptSections,
+			&i.SummaryModel,
 			&i.QueueAhead,
 		); err != nil {
 			return nil, err
@@ -1307,7 +1317,7 @@ func (q *Queries) LockRunningBotTurnForFinalization(ctx context.Context, arg Loc
 }
 
 const nextQueuedBotTurn = `-- name: NextQueuedBotTurn :one
-SELECT t.id, t.position, t.workspace_id, t.bot_id, t.conversation_id, t.message_id, t.status, t.error_code, t.created_at, t.updated_at, t.continuation_prompt, t.stop_requested, t.heartbeat_at, t.run_deadline_at, t.budget_stopped, t.prompt_sections FROM bot_turns t
+SELECT t.id, t.position, t.workspace_id, t.bot_id, t.conversation_id, t.message_id, t.status, t.error_code, t.created_at, t.updated_at, t.continuation_prompt, t.stop_requested, t.heartbeat_at, t.run_deadline_at, t.budget_stopped, t.prompt_sections, t.summary_model FROM bot_turns t
 WHERE t.workspace_id=$1 AND t.bot_id=$2 AND t.status='queued'
   AND NOT EXISTS (SELECT 1 FROM bot_turns running WHERE running.workspace_id=$1 AND running.bot_id=$2 AND running.status='running')
   AND NOT EXISTS (SELECT 1 FROM secret_leases sl WHERE sl.workspace_id=$1 AND sl.bot_id=$2 AND sl.revoked_at IS NULL AND sl.expires_at > now() AND sl.turn_id <> t.id)
@@ -1339,6 +1349,7 @@ func (q *Queries) NextQueuedBotTurn(ctx context.Context, arg NextQueuedBotTurnPa
 		&i.RunDeadlineAt,
 		&i.BudgetStopped,
 		&i.PromptSections,
+		&i.SummaryModel,
 	)
 	return i, err
 }
@@ -1599,8 +1610,8 @@ func (q *Queries) UpdateBotTurn(ctx context.Context, arg UpdateBotTurnParams) er
 }
 
 const upsertBotSession = `-- name: UpsertBotSession :exec
-INSERT INTO bot_sessions(workspace_id,bot_id,conversation_id,runner,external_session_id) VALUES($1,$2,$3,$4,$5)
-ON CONFLICT(workspace_id,bot_id,conversation_id) DO UPDATE SET runner=EXCLUDED.runner,external_session_id=EXCLUDED.external_session_id
+INSERT INTO bot_sessions(workspace_id,bot_id,conversation_id,runner,external_session_id,brief_position) VALUES($1,$2,$3,$4,$5,$6)
+ON CONFLICT(workspace_id,bot_id,conversation_id) DO UPDATE SET runner=EXCLUDED.runner,external_session_id=EXCLUDED.external_session_id,brief_position=EXCLUDED.brief_position
 `
 
 type UpsertBotSessionParams struct {
@@ -1609,6 +1620,7 @@ type UpsertBotSessionParams struct {
 	ConversationID    pgtype.UUID `json:"conversation_id"`
 	Runner            string      `json:"runner"`
 	ExternalSessionID string      `json:"external_session_id"`
+	BriefPosition     int64       `json:"brief_position"`
 }
 
 func (q *Queries) UpsertBotSession(ctx context.Context, arg UpsertBotSessionParams) error {
@@ -1618,6 +1630,7 @@ func (q *Queries) UpsertBotSession(ctx context.Context, arg UpsertBotSessionPara
 		arg.ConversationID,
 		arg.Runner,
 		arg.ExternalSessionID,
+		arg.BriefPosition,
 	)
 	return err
 }

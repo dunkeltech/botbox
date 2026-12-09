@@ -135,3 +135,27 @@ func TestCLIUsesCurrentPrivateChatInstructionsOnResume(t *testing.T) {
 		t.Fatal("resumed prompt did not explicitly clear earlier chat instructions")
 	}
 }
+
+func TestSavedBriefPosition(t *testing.T) {
+	tests := []struct {
+		name     string
+		session  engine.Session
+		resumed  string
+		reported string
+		want     int64
+	}{
+		{name: "full brief in a new session", session: engine.Session{BriefThrough: 40}, reported: "new", want: 40},
+		{name: "full brief after a failed resume", session: engine.Session{BriefThrough: 40}, resumed: "old", reported: "new", want: 40},
+		{name: "delta in the resumed session", session: engine.Session{BriefThrough: 40, BriefDelta: true}, resumed: "same", reported: "same", want: 40},
+		{name: "delta but the CLI started another session", session: engine.Session{BriefThrough: 40, BriefDelta: true}, resumed: "old", reported: "new", want: 0},
+		{name: "delta without a session to resume", session: engine.Session{BriefThrough: 40, BriefDelta: true}, reported: "new", want: 0},
+		{name: "direct message", session: engine.Session{}, reported: "dm", want: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := savedBriefPosition(tt.session, tt.resumed, tt.reported); got != tt.want {
+				t.Fatalf("savedBriefPosition=%d, want %d", got, tt.want)
+			}
+		})
+	}
+}

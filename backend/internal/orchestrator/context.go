@@ -27,12 +27,25 @@ type ContextSizes struct {
 	Guidance int
 }
 
-func boundedContext(header string, headerTrimmed bool, summary string, recent []ContextMessage) (string, ContextSizes) {
+// Labels of the message block. A resumed CLI session already holds every
+// earlier brief, so a delta brief names its messages as new (ADR-0061).
+const (
+	recentLabel = "Recent messages:\n"
+	deltaLabel  = "New messages since your last turn:\n"
+)
+
+func boundedContext(header string, headerTrimmed bool, in ContextInput) (string, ContextSizes) {
+	summary, recent := in.Summary, in.Recent
+	label := recentLabel
+	if in.Delta {
+		// The resumed session already contains the earlier context.
+		summary, label = "", deltaLabel
+	}
 	// Very large rosters must not consume the entire context. The responding
 	// bot's full responsibility is also sent separately with its identity.
-	omitted := headerTrimmed || len(header) > groupContextBytes/2
+	omitted := headerTrimmed || in.RecentTrimmed || len(header) > groupContextBytes/2
 	header = contextPrefix(header, groupContextBytes/2)
-	remaining := groupContextBytes - len(header) - len(contextHandoff) - len(contextOmission) - len("Recent messages:\n")
+	remaining := groupContextBytes - len(header) - len(contextHandoff) - len(contextOmission) - len(label)
 	var selected []string
 	for i := len(recent) - 1; i >= 0; i-- {
 		line := fmt.Sprintf("%s: %s\n", recent[i].Speaker, recent[i].Body)
@@ -69,7 +82,7 @@ func boundedContext(header string, headerTrimmed bool, summary string, recent []
 	out.WriteString(older)
 	sizes.Summary = len(older)
 	if len(selected) > 0 {
-		out.WriteString("Recent messages:\n")
+		out.WriteString(label)
 		for i := len(selected) - 1; i >= 0; i-- {
 			out.WriteString(selected[i])
 		}

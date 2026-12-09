@@ -2772,6 +2772,9 @@ export interface components {
       llmContextWindow?: number;
       /** @description Whether the openai-compatible model accepts images, such as desktop screenshots. Text-only models receive a note instead of the image. */
       llmImageInput?: boolean;
+      /** @description Model of the bot's own provider that summarizes older group messages for a fresh CLI session, such as a lighter model than llmModel. The bot's CLI writes the summary in its computer; Claude Code and Pi run it without tools, Codex and agy with their most restricted permissions. An empty string turns model summaries off; the bot then keeps the copied summary. */
+      summaryModel?: string;
+      summaryEffort?: components['schemas']['SummaryEffort'];
       driverType: components['schemas']['DriverType'];
       replyLanguage: string;
       turnTimeoutMinutes: components['schemas']['BotTurnTimeoutMinutes'];
@@ -2783,6 +2786,11 @@ export interface components {
       /** Format: date-time */
       updatedAt: string;
     };
+    /**
+     * @description Reasoning effort for summary runs. default sets no effort, so the CLI's default applies. google-acp and openai-compatible accept only default.
+     * @enum {string}
+     */
+    SummaryEffort: 'default' | 'low' | 'medium' | 'high';
     /**
      * Format: int32
      * @description Maximum execution time in minutes for each bot turn. New bots default to 10 when omitted.
@@ -2853,6 +2861,9 @@ export interface components {
       llmContextWindow?: number;
       /** @description Whether the openai-compatible model accepts images, such as desktop screenshots. Text-only models receive a note instead of the image. */
       llmImageInput?: boolean;
+      /** @description Model of the bot's own provider that summarizes older group messages for a fresh CLI session, such as a lighter model than llmModel. The bot's CLI writes the summary in its computer; Claude Code and Pi run it without tools, Codex and agy with their most restricted permissions. An empty string turns model summaries off; the bot then keeps the copied summary. */
+      summaryModel?: string;
+      summaryEffort?: components['schemas']['SummaryEffort'];
       driverType?: components['schemas']['DriverType'];
       replyLanguage?: string;
       turnTimeoutMinutes?: components['schemas']['BotTurnTimeoutMinutes'];
@@ -2880,6 +2891,9 @@ export interface components {
       llmContextWindow?: number;
       /** @description Whether the openai-compatible model accepts images, such as desktop screenshots. Text-only models receive a note instead of the image. */
       llmImageInput?: boolean;
+      /** @description Model of the bot's own provider that summarizes older group messages for a fresh CLI session, such as a lighter model than llmModel. The bot's CLI writes the summary in its computer; Claude Code and Pi run it without tools, Codex and agy with their most restricted permissions. An empty string turns model summaries off; the bot then keeps the copied summary. */
+      summaryModel?: string;
+      summaryEffort?: components['schemas']['SummaryEffort'];
       driverType?: components['schemas']['DriverType'];
       replyLanguage?: string;
       turnTimeoutMinutes?: components['schemas']['BotTurnTimeoutMinutes'];

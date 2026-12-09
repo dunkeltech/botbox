@@ -4790,6 +4790,12 @@ components:
         llmImageInput:
           description: Whether the openai-compatible model accepts images, such as desktop screenshots. Text-only models receive a note instead of the image.
           type: boolean
+        summaryModel:
+          description: Model of the bot's own provider that summarizes older group messages for a fresh CLI session, such as a lighter model than llmModel. The bot's CLI writes the summary in its computer; Claude Code and Pi run it without tools, Codex and agy with their most restricted permissions. An empty string turns model summaries off; the bot then keeps the copied summary.
+          type: string
+          maxLength: 100
+        summaryEffort:
+          $ref: '#/components/schemas/SummaryEffort'
         driverType:
           $ref: '#/components/schemas/DriverType'
         replyLanguage:
@@ -4810,6 +4816,11 @@ components:
         updatedAt:
           type: string
           format: date-time
+
+    SummaryEffort:
+      description: Reasoning effort for summary runs. default sets no effort, so the CLI's default applies. google-acp and openai-compatible accept only default.
+      type: string
+      enum: [default, low, medium, high]
 
     BotTurnTimeoutMinutes:
       type: integer
@@ -4953,6 +4964,12 @@ components:
         llmImageInput:
           description: Whether the openai-compatible model accepts images, such as desktop screenshots. Text-only models receive a note instead of the image.
           type: boolean
+        summaryModel:
+          description: Model of the bot's own provider that summarizes older group messages for a fresh CLI session, such as a lighter model than llmModel. The bot's CLI writes the summary in its computer; Claude Code and Pi run it without tools, Codex and agy with their most restricted permissions. An empty string turns model summaries off; the bot then keeps the copied summary.
+          type: string
+          maxLength: 100
+        summaryEffort:
+          $ref: '#/components/schemas/SummaryEffort'
         driverType:
           $ref: '#/components/schemas/DriverType'
         replyLanguage:
@@ -4999,6 +5016,12 @@ components:
         llmImageInput:
           description: Whether the openai-compatible model accepts images, such as desktop screenshots. Text-only models receive a note instead of the image.
           type: boolean
+        summaryModel:
+          description: Model of the bot's own provider that summarizes older group messages for a fresh CLI session, such as a lighter model than llmModel. The bot's CLI writes the summary in its computer; Claude Code and Pi run it without tools, Codex and agy with their most restricted permissions. An empty string turns model summaries off; the bot then keeps the copied summary.
+          type: string
+          maxLength: 100
+        summaryEffort:
+          $ref: '#/components/schemas/SummaryEffort'
         driverType:
           $ref: '#/components/schemas/DriverType'
         replyLanguage:

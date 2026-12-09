@@ -82,3 +82,48 @@ func TestValidEndpointContextWindow(t *testing.T) {
 		}
 	}
 }
+
+func TestSummaryProviderRules(t *testing.T) {
+	tests := []struct {
+		provider          string
+		supported, effort bool
+	}{
+		{"anthropic", true, true}, {"claude", true, true}, {"openai", true, true}, {"codex", true, true},
+		{"google", true, true}, {"agy", true, true}, {"openrouter", true, true}, {AgyCloudProvider, true, true},
+		{OpenAICompatibleProvider, true, false}, {AgyACPProvider, true, false},
+		{"", false, false}, {"unknown", false, false},
+	}
+	for _, tt := range tests {
+		if got := SummarySupported(tt.provider); got != tt.supported {
+			t.Errorf("SummarySupported(%q)=%t", tt.provider, got)
+		}
+		if got := SummaryEffortSupported(tt.provider); got != tt.effort {
+			t.Errorf("SummaryEffortSupported(%q)=%t", tt.provider, got)
+		}
+	}
+}
+
+func TestValidSummaryModel(t *testing.T) {
+	tests := []struct {
+		provider, model string
+		want            bool
+	}{
+		{"anthropic", "claude-haiku-5-5", true},
+		{"anthropic", "", false},
+		{"anthropic", " claude-haiku-5-5", false},
+		{"anthropic", "bad\nmodel", false},
+		{"anthropic", strings.Repeat("m", 101), false},
+		{"openrouter", "anthropic/claude-haiku-5-5", true},
+		{"openrouter", "claude-haiku-5-5", false},
+		{OpenAICompatibleProvider, "qwen2.5-coder:7b", true},
+		{OpenAICompatibleProvider, "qwen coder", false},
+		{"google", "gemini-flash-lite", true},
+		{AgyACPProvider, "Gemini 3.8 Flash (Low)", true},
+		{AgyCloudProvider, "gemini-3.8-flash", true},
+	}
+	for _, tt := range tests {
+		if got := ValidSummaryModel(tt.provider, tt.model); got != tt.want {
+			t.Errorf("ValidSummaryModel(%q, %q)=%t, want %t", tt.provider, tt.model, got, tt.want)
+		}
+	}
+}

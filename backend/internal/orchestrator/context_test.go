@@ -65,3 +65,55 @@ func TestContextSizesAddUpToBrief(t *testing.T) {
 		}
 	}
 }
+
+func TestDeltaContextRendersOnlyNewMessages(t *testing.T) {
+	members := []Member{{Kind: MemberBot, Name: "Yoda", Instructions: "Lead the plan"}}
+	tests := []struct {
+		name         string
+		in           ContextInput
+		wantLabel    bool
+		wantOmission bool
+	}{
+		{name: "new messages", in: ContextInput{Delta: true, Summary: "older summary", Recent: []ContextMessage{{Speaker: "Ana", Body: "next step?"}}}, wantLabel: true},
+		{name: "no new messages", in: ContextInput{Delta: true, Summary: "older summary"}},
+		{name: "trimmed delta", in: ContextInput{Delta: true, RecentTrimmed: true, Recent: []ContextMessage{{Speaker: "Ana", Body: "latest"}}}, wantLabel: true, wantOmission: true},
+		{name: "oversized delta", in: ContextInput{Delta: true, Recent: []ContextMessage{{Speaker: "Ana", Body: strings.Repeat("界", 100000) + "end?"}}}, wantLabel: true, wantOmission: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.in.Members = members
+			text, sizes := BuildContextSized(tt.in)
+			if len(text) > groupContextBytes || !utf8.ValidString(text) || !strings.HasSuffix(text, contextHandoff) {
+				t.Fatalf("invalid delta context: %d bytes", len(text))
+			}
+			if strings.Contains(text, "older summary") || sizes.Summary != 0 {
+				t.Error("delta repeated the summary the session already holds")
+			}
+			if strings.Contains(text, recentLabel) {
+				t.Error("delta used the full brief label")
+			}
+			if got := strings.Contains(text, deltaLabel); got != tt.wantLabel {
+				t.Errorf("delta label present=%t, want %t", got, tt.wantLabel)
+			}
+			if got := strings.Contains(text, contextOmission); got != tt.wantOmission {
+				t.Errorf("omission marker present=%t, want %t", got, tt.wantOmission)
+			}
+			if !strings.Contains(text, "Lead the plan") {
+				t.Error("delta lost the roster that must survive CLI compaction")
+			}
+			if sizes.Header+sizes.Summary+sizes.Messages+sizes.Guidance != len(text) {
+				t.Errorf("sizes %+v do not add up to %d", sizes, len(text))
+			}
+		})
+	}
+}
+
+func TestFullContextKeepsSummaryAndRecentLabel(t *testing.T) {
+	text := BuildContext(ContextInput{Summary: "older summary", Recent: []ContextMessage{{Speaker: "Ana", Body: "hi"}}})
+	if !strings.Contains(text, "older summary") || !strings.Contains(text, recentLabel) || strings.Contains(text, deltaLabel) {
+		t.Fatalf("full brief changed: %q", text)
+	}
+	if strings.Contains(text, contextOmission) {
+		t.Fatal("full brief within budget must not carry the omission marker")
+	}
+}

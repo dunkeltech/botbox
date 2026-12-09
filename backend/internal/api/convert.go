@@ -318,6 +318,11 @@ func toAPIBotWithEnv(b db.Bot, env *db.Environment) api.Bot {
 		tokens := b.LlmContextWindow.Int32
 		contextWindow = &tokens
 	}
+	summaryModel := b.SummaryModel.String
+	summaryEffort := api.SummaryEffort("default")
+	if b.SummaryEffort.Valid {
+		summaryEffort = api.SummaryEffort(b.SummaryEffort.String)
+	}
 	return api.Bot{
 		Id:                 fromPGUUID(b.ID),
 		WorkspaceId:        fromPGUUID(b.WorkspaceID),
@@ -332,6 +337,8 @@ func toAPIBotWithEnv(b db.Bot, env *db.Environment) api.Bot {
 		LlmEndpointId:      endpointID,
 		LlmContextWindow:   contextWindow,
 		LlmImageInput:      imageInput,
+		SummaryModel:       &summaryModel,
+		SummaryEffort:      &summaryEffort,
 		DriverType:         api.DriverType(b.DriverType),
 		ReplyLanguage:      b.ReplyLanguage,
 		TurnTimeoutMinutes: b.TurnTimeoutMinutes,

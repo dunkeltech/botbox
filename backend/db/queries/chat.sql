@@ -191,8 +191,8 @@ SELECT * FROM messages WHERE workspace_id=$1 AND id=$2;
 SELECT DISTINCT workspace_id,bot_id FROM bot_turns WHERE workspace_id=$1 AND status='queued';
 
 -- name: UpsertBotSession :exec
-INSERT INTO bot_sessions(workspace_id,bot_id,conversation_id,runner,external_session_id) VALUES($1,$2,$3,$4,$5)
-ON CONFLICT(workspace_id,bot_id,conversation_id) DO UPDATE SET runner=EXCLUDED.runner,external_session_id=EXCLUDED.external_session_id;
+INSERT INTO bot_sessions(workspace_id,bot_id,conversation_id,runner,external_session_id,brief_position) VALUES($1,$2,$3,$4,$5,sqlc.arg(brief_position))
+ON CONFLICT(workspace_id,bot_id,conversation_id) DO UPDATE SET runner=EXCLUDED.runner,external_session_id=EXCLUDED.external_session_id,brief_position=EXCLUDED.brief_position;
 
 -- name: LockBotQueue :exec
 SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(lock_key)::text, 0));

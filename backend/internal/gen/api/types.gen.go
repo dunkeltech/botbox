@@ -1291,6 +1291,30 @@ func (e SubscriptionUsagePeriod) Valid() bool {
 	}
 }
 
+// Defines values for SummaryEffort.
+const (
+	Default SummaryEffort = "default"
+	High    SummaryEffort = "high"
+	Low     SummaryEffort = "low"
+	Medium  SummaryEffort = "medium"
+)
+
+// Valid indicates whether the value is a known member of the SummaryEffort enum.
+func (e SummaryEffort) Valid() bool {
+	switch e {
+	case Default:
+		return true
+	case High:
+		return true
+	case Low:
+		return true
+	case Medium:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TeamBotStatusState.
 const (
 	TeamBotStatusStateBudgetExceeded  TeamBotStatusState = "budget_exceeded"
@@ -1643,6 +1667,12 @@ type Bot struct {
 	OwnerUserId       *openapi_types.UUID `json:"ownerUserId,omitempty"`
 	ReplyLanguage     string              `json:"replyLanguage"`
 	Status            BotStatus           `json:"status"`
+
+	// SummaryEffort Reasoning effort for summary runs. default sets no effort, so the CLI's default applies. google-acp and openai-compatible accept only default.
+	SummaryEffort *SummaryEffort `json:"summaryEffort,omitempty"`
+
+	// SummaryModel Model of the bot's own provider that summarizes older group messages for a fresh CLI session, such as a lighter model than llmModel. The bot's CLI writes the summary in its computer; Claude Code and Pi run it without tools, Codex and agy with their most restricted permissions. An empty string turns model summaries off; the bot then keeps the copied summary.
+	SummaryModel *string `json:"summaryModel,omitempty"`
 
 	// TurnTimeoutMinutes Maximum execution time in minutes for each bot turn. New bots default to 10 when omitted.
 	TurnTimeoutMinutes BotTurnTimeoutMinutes `json:"turnTimeoutMinutes"`
@@ -2153,6 +2183,12 @@ type CreateBotRequest struct {
 	LlmProvider   string  `json:"llmProvider"`
 	Name          string  `json:"name"`
 	ReplyLanguage *string `json:"replyLanguage,omitempty"`
+
+	// SummaryEffort Reasoning effort for summary runs. default sets no effort, so the CLI's default applies. google-acp and openai-compatible accept only default.
+	SummaryEffort *SummaryEffort `json:"summaryEffort,omitempty"`
+
+	// SummaryModel Model of the bot's own provider that summarizes older group messages for a fresh CLI session, such as a lighter model than llmModel. The bot's CLI writes the summary in its computer; Claude Code and Pi run it without tools, Codex and agy with their most restricted permissions. An empty string turns model summaries off; the bot then keeps the copied summary.
+	SummaryModel *string `json:"summaryModel,omitempty"`
 
 	// TurnTimeoutMinutes Maximum execution time in minutes for each bot turn. New bots default to 10 when omitted.
 	TurnTimeoutMinutes *BotTurnTimeoutMinutes `json:"turnTimeoutMinutes,omitempty"`
@@ -3016,6 +3052,9 @@ type SubscriptionUsage struct {
 // SubscriptionUsagePeriod defines model for SubscriptionUsage.Period.
 type SubscriptionUsagePeriod string
 
+// SummaryEffort Reasoning effort for summary runs. default sets no effort, so the CLI's default applies. google-acp and openai-compatible accept only default.
+type SummaryEffort string
+
 // TeamBotStatus defines model for TeamBotStatus.
 type TeamBotStatus struct {
 	BotId        openapi_types.UUID `json:"botId"`
@@ -3156,6 +3195,12 @@ type UpdateBotRequest struct {
 	LlmProvider   *string `json:"llmProvider,omitempty"`
 	Name          *string `json:"name,omitempty"`
 	ReplyLanguage *string `json:"replyLanguage,omitempty"`
+
+	// SummaryEffort Reasoning effort for summary runs. default sets no effort, so the CLI's default applies. google-acp and openai-compatible accept only default.
+	SummaryEffort *SummaryEffort `json:"summaryEffort,omitempty"`
+
+	// SummaryModel Model of the bot's own provider that summarizes older group messages for a fresh CLI session, such as a lighter model than llmModel. The bot's CLI writes the summary in its computer; Claude Code and Pi run it without tools, Codex and agy with their most restricted permissions. An empty string turns model summaries off; the bot then keeps the copied summary.
+	SummaryModel *string `json:"summaryModel,omitempty"`
 
 	// TurnTimeoutMinutes Maximum execution time in minutes for each bot turn. New bots default to 10 when omitted.
 	TurnTimeoutMinutes *BotTurnTimeoutMinutes `json:"turnTimeoutMinutes,omitempty"`

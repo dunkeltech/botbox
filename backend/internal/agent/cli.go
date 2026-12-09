@@ -45,9 +45,16 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 	if !req.AgyGoogleCloud && req.GoogleCloudProject != "" {
 		return status.Error(codes.InvalidArgument, "Google Cloud project requires Google Cloud mode")
 	}
+	if err := validSummaryRequest(req); err != nil {
+		return err
+	}
 	piEndpoint, err := piEndpointFromRequest(req)
 	if err != nil {
 		return err
+	}
+	if piEndpoint != nil && req.Effort != "" {
+		// Endpoint models do not advertise reasoning support (ADR-0059).
+		return status.Error(codes.InvalidArgument, "effort is not available for LLM endpoints")
 	}
 	timeout := bots.DefaultTurnTimeout
 	// gRPC carries the worker's per-turn deadline. Keep an agent-side cap
@@ -59,20 +66,48 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 	defer cancel()
 
 	var args []string
-	input := []byte(req.Prompt)
+	prompt := req.Prompt
+	if req.Summary && req.SystemPrompt != "" && (req.Cli == "codex" || req.Cli == "agy") {
+		// Codex and agy have no option that replaces their system prompt.
+		prompt = req.SystemPrompt + "\n\n" + req.Prompt
+	}
+	input := []byte(prompt)
 	switch req.Cli {
 	case "claude":
-		// Built-in WebFetch/WebSearch phone home to claude.ai and fail in the sandbox
-		// before ever reaching the per-bot egress proxy; use curl or desktop browser tools.
-		args = []string{"-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json",
-			"--include-partial-messages", "--dangerously-skip-permissions", "--disallowedTools", "WebFetch,WebSearch"}
+		args = []string{"-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages"}
+		if req.Summary {
+			// No built-in tools, no MCP servers and no saved session: the
+			// summary model only rewrites text (ADR-0062).
+			args = append(args, "--tools", "", "--strict-mcp-config", "--no-session-persistence")
+			if req.SystemPrompt != "" {
+				args = append(args, "--system-prompt", req.SystemPrompt)
+			}
+			if req.Effort != "" {
+				args = append(args, "--effort", req.Effort)
+			}
+		} else {
+			// Built-in WebFetch/WebSearch phone home to claude.ai and fail in the sandbox
+			// before ever reaching the per-bot egress proxy; use curl or desktop browser tools.
+			args = append(args, "--dangerously-skip-permissions", "--disallowedTools", "WebFetch,WebSearch")
+		}
 		if req.SessionId != "" {
 			args = append(args, "--resume", req.SessionId)
 		}
-		input, _ = json.Marshal(map[string]any{"type": "user", "message": map[string]string{"role": "user", "content": req.Prompt}})
+		input, _ = json.Marshal(map[string]any{"type": "user", "message": map[string]string{"role": "user", "content": prompt}})
 		input = append(input, '\n')
 	case "codex":
-		args = []string{"exec", "--json", "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check"}
+		args = []string{"exec", "--json"}
+		if req.Summary {
+			// Codex cannot turn its tools off. Without the bypass, a read-only
+			// sandbox, no MCP servers and an ephemeral session keep the
+			// summary run as close to text-only as Codex allows (ADR-0062).
+			args = append(args, "--ephemeral", "--skip-git-repo-check", "-s", "read-only", "-c", "mcp_servers={}")
+			if req.Effort != "" {
+				args = append(args, "-c", "model_reasoning_effort=\""+req.Effort+"\"")
+			}
+		} else {
+			args = append(args, "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check")
+		}
 		if req.SessionId != "" {
 			args = append(args, "resume", req.SessionId)
 		}
@@ -85,18 +120,42 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 		if !validModel || (req.SessionId != "" && !piSessionID.MatchString(req.SessionId)) {
 			return status.Error(codes.InvalidArgument, "invalid Pi model or session")
 		}
-		args = []string{"--mode", "json", "--offline", "--no-approve", "--no-extensions", "--extension", "builtin:mcp",
-			"--no-skills", "--no-prompt-templates", "--provider", piProviderID(piEndpoint), "--api-key", "botbox-placeholder",
-			"--session-dir", filepath.Join(s.homeDir, ".botbox", "pi-sessions")}
+		args = []string{"--mode", "json", "--offline", "--no-approve"}
+		if req.Summary {
+			// No tools, no MCP and no saved session (ADR-0062).
+			args = append(args, "--no-tools", "--no-mcp", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-session",
+				"--provider", piProviderID(piEndpoint), "--api-key", "botbox-placeholder")
+			if req.SystemPrompt != "" {
+				args = append(args, "--system-prompt", req.SystemPrompt)
+			}
+			if req.Effort != "" {
+				args = append(args, "--thinking", req.Effort)
+			}
+		} else {
+			args = append(args, "--no-extensions", "--extension", "builtin:mcp",
+				"--no-skills", "--no-prompt-templates", "--provider", piProviderID(piEndpoint), "--api-key", "botbox-placeholder",
+				"--session-dir", filepath.Join(s.homeDir, ".botbox", "pi-sessions"))
+		}
 		if req.SessionId != "" {
 			args = append(args, "--session-id", req.SessionId)
 		}
 	case "agy":
 		seconds := max(1, (timeout+time.Second-1)/time.Second)
-		// Headless agy cannot ask for permission and would deny every tool, so
-		// the sandbox is the boundary here, as for claude and codex.
-		args = []string{"--input-format", "stream-json", "--output-format", "stream-json", "--print-timeout", fmt.Sprintf("%ds", seconds),
-			"--dangerously-skip-permissions"}
+		args = []string{"--input-format", "stream-json", "--output-format", "stream-json", "--print-timeout", fmt.Sprintf("%ds", seconds)}
+		if req.Summary {
+			// agy has no switch for its tools. Without
+			// --dangerously-skip-permissions a headless run cannot approve
+			// any tool call, so the summary stays text-only (ADR-0062).
+			// Chat content must not expand into slash commands either.
+			args = append(args, "--disable-slash-commands")
+			if req.Effort != "" {
+				args = append(args, "--effort", req.Effort)
+			}
+		} else {
+			// Headless agy cannot ask for permission and would deny every tool, so
+			// the sandbox is the boundary here, as for claude and codex.
+			args = append(args, "--dangerously-skip-permissions")
+		}
 		if !req.AgyGoogleCloud {
 			// modelProvider "gemini" selects the Gemini API with GEMINI_API_KEY
 			// instead of a Google sign-in. The proxy holds the real key (ADR-0040).
@@ -105,7 +164,7 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 		if req.SessionId != "" {
 			args = append(args, "--conversation", req.SessionId)
 		}
-		input, _ = json.Marshal(map[string]any{"event": "user", "message": map[string]string{"role": "user", "content": req.Prompt}})
+		input, _ = json.Marshal(map[string]any{"event": "user", "message": map[string]string{"role": "user", "content": prompt}})
 		input = append(input, '\n')
 	default:
 		return status.Error(codes.InvalidArgument, "unsupported CLI")
@@ -121,7 +180,9 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 		return status.Error(codes.FailedPrecondition, "Google Cloud mode requires the LLM proxy")
 	}
 	var assignedSlugs []string
-	if proxy != "" {
+	// A summary run uses no MCP servers, so it neither looks them up nor
+	// installs their configuration.
+	if proxy != "" && !req.Summary {
 		assignedSlugs = DiscoverAssignedMCPSlugs(ctx, proxy)
 	}
 	piConfig := ""
@@ -139,8 +200,11 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 		if err := writePiConfig(piConfig, proxy, assignedSlugs, piEndpoint); err != nil {
 			return status.Error(codes.Internal, "cannot prepare Pi configuration")
 		}
-	} else if configPath, mcpErr := InstallBotMCPServers(req.Cli, s.homeDir, assignedSlugs); mcpErr == nil && req.Cli == "claude" && configPath != "" {
-		args = append(args, "--mcp-config", configPath)
+	} else if !req.Summary {
+		// Summary runs keep the installed MCP configuration untouched.
+		if configPath, mcpErr := InstallBotMCPServers(req.Cli, s.homeDir, assignedSlugs); mcpErr == nil && req.Cli == "claude" && configPath != "" {
+			args = append(args, "--mcp-config", configPath)
+		}
 	}
 	if req.Model != "" {
 		model := req.Model
@@ -225,6 +289,13 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 	if err != nil {
 		return status.Error(codes.Internal, "cannot open CLI stderr")
 	}
+	if req.Summary {
+		// The acknowledgement comes before the CLI starts, so a caller never
+		// waits on a summary that an older agent runs as a normal turn.
+		if err = stream.Send(&agentv1.RunCLIResponse{SummaryMode: true}); err != nil {
+			return status.Error(codes.Canceled, "CLI turn interrupted")
+		}
+	}
 	if err = cmd.Start(); err != nil {
 		return status.Error(codes.FailedPrecondition, "CLI binary unavailable")
 	}
@@ -301,4 +372,28 @@ func appendNoProxyHost(existing, proxyURL string) string {
 		}
 	}
 	return strings.Join(entries, ",")
+}
+
+// maxSummarySystemPrompt bounds the system prompt of a summary run. It
+// travels as a process argument for Claude Code and Pi.
+const maxSummarySystemPrompt = 16 << 10
+
+// validSummaryRequest keeps the summary fields to summary runs. A summary
+// never resumes a session, so it cannot read or extend a turn's history.
+func validSummaryRequest(req *agentv1.RunCLIRequest) error {
+	if !req.Summary {
+		if req.SystemPrompt != "" || req.Effort != "" {
+			return status.Error(codes.InvalidArgument, "system prompt and effort require summary mode")
+		}
+		return nil
+	}
+	if req.SessionId != "" || len(req.SystemPrompt) > maxSummarySystemPrompt || strings.ContainsRune(req.SystemPrompt, 0) {
+		return status.Error(codes.InvalidArgument, "invalid summary run")
+	}
+	switch req.Effort {
+	case "", bots.SummaryEffortLow, bots.SummaryEffortMedium, bots.SummaryEffortHigh:
+		return nil
+	default:
+		return status.Error(codes.InvalidArgument, "invalid summary effort")
+	}
 }

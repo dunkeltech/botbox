@@ -15,6 +15,10 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+// ErrSummaryUnsupported means the sandbox agent predates summary runs. The
+// sandbox image must be rebuilt before the bot can summarize in its computer.
+var ErrSummaryUnsupported = errors.New("sandbox agent does not support summary runs")
+
 // RunCLI streams a sandbox CLI turn through the authenticated agent connection.
 func (d *Driver) RunCLI(ctx context.Context, id compute.EnvID, cli, prompt, session, model string, emit func(engine.Event) error) error {
 	return d.runCLIRequest(ctx, id, &agentv1.RunCLIRequest{Cli: cli, Prompt: prompt, SessionId: session, Model: model}, emit)
@@ -55,6 +59,9 @@ func (d *Driver) RunCLIOpenAICompatible(ctx context.Context, id compute.EnvID, p
 }
 
 func (d *Driver) runCLIRequest(ctx context.Context, id compute.EnvID, req *agentv1.RunCLIRequest, emit func(engine.Event) error) error {
+	if opts := compute.CLIRunOptionsFrom(ctx); opts.Summary {
+		req.Summary, req.SystemPrompt, req.Effort = true, opts.SystemPrompt, opts.Effort
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	client, rpcCtx, closeConn, err := d.agentClient(ctx, id)
@@ -77,8 +84,19 @@ func (d *Driver) runCLIRequest(ctx context.Context, id compute.EnvID, req *agent
 			finished <- finalErr
 		}()
 		var stdoutBytes, stderrBytes int
+		acknowledged := !req.Summary
 		for {
 			frame, recvErr := stream.Recv()
+			if recvErr == nil && !acknowledged {
+				// An agent without summary mode would run the request as a
+				// normal turn with tools. Stop it before reading its output.
+				if !frame.SummaryMode {
+					finalErr = engine.WithFailureCode(engine.FailureCLIUnavailable, ErrSummaryUnsupported)
+					return
+				}
+				acknowledged = true
+				continue
+			}
 			if recvErr != nil {
 				switch {
 				case status.Code(recvErr) == codes.ResourceExhausted:

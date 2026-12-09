@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -15,6 +16,12 @@ import { BotBuilderForm } from '@/components/bots/BotBuilderForm';
 import { createBot, listModelPrices, updateBot } from '@/lib/api-client';
 import type { Bot, WorkspaceSummary } from '@/types/api';
 import messages from '../../messages/en.json';
+
+// The summary model select lists the same priced models, so model option
+// queries are scoped to the bot's own model select.
+function modelOptions() {
+  return within(screen.getByLabelText(messages.builder.modelLabel));
+}
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/context/AuthContext', () => ({
@@ -107,7 +114,9 @@ describe('global bot role', () => {
       });
       if (mode === 'create') {
         await waitFor(() =>
-          expect(screen.getByRole('option', { name: 'fixture' })).toBeEnabled(),
+          expect(
+            modelOptions().getByRole('option', { name: 'fixture' }),
+          ).toBeEnabled(),
         );
       }
       fireEvent.submit(role.closest('form') as HTMLFormElement);
@@ -172,9 +181,11 @@ describe('global bot role', () => {
       name: messages.builder.modelLabel,
     });
     expect(
-      await screen.findByRole('option', { name: 'replacement' }),
+      await modelOptions().findByRole('option', { name: 'replacement' }),
     ).toBeEnabled();
-    expect(screen.getByRole('option', { name: 'fixture' })).toBeDisabled();
+    expect(
+      modelOptions().getByRole('option', { name: 'fixture' }),
+    ).toBeDisabled();
     expect(model).toHaveValue('fixture');
     expect(
       screen.getByText(/requires a model price for openai \/ fixture/),

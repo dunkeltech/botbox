@@ -87,7 +87,14 @@ Roles apply within a single workspace. This table covers common operations.
   direct message, the bot participates in threads on either participant's messages.
 - A CLI session reset takes effect on the bot's next turn in that chat. It
   preserves visible messages and is unavailable while that bot is running or
-  waiting for a secret there.
+  waiting for a secret there. A resumed group session receives only group
+  messages it has not seen; after a reset the bot gets the full group brief
+  again. See [ADR-0061](adr/0061-delta-group-briefs.md).
+- Bot managers can set a summary model and effort for a bot. A fresh group
+  session then gets a model summary of older messages instead of copied text.
+  The bot's own CLI writes the summary in its computer, without tools where
+  the CLI allows it, and the run counts toward the bot's and the group's
+  budgets. See [ADR-0062](adr/0062-model-summaries-of-older-group-messages.md).
 - Deleting a bot removes its direct messages and group memberships. Group
   conversations retain the bot's posts. A group whose lead was deleted can
   continue without a lead.

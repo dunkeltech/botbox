@@ -113,6 +113,12 @@ type ContextInput struct {
 	AskBefore     []AskRule
 	Summary       string
 	Recent        []ContextMessage
+	// RecentTrimmed reports that the caller dropped older entries of Recent,
+	// so the brief must carry the omission marker.
+	RecentTrimmed bool
+	// Delta renders only the messages a resumed CLI session has not seen.
+	// The summary is left out because that session already holds it.
+	Delta bool
 }
 
 // ParseMentions returns member ids named with @Name, in order of appearance.
@@ -287,7 +293,7 @@ func BuildContextSized(in ContextInput) (string, ContextSizes) {
 	}
 	rulesLine := fmt.Sprintf("Rules: bot_talk=%t turn_limit=%d answer_policy=%s\n", in.BotTalk, in.TurnLimit, in.Policy)
 	header, headerTrimmed := buildRosterHeader(identity.String(), rulesLine, in)
-	return boundedContext(header, headerTrimmed, in.Summary, in.Recent)
+	return boundedContext(header, headerTrimmed, in)
 }
 
 type budgetItem struct {
