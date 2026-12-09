@@ -127,6 +127,7 @@ func (c *usageCollector) parseGemini(raw json.RawMessage, finished bool) {
 	}
 	c.InputTokens, c.OutputTokens, c.CacheTokens = input, output, cache
 	c.seen = true
+	c.reportedAt = c.received
 	if u.Prompt != nil {
 		c.hasInput = true
 	}

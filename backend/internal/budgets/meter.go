@@ -213,6 +213,10 @@ func ProxyAdmissionWithMetrics(pool *pgxpool.Pool, workspaceID, botID uuid.UUID,
 			storeContextProfile(ctx, q, ws, bot, turnID, request, model)
 		}
 		retained = limited && budgeted && !reserved.Valid
+		var requestBytes int64
+		if profile, _, ok := llmproxy.RequestContextProfile(ctx); ok {
+			requestBytes = profile.BodyBytes
+		}
 		var once sync.Once
 		var settleErr error
 		return func(usage llmproxy.Usage) error {
@@ -237,6 +241,15 @@ func ProxyAdmissionWithMetrics(pool *pgxpool.Pool, workspaceID, botID uuid.UUID,
 				// server that ran out of memory, ADR-0059) needs no review and
 				// must not block monetary budgets.
 				freeModel := priceErr == nil && price.InputMicrosPerMillion == 0 && price.OutputMicrosPerMillion == 0 && price.CacheMicrosPerMillion == 0
+				// A stopped turn often cuts a stream before the provider's final
+				// usage report. Charging an overcounting estimate keeps budgets
+				// safe without making an admin unblock the bot (ADR-0063).
+				estimated := false
+				if !valid && !freeModel && budgeted && priceErr == nil {
+					if estimate, ok := EstimateInterruptedUsage(usage, requestBytes); ok {
+						usage, valid, estimated = estimate, true, true
+					}
+				}
 				if (valid || freeModel) && budgeted {
 					var amount int64
 					var e error
@@ -251,6 +264,11 @@ func ProxyAdmissionWithMetrics(pool *pgxpool.Pool, workspaceID, botID uuid.UUID,
 						amount, e = PriceMicros(usage.InputTokens, usage.OutputTokens, usage.CacheTokens, price.InputMicrosPerMillion, price.OutputMicrosPerMillion, price.CacheMicrosPerMillion)
 					default:
 						e = errors.New("model price unavailable")
+					}
+					// The reservation is an upper bound for the whole request,
+					// so an estimate above it is capped instead of left open.
+					if e == nil && estimated && reserved.Valid {
+						amount = min(amount, reserved.Int64)
 					}
 					if e == nil && (!reserved.Valid || amount <= reserved.Int64) {
 						if subscription {
@@ -270,7 +288,7 @@ func ProxyAdmissionWithMetrics(pool *pgxpool.Pool, workspaceID, botID uuid.UUID,
 				if !valid {
 					usage.InputTokens, usage.OutputTokens, usage.CacheTokens = 0, 0, 0
 				}
-				rows, e := settleQ.SettleProxyUsage(settlement, db.SettleProxyUsageParams{WorkspaceID: ws, RequestID: request, InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens, CacheTokens: usage.CacheTokens, CacheWriteTokens: usage.CacheWriteTokens, CostMicros: cost, InternalChargeMicros: internalCharge, UsageKnown: pgtype.Bool{Bool: valid, Valid: true}})
+				rows, e := settleQ.SettleProxyUsage(settlement, db.SettleProxyUsageParams{WorkspaceID: ws, RequestID: request, InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens, CacheTokens: usage.CacheTokens, CacheWriteTokens: usage.CacheWriteTokens, CostMicros: cost, InternalChargeMicros: internalCharge, UsageKnown: pgtype.Bool{Bool: valid && !estimated, Valid: true}, UsageEstimated: estimated})
 				if e != nil {
 					settleErr = e
 				} else if rows != 1 {

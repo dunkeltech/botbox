@@ -9,12 +9,12 @@ paths:
   /api/workspaces/{workspaceID}/subscription-usage/unresolved:
     get:
       operationId: listUnresolvedSubscriptionUsage
-      summary: List up to 100 unresolved budgeted requests (subscription, or metered without a cost) for an owner or admin
+      summary: List up to 100 unresolved budgeted requests (subscription, or metered without a cost) and estimated interrupted requests for an owner or admin
       parameters:
         - $ref: '#/components/parameters/WorkspaceID'
       responses:
         '200':
-          description: Unresolved requests, newest first
+          description: Unresolved requests, blocking ones first, then newest first
           content:
             application/json:
               schema:
@@ -3685,7 +3685,7 @@ components:
         runningTurn: {$ref: '#/components/schemas/BotRunningTurn'}
     UnresolvedSubscriptionUsage:
       type: object
-      required: [requestId, botName, provider, model, createdAt, billingKind]
+      required: [requestId, botName, provider, model, createdAt, billingKind, estimated, inputTokens, outputTokens, cacheTokens]
       properties:
         requestId: {type: string, format: uuid}
         botName: {type: string}
@@ -3696,6 +3696,20 @@ components:
           type: string
           enum: [subscription, metered]
           description: Subscription requests settle an internal charge; metered requests settle their cost.
+        estimated:
+          type: boolean
+          description: >-
+            The request was cut off before the provider confirmed its usage and
+            was charged from an estimate (ADR-0063). It blocks no budget; an
+            admin may confirm or correct it. Unresolved requests that still
+            block budgets have false and zero token counts.
+        inputTokens:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Estimated input tokens, including cached input; zero unless estimated.
+        outputTokens: {type: integer, format: int64, minimum: 0}
+        cacheTokens: {type: integer, format: int64, minimum: 0}
 
     ReconcileSubscriptionUsageRequest:
       type: object

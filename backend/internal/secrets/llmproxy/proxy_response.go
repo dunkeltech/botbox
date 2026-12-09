@@ -80,7 +80,9 @@ func (h *proxyHandler) forwardGuardedJSON(ctx context.Context, w http.ResponseWr
 	if copyErr == nil && route.path == "/v1/messages/count_tokens" && resp.StatusCode == http.StatusOK {
 		return Usage{Known: true}
 	}
-	return collector.finish(copyErr == nil)
+	// The body was read in full, so a client that left during the write still
+	// leaves complete provider counts; result marks them for an estimate.
+	return collector.result(copyErr == nil)
 }
 
 func (h *proxyHandler) forwardBody(
@@ -155,7 +157,12 @@ func (h *proxyHandler) forwardBody(
 	// Codex may close the request after decoding the terminal event. A verified
 	// provider usage report remains authoritative when only the connection fails.
 	complete := copyErr == nil || (plan && collector.responsesUsageComplete)
-	usage := collector.finish(complete && resp.StatusCode >= 200 && resp.StatusCode < 300)
+	var usage Usage
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		usage = collector.result(complete)
+	} else {
+		usage = collector.finish(false)
+	}
 	if plan && !usage.Known {
 		h.options.Logger.Warn("ChatGPT plan usage not confirmed",
 			"stream_interrupted", copyErr != nil, "terminal_event_seen", collector.terminal,

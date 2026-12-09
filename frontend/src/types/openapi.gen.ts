@@ -11,7 +11,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List up to 100 unresolved budgeted requests (subscription, or metered without a cost) for an owner or admin */
+    /** List up to 100 unresolved budgeted requests (subscription, or metered without a cost) and estimated interrupted requests for an owner or admin */
     get: operations['listUnresolvedSubscriptionUsage'];
     put?: never;
     post?: never;
@@ -1830,6 +1830,17 @@ export interface components {
        * @enum {string}
        */
       billingKind: 'subscription' | 'metered';
+      /** @description The request was cut off before the provider confirmed its usage and was charged from an estimate (ADR-0063). It blocks no budget; an admin may confirm or correct it. Unresolved requests that still block budgets have false and zero token counts. */
+      estimated: boolean;
+      /**
+       * Format: int64
+       * @description Estimated input tokens, including cached input; zero unless estimated.
+       */
+      inputTokens: number;
+      /** Format: int64 */
+      outputTokens: number;
+      /** Format: int64 */
+      cacheTokens: number;
     };
     ReconcileSubscriptionUsageRequest: {
       /** @enum {string} */
@@ -3583,7 +3594,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Unresolved requests, newest first */
+      /** @description Unresolved requests, blocking ones first, then newest first */
       200: {
         headers: {
           [name: string]: unknown;

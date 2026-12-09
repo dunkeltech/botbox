@@ -235,6 +235,114 @@ it('lists metered usage of an openai-compatible endpoint and reconciles it with 
   );
 });
 
+it('marks estimated usage as not blocking and prefills its estimate for confirmation', async () => {
+  const fetch = vi.fn((path: string, init?: RequestInit) => {
+    if (path.endsWith('/unresolved')) {
+      return Promise.resolve(
+        json([
+          {
+            requestId: 'request-open',
+            botName: 'Mace Windu',
+            provider: 'openai',
+            model: 'gpt-fixture',
+            createdAt: '2026-12-09T20:10:00Z',
+            billingKind: 'metered',
+            estimated: false,
+            inputTokens: 0,
+            outputTokens: 0,
+            cacheTokens: 0,
+          },
+          {
+            requestId: 'request-cut',
+            botName: 'Babu Frik',
+            provider: 'google',
+            model: 'gemini-fixture',
+            createdAt: '2026-12-09T20:12:22Z',
+            billingKind: 'metered',
+            estimated: true,
+            inputTokens: 198000,
+            outputTokens: 12,
+            cacheTokens: 150000,
+          },
+        ]),
+      );
+    }
+    if (path.endsWith('/reconcile') && init?.method === 'POST') {
+      return Promise.resolve(new Response(null, { status: 204 }));
+    }
+    return Promise.resolve(json({}));
+  });
+  vi.stubGlobal('fetch', fetch);
+  renderPanel(<SubscriptionReconciliationPanel workspaceId="ws" />);
+  // Status is spelled out, never shown by colour alone.
+  expect(
+    await screen.findByText('Blocks budgets until reconciled'),
+  ).toBeVisible();
+  expect(
+    screen.getByText(
+      'Estimated, not blocking: 198,000 input, 12 output tokens',
+    ),
+  ).toBeVisible();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Reconcile' })[1]!);
+  expect(screen.getByLabelText('Provider')).toHaveValue('google');
+  expect(screen.getByLabelText('Input tokens (including cached)')).toHaveValue(
+    198000,
+  );
+  expect(screen.getByLabelText('Output tokens')).toHaveValue(12);
+  expect(screen.getByLabelText('Cached input tokens')).toHaveValue(150000);
+  fireEvent.change(screen.getByLabelText('Basis'), {
+    target: { value: 'provider_report' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save adjustment' }));
+  expect(await screen.findByText('Usage reconciled.')).toBeVisible();
+  expect(fetch).toHaveBeenCalledWith(
+    '/api/workspaces/ws/subscription-usage/request-cut/reconcile',
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({
+        provider: 'google',
+        basis: 'provider_report',
+        inputTokens: 198000,
+        outputTokens: 12,
+        cacheTokens: 150000,
+      }),
+    }),
+  );
+});
+
+it('leaves the token fields empty for a blocking request', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((path: string) =>
+      Promise.resolve(
+        json(
+          path.endsWith('/unresolved')
+            ? [
+                {
+                  requestId: 'request-open',
+                  botName: 'Mace Windu',
+                  provider: 'openai',
+                  model: 'gpt-fixture',
+                  createdAt: '2026-12-09T20:10:00Z',
+                  billingKind: 'metered',
+                  estimated: false,
+                  inputTokens: 0,
+                  outputTokens: 0,
+                  cacheTokens: 0,
+                },
+              ]
+            : {},
+        ),
+      ),
+    ),
+  );
+  renderPanel(<SubscriptionReconciliationPanel workspaceId="ws" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reconcile' }));
+  expect(screen.getByLabelText('Input tokens (including cached)')).toHaveValue(
+    null,
+  );
+});
+
 it('reveals only a workstation pairing code and refreshes connection status', async () => {
   let connected = false;
   const fetch = vi.fn((path: string, init?: RequestInit) => {

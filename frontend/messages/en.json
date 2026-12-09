@@ -886,6 +886,9 @@
     "subscriptionReconciliation": {
       "title": "Unresolved usage",
       "lead": "Reconcile interrupted requests to clear their budget block. This covers subscription requests and metered requests that ended without a known cost. bot.Box records the token counts, the charge, and the basis for the adjustment in the audit log.",
+      "estimatedLead": "Requests cut off by a stopped turn are charged from a generous estimate and block nothing. They stay listed here so you can confirm or correct them.",
+      "estimated": "Estimated, not blocking: {input} input, {output} output tokens",
+      "blocking": "Blocks budgets until reconciled",
       "empty": "No unresolved requests.",
       "loading": "Checking unresolved requests…",
       "loadError": "Could not load unresolved requests.",

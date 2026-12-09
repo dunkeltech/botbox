@@ -3137,10 +3137,18 @@ type UnresolvedSubscriptionUsage struct {
 	// BillingKind Subscription requests settle an internal charge; metered requests settle their cost.
 	BillingKind UnresolvedSubscriptionUsageBillingKind `json:"billingKind"`
 	BotName     string                                 `json:"botName"`
+	CacheTokens int64                                  `json:"cacheTokens"`
 	CreatedAt   time.Time                              `json:"createdAt"`
-	Model       string                                 `json:"model"`
-	Provider    string                                 `json:"provider"`
-	RequestId   openapi_types.UUID                     `json:"requestId"`
+
+	// Estimated The request was cut off before the provider confirmed its usage and was charged from an estimate (ADR-0063). It blocks no budget; an admin may confirm or correct it. Unresolved requests that still block budgets have false and zero token counts.
+	Estimated bool `json:"estimated"`
+
+	// InputTokens Estimated input tokens, including cached input; zero unless estimated.
+	InputTokens  int64              `json:"inputTokens"`
+	Model        string             `json:"model"`
+	OutputTokens int64              `json:"outputTokens"`
+	Provider     string             `json:"provider"`
+	RequestId    openapi_types.UUID `json:"requestId"`
 }
 
 // UnresolvedSubscriptionUsageBillingKind Subscription requests settle an internal charge; metered requests settle their cost.
