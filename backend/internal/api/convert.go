@@ -137,6 +137,11 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
+func isForeignKeyViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503"
+}
+
 func toAPIEmailPtr(v pgtype.Text) *openapi_types.Email {
 	if !v.Valid {
 		return nil
@@ -300,6 +305,19 @@ func toAPIBotWithEnv(b db.Bot, env *db.Environment) api.Bot {
 		project := b.GoogleCloudProject
 		googleCloudProject = &project
 	}
+	var endpointID *uuid.UUID
+	var contextWindow *int32
+	var imageInput *bool
+	if b.LlmEndpointID.Valid {
+		id := fromPGUUID(b.LlmEndpointID)
+		endpointID = &id
+		image := b.LlmImageInput
+		imageInput = &image
+	}
+	if b.LlmContextWindow.Valid {
+		tokens := b.LlmContextWindow.Int32
+		contextWindow = &tokens
+	}
 	return api.Bot{
 		Id:                 fromPGUUID(b.ID),
 		WorkspaceId:        fromPGUUID(b.WorkspaceID),
@@ -311,6 +329,9 @@ func toAPIBotWithEnv(b db.Bot, env *db.Environment) api.Bot {
 		LlmProvider:        b.LlmProvider,
 		LlmModel:           b.LlmModel,
 		GoogleCloudProject: googleCloudProject,
+		LlmEndpointId:      endpointID,
+		LlmContextWindow:   contextWindow,
+		LlmImageInput:      imageInput,
 		DriverType:         api.DriverType(b.DriverType),
 		ReplyLanguage:      b.ReplyLanguage,
 		TurnTimeoutMinutes: b.TurnTimeoutMinutes,

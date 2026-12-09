@@ -36,6 +36,9 @@ type preflightComputer struct {
 	calls              int
 	subscription       bool
 	googleCloudProject string
+	endpointModel      string
+	contextWindow      uint32
+	imageInput         bool
 }
 
 type acpPreflightComputer struct {
@@ -161,6 +164,91 @@ func (d *preflightComputer) RunCLIWithSubscription(ctx context.Context, id compu
 func (d *preflightComputer) RunCLIGoogleCloud(ctx context.Context, id compute.EnvID, cli, prompt, resume, model, project string, emit func(engine.Event) error) error {
 	d.googleCloudProject = project
 	return d.RunCLI(ctx, id, cli, prompt, resume, model, emit)
+}
+
+func (d *preflightComputer) RunCLIOpenAICompatible(_ context.Context, _ compute.EnvID, prompt, _, model string, contextWindow uint32, imageInput bool, emit func(engine.Event) error) error {
+	d.calls++
+	if strings.Contains(prompt, "fixture-private") {
+		return errors.New("unsafe CLI input")
+	}
+	d.endpointModel, d.contextWindow, d.imageInput = model, contextWindow, imageInput
+	return emit(engine.Event{Kind: engine.EventKindMessage, Text: "fixture reply"})
+}
+
+func TestOpenAICompatiblePreflightNeedsEndpointButNoSecret(t *testing.T) {
+	pool := pgtest.Open(t)
+	q := db.New(pool)
+	ctx := context.Background()
+	ws, other, bot, endpoint, foreign := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	for i, id := range []uuid.UUID{ws, other} {
+		if _, err := pool.Exec(ctx, "INSERT INTO workspaces(id,name,slug) VALUES($1,$2,$2)", id, fmt.Sprintf("oc-ws-%d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, row := range []struct{ id, ws uuid.UUID }{{endpoint, ws}, {foreign, other}} {
+		if _, err := pool.Exec(ctx, "INSERT INTO llm_endpoints(id,workspace_id,name,base_url) VALUES($1,$2,'LM Studio','http://localhost:1234/v1')", row.id, row.ws); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO bots(id,workspace_id,name,avatar_seed,llm_mode,llm_provider,llm_model,llm_endpoint_id,llm_context_window,llm_image_input)
+		VALUES($1,$2,'Local','local','cli','openai-compatible','qwen2.5-coder:7b',$3,65536,true)`, bot, ws, endpoint); err != nil {
+		t.Fatal(err)
+	}
+	// A bot cannot point at another workspace's endpoint, even directly in the database.
+	if _, err := pool.Exec(ctx, "UPDATE bots SET llm_endpoint_id=$2 WHERE id=$1", bot, foreign); err == nil {
+		t.Fatal("cross-workspace endpoint binding accepted by the schema")
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO environments(bot_id,driver,env_id,status) VALUES($1,'docker','oc-id','running')", bot); err != nil {
+		t.Fatal(err)
+	}
+	pg := func(id uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }
+	config, err := q.GetBotByWorkspaceAndID(ctx, db.GetBotByWorkspaceAndIDParams{WorkspaceID: pg(ws), ID: pg(bot)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ring, err := secrets.NewKeyRing("v1", map[string][]byte{"v1": bytes.Repeat([]byte{4}, 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	computer := &preflightComputer{}
+	run := func(session engine.Session, want string) {
+		t.Helper()
+		err := runCLITurn(ctx, pool, q, ring, computer, session, func(engine.Event) error { return nil })
+		if engine.TurnFailureCode(err) != want && (want != "" || err != nil) {
+			t.Fatalf("failure=%v want=%q", err, want)
+		}
+	}
+	session := engine.Session{WorkspaceID: ws, BotID: bot, ConversationID: uuid.New(), Bot: config, Messages: []db.Message{{Content: "hi"}}}
+
+	// A keyless endpoint needs no provider secret.
+	run(session, "")
+	if computer.calls != 1 || computer.endpointModel != "qwen2.5-coder:7b" || computer.contextWindow != 65536 || !computer.imageInput || computer.subscription {
+		t.Fatalf("calls=%d model=%q window=%d image=%v", computer.calls, computer.endpointModel, computer.contextWindow, computer.imageInput)
+	}
+
+	// A key that does not decrypt for this endpoint is unavailable, not missing.
+	cipher, err := ring.Encrypt([]byte("sk-endpoint"), secrets.SecretAAD(other, secrets.LLMEndpointAADScope, endpoint))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, "UPDATE llm_endpoints SET kek_id=$2, wrapped_dek=$3, encrypted_value=$4 WHERE id=$1", endpoint, cipher.KeyID, cipher.WrappedDEK, cipher.Ciphertext); err != nil {
+		t.Fatal(err)
+	}
+	run(session, engine.FailureCredentialsUnavailable)
+	if computer.calls != 1 {
+		t.Fatal("Pi started with an unreadable endpoint key")
+	}
+
+	// A turn that still carries the old provider after a switch away from the
+	// endpoint finds no binding and must not start Pi against it.
+	if _, err = pool.Exec(ctx, `UPDATE bots SET llm_provider='openrouter', llm_model='openrouter/auto', llm_endpoint_id=NULL,
+		llm_context_window=NULL, llm_image_input=false WHERE id=$1`, bot); err != nil {
+		t.Fatal(err)
+	}
+	run(session, engine.FailureCredentialsMissing)
+	if computer.calls != 1 {
+		t.Fatal("Pi started without a bound endpoint")
+	}
 }
 
 func TestClaudeSonnetPreflightAndPrivateCredentials(t *testing.T) {

@@ -115,6 +115,8 @@ func run(logger *slog.Logger) error {
 		MaxRunningSandboxes:       maxRunningSandboxes,
 		MaxSandboxMemoryMiB:       maxSandboxMemoryMiB,
 		Metrics:                   metrics,
+		LLMEndpointClient:         llmEndpointModelClient(addr),
+		LLMEndpointLoopbackAlias:  os.Getenv("BOTBOX_LLM_ENDPOINT_HOST_ALIAS"),
 	}
 
 	var pool *pgxpool.Pool

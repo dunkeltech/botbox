@@ -2834,6 +2834,98 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
 
+  /api/workspaces/{workspaceID}/llm-endpoints:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+    get:
+      operationId: listLLMEndpoints
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Registered OpenAI-compatible model endpoints. API keys are never returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LLMEndpointList'
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Workspace not found, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+    post:
+      operationId: createLLMEndpoint
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateLLMEndpointRequest'
+      responses:
+        '201':
+          description: LLM endpoint registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LLMEndpoint'
+        '400': {description: Validation error, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Owner or admin required, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Workspace not found, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '409': {description: Duplicate endpoint name, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
+  /api/workspaces/{workspaceID}/llm-endpoints/{endpointID}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+      - $ref: '#/components/parameters/LLMEndpointID'
+    patch:
+      operationId: updateLLMEndpoint
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateLLMEndpointRequest'
+      responses:
+        '200':
+          description: LLM endpoint updated. Bots use the new URL and key on their next model request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LLMEndpoint'
+        '400': {description: Validation error, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Owner or admin required, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Workspace or endpoint not found, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '409': {description: Duplicate endpoint name, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+    delete:
+      operationId: deleteLLMEndpoint
+      security: [{bearerAuth: []}]
+      responses:
+        '204': {description: LLM endpoint deleted}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Owner or admin required, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Workspace or endpoint not found, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '409': {description: Bots still use the endpoint, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
+  /api/workspaces/{workspaceID}/llm-endpoints/{endpointID}/models:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+      - $ref: '#/components/parameters/LLMEndpointID'
+    get:
+      operationId: listLLMEndpointModels
+      description: Reads GET {baseUrl}/models from the endpoint. Owners, admins and members may call it to pick a bot model.
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Model IDs the endpoint offers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LLMEndpointModelList'
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Viewer cannot pick bot models, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Workspace or endpoint not found, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '502': {description: Endpoint unreachable or returned an invalid model list, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
   /api/workspaces/{workspaceID}/mcp-servers:
     parameters:
       - $ref: '#/components/parameters/WorkspaceID'
@@ -3470,6 +3562,13 @@ components:
         type: string
     BotID:
       name: botID
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    LLMEndpointID:
+      name: endpointID
       in: path
       required: true
       schema:
@@ -4536,7 +4635,7 @@ components:
         llmMode:
           $ref: '#/components/schemas/LlmMode'
         llmProvider:
-          description: Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing.
+          description: Selects the sandbox CLI. OpenRouter uses Pi, openai-compatible uses Pi with a workspace LLM endpoint, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing.
           type: string
         llmModel:
           type: string
@@ -4546,6 +4645,19 @@ components:
           minLength: 6
           maxLength: 30
           pattern: '^[a-z][a-z0-9-]{4,28}[a-z0-9]$'
+        llmEndpointId:
+          description: Workspace LLM endpoint used when llmProvider is openai-compatible. Required for that provider and rejected for others.
+          type: string
+          format: uuid
+        llmContextWindow:
+          description: Context window in tokens that Pi assumes for an openai-compatible model. Defaults to 32768 when unset.
+          type: integer
+          format: int32
+          minimum: 2048
+          maximum: 2000000
+        llmImageInput:
+          description: Whether the openai-compatible model accepts images, such as desktop screenshots. Text-only models receive a note instead of the image.
+          type: boolean
         driverType:
           $ref: '#/components/schemas/DriverType'
         replyLanguage:
@@ -4583,6 +4695,91 @@ components:
           items:
             $ref: '#/components/schemas/Bot'
 
+    LLMEndpoint:
+      type: object
+      required: [id, workspaceId, name, baseUrl, hasApiKey, botCount, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        workspaceId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        baseUrl:
+          description: OpenAI-compatible base URL, such as http://localhost:1234/v1. Loopback hosts mean the machine that runs Docker.
+          type: string
+          maxLength: 512
+        hasApiKey:
+          description: Whether a write-only API key is stored. The key itself is never returned.
+          type: boolean
+        botCount:
+          description: Number of bots that use this endpoint.
+          type: integer
+          format: int32
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    LLMEndpointList:
+      type: object
+      required: [endpoints]
+      properties:
+        endpoints:
+          type: array
+          items:
+            $ref: '#/components/schemas/LLMEndpoint'
+
+    CreateLLMEndpointRequest:
+      type: object
+      required: [name, baseUrl]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        baseUrl:
+          type: string
+          maxLength: 512
+        apiKey:
+          description: Optional write-only API key, sent upstream as a bearer token.
+          type: string
+          maxLength: 4096
+
+    UpdateLLMEndpointRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        baseUrl:
+          type: string
+          maxLength: 512
+        apiKey:
+          description: Replaces the stored API key.
+          type: string
+          maxLength: 4096
+        clearApiKey:
+          description: Removes the stored API key. Cannot be combined with apiKey.
+          type: boolean
+
+    LLMEndpointModelList:
+      type: object
+      required: [models]
+      properties:
+        models:
+          type: array
+          maxItems: 500
+          items:
+            type: string
+
     CreateBotRequest:
       type: object
       required:
@@ -4601,7 +4798,7 @@ components:
         llmMode:
           $ref: '#/components/schemas/LlmMode'
         llmProvider:
-          description: Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing.
+          description: Selects the sandbox CLI. OpenRouter uses Pi, openai-compatible uses Pi with a workspace LLM endpoint, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing.
           type: string
         llmModel:
           type: string
@@ -4611,6 +4808,19 @@ components:
           minLength: 6
           maxLength: 30
           pattern: '^[a-z][a-z0-9-]{4,28}[a-z0-9]$'
+        llmEndpointId:
+          description: Workspace LLM endpoint used when llmProvider is openai-compatible. Required for that provider and rejected for others.
+          type: string
+          format: uuid
+        llmContextWindow:
+          description: Context window in tokens that Pi assumes for an openai-compatible model. Defaults to 32768 when unset.
+          type: integer
+          format: int32
+          minimum: 2048
+          maximum: 2000000
+        llmImageInput:
+          description: Whether the openai-compatible model accepts images, such as desktop screenshots. Text-only models receive a note instead of the image.
+          type: boolean
         driverType:
           $ref: '#/components/schemas/DriverType'
         replyLanguage:
@@ -4634,7 +4844,7 @@ components:
         llmMode:
           $ref: '#/components/schemas/LlmMode'
         llmProvider:
-          description: Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing.
+          description: Selects the sandbox CLI. OpenRouter uses Pi, openai-compatible uses Pi with a workspace LLM endpoint, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing.
           type: string
         llmModel:
           type: string
@@ -4644,6 +4854,19 @@ components:
           minLength: 6
           maxLength: 30
           pattern: '^[a-z][a-z0-9-]{4,28}[a-z0-9]$'
+        llmEndpointId:
+          description: Workspace LLM endpoint used when llmProvider is openai-compatible. Required for that provider and rejected for others.
+          type: string
+          format: uuid
+        llmContextWindow:
+          description: Context window in tokens that Pi assumes for an openai-compatible model. Defaults to 32768 when unset.
+          type: integer
+          format: int32
+          minimum: 2048
+          maximum: 2000000
+        llmImageInput:
+          description: Whether the openai-compatible model accepts images, such as desktop screenshots. Text-only models receive a note instead of the image.
+          type: boolean
         driverType:
           $ref: '#/components/schemas/DriverType'
         replyLanguage:

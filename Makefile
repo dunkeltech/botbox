@@ -68,6 +68,7 @@ test-sandbox-codex:
 .PHONY: test-sandbox-pi
 test-sandbox-pi:
 	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user bot --entrypoint python3 --mount "type=bind,src=$(CURDIR)/images/sandbox/tests/pi_openrouter_contract.py,dst=/tmp/pi_openrouter_contract.py,readonly" botbox/sandbox:dev /tmp/pi_openrouter_contract.py
+	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user bot --entrypoint python3 --mount "type=bind,src=$(CURDIR)/images/sandbox/tests/pi_openai_compatible_contract.py,dst=/tmp/pi_openai_compatible_contract.py,readonly" botbox/sandbox:dev /tmp/pi_openai_compatible_contract.py
 
 .PHONY: test-sandbox-agy
 test-sandbox-agy:

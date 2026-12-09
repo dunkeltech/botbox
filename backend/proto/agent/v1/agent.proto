@@ -179,6 +179,13 @@ message RunCLIRequest {
  bool claude_subscription = 5;
  string google_cloud_project = 6;
  bool agy_google_cloud = 7;
+ // pi_provider selects Pi's managed provider: empty or "openrouter", or
+ // "openai-compatible" for a workspace LLM endpoint (ADR-0059). The endpoint
+ // URL and key never reach the sandbox; Pi talks only to the egress proxy.
+ string pi_provider = 8;
+ // context_window and image_input describe the openai-compatible model to Pi.
+ uint32 context_window = 9;
+ bool image_input = 10;
 }
 message RunCLIResponse {
  bytes data = 1;

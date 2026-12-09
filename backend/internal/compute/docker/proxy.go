@@ -40,6 +40,8 @@ const (
 	proxyIngressLabel   = "botbox.proxy_ingress"
 	proxyIngressVersion = "bot-network-v2"
 	proxyPairLabel      = "botbox.proxy_pair"
+	// workerLoopbackHost is the name a worker uses for the Docker host.
+	workerLoopbackHost = "host.docker.internal"
 )
 
 func proxyNetworkName(bot string) string {
@@ -149,6 +151,9 @@ func (d *Driver) workerServiceEnv(workspace, bot string) []string {
 	env := []string{
 		"DATABASE_URL=" + d.proxy.DatabaseURL, "BOTBOX_SECRETS_KEK=" + d.proxy.KeySpec,
 		"BOTBOX_WORKSPACE_ID=" + workspace, "BOTBOX_BOT_ID=" + bot,
+		// Workers created before ADR-0059 lack the host-gateway entry below;
+		// this setting makes workerSettingsMatch replace them.
+		"EGRESS_PROXY_LLM_LOOPBACK_HOST=" + workerLoopbackHost,
 	}
 	if d.proxy.NATSURL != "" {
 		env = append(env, "NATS_URL="+d.proxy.NATSURL)
@@ -241,6 +246,10 @@ func (d *Driver) createProxyContainer(ctx context.Context, name, role, image, wo
 		"Memory": int64(256 << 20), "NanoCPUs": int64(1000000000), "PidsLimit": 64,
 		"Sysctls": map[string]string{"net.ipv4.ip_forward": "0"}}
 	if role == "worker" {
+		// Docker Desktop and OrbStack resolve host.docker.internal already;
+		// Linux engines need host-gateway so workspace LLM endpoints on the
+		// Docker host (LM Studio, Ollama) are reachable (ADR-0059).
+		host["ExtraHosts"] = []string{workerLoopbackHost + ":host-gateway"}
 		host["Binds"] = []string{
 			proxyCAVolume(namespace, "private") + ":/var/lib/botbox/egress-private",
 			proxyCAVolume(namespace, "public") + ":/var/lib/botbox/egress-public",

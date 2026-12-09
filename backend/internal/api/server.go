@@ -73,6 +73,13 @@ type Config struct {
 	SandboxRevoker            SandboxGrantEvents
 	Metrics                   *observability.Metrics
 	Now                       func() time.Time
+
+	// LLMEndpointClient lists models of workspace LLM endpoints. It must dial
+	// through llmendpoints.NewHTTPClient so control-plane addresses stay closed.
+	LLMEndpointClient *http.Client
+	// LLMEndpointLoopbackAlias replaces loopback endpoint hosts when the API
+	// itself runs in a container, for example host.docker.internal.
+	LLMEndpointLoopbackAlias string
 }
 
 type healthResponse struct {

@@ -137,6 +137,11 @@ services:
       BOTBOX_SECRETS_KEK_FILE: /var/lib/botbox/secrets.kek
       BOTBOX_TRUSTED_PROXY_CIDRS: 127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128
       BOTBOX_METRICS_ADDR: 0.0.0.0:9095
+      # LLM endpoints registered as http://localhost:... mean the Docker host
+      # (ADR-0059). The API lists their models from inside this container.
+      BOTBOX_LLM_ENDPOINT_HOST_ALIAS: host.docker.internal
+    extra_hosts:
+      - host.docker.internal:host-gateway
     cap_drop: [ALL]
     read_only: true
     tmpfs:

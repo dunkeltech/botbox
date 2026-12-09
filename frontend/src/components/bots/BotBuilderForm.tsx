@@ -29,6 +29,8 @@ import { useAuth } from '@/context/AuthContext';
 import {
   createBot,
   deleteBot,
+  listLLMEndpointModels,
+  listLLMEndpoints,
   listModelPrices,
   updateBot,
 } from '@/lib/api-client';
@@ -50,6 +52,7 @@ const AGENTS = [
   'google-acp',
   'google-cloud',
   'openrouter',
+  'openai-compatible',
 ] as const;
 const AGENT_ALIASES: Record<string, string> = {
   claude: 'anthropic',
@@ -57,6 +60,9 @@ const AGENT_ALIASES: Record<string, string> = {
   agy: 'google',
 };
 const GOOGLE_CLOUD_PROJECT_RE = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
+const OPENAI_COMPATIBLE = 'openai-compatible';
+const MIN_CONTEXT_WINDOW = 2048;
+const MAX_CONTEXT_WINDOW = 2000000;
 const STANDARD_LANGUAGES = ['en', 'de', 'fr'] as const;
 const DEFAULT_TURN_TIMEOUT_MINUTES = 10;
 
@@ -110,6 +116,16 @@ export function BotBuilderForm({
   const [googleCloudProject, setGoogleCloudProject] = useState(
     bot?.googleCloudProject ?? '',
   );
+  const [savedEndpoint, setSavedEndpoint] = useState({
+    endpointId: bot?.llmEndpointId ?? '',
+    contextWindow: bot?.llmContextWindow ? String(bot.llmContextWindow) : '',
+    imageInput: bot?.llmImageInput ?? false,
+  });
+  const [llmEndpointId, setLlmEndpointId] = useState(savedEndpoint.endpointId);
+  const [contextWindow, setContextWindow] = useState(
+    savedEndpoint.contextWindow,
+  );
+  const [imageInput, setImageInput] = useState(savedEndpoint.imageInput);
   const [driverType, setDriverType] = useState<DriverType>(
     bot?.driverType ?? workspace.defaultDriver,
   );
@@ -140,6 +156,19 @@ export function BotBuilderForm({
   });
   const nativeACP = llmProvider === 'google-acp';
   const googleCloud = llmProvider === 'google-cloud';
+  const endpointBot = llmProvider === OPENAI_COMPATIBLE;
+  const endpointsQuery = useQuery({
+    queryKey: ['bot-builder-llm-endpoints', workspace.id],
+    queryFn: () => listLLMEndpoints(workspace.id),
+    enabled: canEdit && endpointBot,
+    retry: false,
+  });
+  const endpointModelsQuery = useQuery({
+    queryKey: ['bot-builder-llm-endpoint-models', workspace.id, llmEndpointId],
+    queryFn: () => listLLMEndpointModels(workspace.id, llmEndpointId),
+    enabled: canEdit && endpointBot && llmEndpointId !== '',
+    retry: false,
+  });
   const priceProvider = nativeACP || googleCloud ? 'google' : llmProvider;
   const pricedModels = (priceQuery.data?.prices ?? [])
     .filter(
@@ -148,6 +177,29 @@ export function BotBuilderForm({
     )
     .map((price) => price.model)
     .sort((a, b) => a.localeCompare(b));
+  // Endpoint bots may only save priced models, but the endpoint's own list
+  // shows which models still need a price.
+  const endpointModels = endpointBot
+    ? Array.from(
+        new Set([...(endpointModelsQuery.data?.models ?? []), ...pricedModels]),
+      ).sort((a, b) => a.localeCompare(b))
+    : [];
+  const endpointModelsUnpriced = endpointModels.filter(
+    (model) => !pricedModels.includes(model),
+  );
+  const endpointList = endpointsQuery.data?.endpoints ?? [];
+  const trimmedContextWindow = contextWindow.trim();
+  const contextWindowValid =
+    !endpointBot ||
+    trimmedContextWindow === '' ||
+    (/^\d+$/.test(trimmedContextWindow) &&
+      Number(trimmedContextWindow) >= MIN_CONTEXT_WINDOW &&
+      Number(trimmedContextWindow) <= MAX_CONTEXT_WINDOW);
+  const endpointSettingsChanged =
+    endpointBot &&
+    (llmEndpointId !== savedEndpoint.endpointId ||
+      trimmedContextWindow !== savedEndpoint.contextWindow ||
+      imageInput !== savedEndpoint.imageInput);
   const keepsSavedModel =
     mode === 'edit' &&
     llmProvider === savedModel.provider &&
@@ -162,9 +214,15 @@ export function BotBuilderForm({
   const modelIsPriced = pricedModels.includes(llmModel);
   const canSaveModel =
     googleCloudProjectValid &&
+    contextWindowValid &&
+    (!endpointBot || llmEndpointId !== '') &&
     (keepsSavedModel || (nativeACP ? !!llmModel.trim() : modelIsPriced));
   const hasNoPricedModels =
-    !nativeACP && canEdit && priceQuery.isSuccess && pricedModels.length === 0;
+    !nativeACP &&
+    !endpointBot &&
+    canEdit &&
+    priceQuery.isSuccess &&
+    pricedModels.length === 0;
   const modelHelp = !canEdit
     ? undefined
     : priceQuery.isPending
@@ -174,6 +232,24 @@ export function BotBuilderForm({
         : hasNoPricedModels
           ? t('modelPricesEmpty')
           : undefined;
+  const endpointModelHelp = !canEdit
+    ? undefined
+    : endpointModelsQuery.isFetching
+      ? t('endpointModelsLoading')
+      : endpointModelsQuery.isError
+        ? t('endpointModelsError')
+        : endpointModelsUnpriced.length > 0
+          ? t('endpointModelNeedsPrice')
+          : modelHelp;
+  const endpointFields = endpointBot
+    ? {
+        llmEndpointId,
+        llmImageInput: imageInput,
+        ...(trimmedContextWindow !== ''
+          ? { llmContextWindow: Number(trimmedContextWindow) }
+          : {}),
+      }
+    : {};
 
   const hasCustomLanguage = !STANDARD_LANGUAGES.includes(
     replyLanguage as (typeof STANDARD_LANGUAGES)[number],
@@ -200,6 +276,7 @@ export function BotBuilderForm({
           ...(googleCloud
             ? { googleCloudProject: trimmedGoogleCloudProject }
             : {}),
+          ...endpointFields,
           driverType,
           replyLanguage,
           turnTimeoutMinutes: Number(turnTimeoutMinutes),
@@ -209,6 +286,7 @@ export function BotBuilderForm({
       } else if (bot) {
         const brainChanged =
           !keepsSavedModel ||
+          endpointSettingsChanged ||
           (googleCloud &&
             trimmedGoogleCloudProject !== savedGoogleCloudProject);
         const updated = await updateBot(workspace.id, bot.id, {
@@ -223,6 +301,7 @@ export function BotBuilderForm({
                 ...(googleCloud
                   ? { googleCloudProject: trimmedGoogleCloudProject }
                   : {}),
+                ...endpointFields,
               }
             : {}),
           driverType,
@@ -241,6 +320,17 @@ export function BotBuilderForm({
         });
         setSavedGoogleCloudProject(updated.googleCloudProject ?? '');
         setGoogleCloudProject(updated.googleCloudProject ?? '');
+        const nextEndpoint = {
+          endpointId: updated.llmEndpointId ?? '',
+          contextWindow: updated.llmContextWindow
+            ? String(updated.llmContextWindow)
+            : '',
+          imageInput: updated.llmImageInput ?? false,
+        };
+        setSavedEndpoint(nextEndpoint);
+        setLlmEndpointId(nextEndpoint.endpointId);
+        setContextWindow(nextEndpoint.contextWindow);
+        setImageInput(nextEndpoint.imageInput);
         setMissingModelPrice(updated.missingModelPrice);
         setSavedBanner(true);
       }
@@ -445,6 +535,12 @@ export function BotBuilderForm({
               setGoogleCloudProject(
                 selected === 'google-cloud' ? savedGoogleCloudProject : '',
               );
+              const restoreEndpoint = selected === savedModel.provider;
+              setLlmEndpointId(restoreEndpoint ? savedEndpoint.endpointId : '');
+              setContextWindow(
+                restoreEndpoint ? savedEndpoint.contextWindow : '',
+              );
+              setImageInput(restoreEndpoint && savedEndpoint.imageInput);
             }}
           >
             {AGENTS.map((provider) => (
@@ -454,7 +550,74 @@ export function BotBuilderForm({
             ))}
           </Select>
 
-          {nativeACP ? (
+          {endpointBot ? (
+            <Select
+              label={t('endpointLabel')}
+              helperText={
+                endpointsQuery.isPending && canEdit
+                  ? t('endpointsLoading')
+                  : endpointsQuery.isError
+                    ? t('endpointsError')
+                    : endpointsQuery.isSuccess && endpointList.length === 0
+                      ? t('endpointsEmpty')
+                      : undefined
+              }
+              value={llmEndpointId}
+              disabled={!canEdit || endpointList.length === 0}
+              required
+              onChange={(event) => {
+                setLlmEndpointId(event.target.value);
+                setLlmModel(
+                  event.target.value === savedEndpoint.endpointId &&
+                    llmProvider === savedModel.provider
+                    ? savedModel.model
+                    : '',
+                );
+              }}
+            >
+              <option value="" disabled>
+                {t('chooseEndpoint')}
+              </option>
+              {endpointList.map((endpoint) => (
+                <option key={endpoint.id} value={endpoint.id}>
+                  {endpoint.name}
+                </option>
+              ))}
+            </Select>
+          ) : null}
+
+          {endpointBot ? (
+            <Select
+              label={t('modelLabel')}
+              helperText={endpointModelHelp}
+              mono
+              value={llmModel}
+              disabled={
+                !canEdit || llmEndpointId === '' || endpointModels.length === 0
+              }
+              required={!keepsSavedModel}
+              onChange={(event) => setLlmModel(event.target.value)}
+            >
+              <option value="" disabled>
+                {t('choosePricedModel')}
+              </option>
+              {keepsSavedModel &&
+              llmModel &&
+              !endpointModels.includes(llmModel) ? (
+                <option value={llmModel} disabled>
+                  {llmModel}
+                </option>
+              ) : null}
+              {endpointModels.map((model) => {
+                const priced = pricedModels.includes(model);
+                return (
+                  <option key={model} value={model} disabled={!priced}>
+                    {priced ? model : t('endpointModelUnpriced', { model })}
+                  </option>
+                );
+              })}
+            </Select>
+          ) : nativeACP ? (
             <Input
               label={t('modelLabel')}
               helperText={t('agyACPModelHelp')}
@@ -536,6 +699,64 @@ export function BotBuilderForm({
         {llmProvider === 'openrouter' && (
           <p className="text-sm text-ink">{t('openRouterHelp')}</p>
         )}
+        {endpointBot ? (
+          <div className="flex flex-col gap-3">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Input
+                label={t('contextWindowLabel')}
+                helperText={t('contextWindowHelp')}
+                warning={
+                  contextWindowValid ? undefined : t('contextWindowInvalid')
+                }
+                inputMode="numeric"
+                placeholder="32768"
+                mono
+                value={contextWindow}
+                disabled={!canEdit}
+                onChange={(event) => setContextWindow(event.target.value)}
+              />
+              <div className="flex flex-col gap-1.5">
+                <label className="flex min-h-[44px] items-center gap-3 rounded-sm border border-line p-3">
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5 accent-green-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green"
+                    checked={imageInput}
+                    disabled={!canEdit}
+                    onChange={(event) => setImageInput(event.target.checked)}
+                  />
+                  <span className="font-bold text-ink">
+                    {t('imageInputLabel')}
+                  </span>
+                </label>
+                <p className="text-[14px] leading-[1.5] text-muted">
+                  {t('imageInputHelp')}
+                </p>
+              </div>
+            </div>
+            <p className="text-sm text-ink">{t('openAICompatibleHelp')}</p>
+            {canManageMembers(workspace.role) &&
+            (endpointList.length === 0 || endpointModelsUnpriced.length > 0) ? (
+              <div className="flex flex-wrap gap-4">
+                {endpointsQuery.isSuccess && endpointList.length === 0 ? (
+                  <Link
+                    href="/settings/integrations#llm-endpoints"
+                    className="inline-flex min-h-[44px] w-fit items-center text-[14px] font-bold text-green-600 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-green"
+                  >
+                    {t('openLLMEndpoints')}
+                  </Link>
+                ) : null}
+                {endpointModelsUnpriced.length > 0 ? (
+                  <Link
+                    href="/settings/budgets#model-prices"
+                    className="inline-flex min-h-[44px] w-fit items-center text-[14px] font-bold text-green-600 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-green"
+                  >
+                    {t('openModelPrices')}
+                  </Link>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </Card>
 
       <Card className="flex flex-col gap-5 p-6">

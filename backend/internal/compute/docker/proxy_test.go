@@ -155,6 +155,19 @@ func TestProxyProvisioningKeepsCredentialsOutsideSandbox(t *testing.T) {
 			if strings.Contains(string(proxyEnv), "WORKER_METRICS") || strings.Contains(string(raw), "WORKER_METRICS") {
 				t.Fatal("worker metrics configuration reached the relay or sandbox")
 			}
+			// Only the trusted worker may reach the Docker host for workspace LLM endpoints (ADR-0059).
+			workerHosts, _ := json.Marshal(worker["HostConfig"].(map[string]any)["ExtraHosts"])
+			if string(workerHosts) != `["host.docker.internal:host-gateway"]` || !strings.Contains(string(workerEnv), "EGRESS_PROXY_LLM_LOOPBACK_HOST=host.docker.internal") {
+				t.Fatalf("worker host gateway missing: hosts=%s", workerHosts)
+			}
+			for name, spec := range map[string]map[string]any{"relay": proxy, "sandbox": sandbox} {
+				if hosts := spec["HostConfig"].(map[string]any)["ExtraHosts"]; hosts != nil {
+					spec, _ := json.Marshal(hosts)
+					if strings.Contains(string(spec), "host-gateway") {
+						t.Fatalf("%s can reach the Docker host: %s", name, spec)
+					}
+				}
+			}
 			host := proxy["HostConfig"].(map[string]any)
 			if host["NetworkMode"] != "botbox-egress-net-bot" {
 				t.Fatal("relay has a route outside the isolated bot network")

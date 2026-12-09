@@ -53,6 +53,9 @@ type Bot struct {
 	TurnTimeoutMinutes int32              `json:"turn_timeout_minutes"`
 	AskBefore          []byte             `json:"ask_before"`
 	GoogleCloudProject string             `json:"google_cloud_project"`
+	LlmEndpointID      pgtype.UUID        `json:"llm_endpoint_id"`
+	LlmContextWindow   pgtype.Int4        `json:"llm_context_window"`
+	LlmImageInput      bool               `json:"llm_image_input"`
 }
 
 type BotGiteaInstance struct {
@@ -408,6 +411,18 @@ type Invitation struct {
 	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
 	AcceptedAt  pgtype.Timestamptz `json:"accepted_at"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type LlmEndpoint struct {
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	Name           string             `json:"name"`
+	BaseUrl        string             `json:"base_url"`
+	KekID          string             `json:"kek_id"`
+	WrappedDek     []byte             `json:"wrapped_dek"`
+	EncryptedValue []byte             `json:"encrypted_value"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
 type LlmGuardrailEvent struct {

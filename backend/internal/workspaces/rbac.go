@@ -31,6 +31,10 @@ const (
 	ActionManageGiteaInstances Action = "manage_gitea_instances"
 	// ActionManageMCPServers allows registering, syncing, and removing workspace MCP servers.
 	ActionManageMCPServers Action = "manage_mcp_servers"
+	// ActionManageLLMEndpoints allows registering, changing, and removing
+	// workspace OpenAI-compatible model endpoints. Endpoints may point at
+	// private addresses, so only owners and admins decide them (ADR-0059).
+	ActionManageLLMEndpoints Action = "manage_llm_endpoints"
 	// ActionManageGuardrails allows configuring workspace LLM proxy guardrail policies and rules.
 	ActionManageGuardrails Action = "manage_guardrails"
 	// ActionManageSandboxGrants allows creating, listing, and revoking inter-sandbox HTTP grants.
@@ -83,7 +87,7 @@ func Can(role Role, action Action, isBotOwner bool) bool {
 		return true
 	case ActionManageWorkspace:
 		return role == RoleOwner
-	case ActionManageMembers, ActionManageInvitations, ActionManageGitLabInstances, ActionManageGiteaInstances, ActionManageMCPServers, ActionManageGuardrails, ActionManageSandboxGrants, ActionViewAuditLog:
+	case ActionManageMembers, ActionManageInvitations, ActionManageGitLabInstances, ActionManageGiteaInstances, ActionManageMCPServers, ActionManageLLMEndpoints, ActionManageGuardrails, ActionManageSandboxGrants, ActionViewAuditLog:
 		return role == RoleOwner || role == RoleAdmin
 	case ActionCreateBot, ActionFulfillSecretRequest:
 		return role == RoleOwner || role == RoleAdmin || role == RoleMember

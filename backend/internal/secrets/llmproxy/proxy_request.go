@@ -29,9 +29,15 @@ func (h *proxyHandler) resolveUpstream(w http.ResponseWriter, r *http.Request, r
 		writeError(w, logger, http.StatusServiceUnavailable, "plan_unavailable", "ChatGPT plan is temporarily unavailable")
 		return nil, nil
 	}
-	if err != nil || cfg == nil || cfg.SecretValue == "" {
+	keyless := provider == ProviderOpenAICompatible && cfg != nil && cfg.AuthKind == AuthKindNone
+	if err != nil || cfg == nil || (cfg.SecretValue == "" && !keyless) || (cfg.AuthKind == AuthKindNone && !keyless) {
 		h.audit(route, "blocked")
 		writeError(w, logger, http.StatusForbidden, "forbidden", "provider credential not configured")
+		return nil, nil
+	}
+	if provider == ProviderOpenAICompatible && (h.options.EndpointClient == nil || (cfg.AuthKind != AuthKindNone && cfg.AuthKind != AuthKindBearer)) {
+		h.audit(route, "blocked")
+		writeError(w, logger, http.StatusForbidden, "forbidden", "LLM endpoint is unavailable")
 		return nil, nil
 	}
 	if planRoute && cfg.AuthKind != AuthKindOpenAIPlan {
@@ -58,7 +64,9 @@ func (h *proxyHandler) resolveUpstream(w http.ResponseWriter, r *http.Request, r
 		writeError(w, logger, http.StatusBadGateway, "upstream_error", "invalid upstream configuration")
 		return nil, nil
 	}
-	if h.usingSafeClient && !strings.EqualFold(targetBase.Scheme, "https") {
+	// Workspace LLM endpoints may use plain HTTP on a private network; their
+	// dialer, not the scheme, keeps them away from metadata and control-plane hosts.
+	if h.usingSafeClient && provider != ProviderOpenAICompatible && !strings.EqualFold(targetBase.Scheme, "https") {
 		h.audit(route, "blocked")
 		writeError(w, logger, http.StatusForbidden, "forbidden", "upstream URL must use HTTPS")
 		return nil, nil

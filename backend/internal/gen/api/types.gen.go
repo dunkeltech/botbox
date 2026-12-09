@@ -1461,10 +1461,19 @@ type Bot struct {
 	// GoogleCloudProject Google Cloud project ID used when llmProvider is google-cloud.
 	GoogleCloudProject *string            `json:"googleCloudProject,omitempty"`
 	Id                 openapi_types.UUID `json:"id"`
-	LlmMode            LlmMode            `json:"llmMode"`
-	LlmModel           string             `json:"llmModel"`
 
-	// LlmProvider Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing.
+	// LlmContextWindow Context window in tokens that Pi assumes for an openai-compatible model. Defaults to 32768 when unset.
+	LlmContextWindow *int32 `json:"llmContextWindow,omitempty"`
+
+	// LlmEndpointId Workspace LLM endpoint used when llmProvider is openai-compatible. Required for that provider and rejected for others.
+	LlmEndpointId *openapi_types.UUID `json:"llmEndpointId,omitempty"`
+
+	// LlmImageInput Whether the openai-compatible model accepts images, such as desktop screenshots. Text-only models receive a note instead of the image.
+	LlmImageInput *bool   `json:"llmImageInput,omitempty"`
+	LlmMode       LlmMode `json:"llmMode"`
+	LlmModel      string  `json:"llmModel"`
+
+	// LlmProvider Selects the sandbox CLI. OpenRouter uses Pi, openai-compatible uses Pi with a workspace LLM endpoint, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing.
 	LlmProvider       string              `json:"llmProvider"`
 	MissingModelPrice *MissingModelPrice  `json:"missingModelPrice,omitempty"`
 	Mood              AvatarMood          `json:"mood"`
@@ -1835,10 +1844,19 @@ type CreateBotRequest struct {
 
 	// GoogleCloudProject Google Cloud project ID used when llmProvider is google-cloud.
 	GoogleCloudProject *string `json:"googleCloudProject,omitempty"`
-	LlmMode            LlmMode `json:"llmMode"`
-	LlmModel           string  `json:"llmModel"`
 
-	// LlmProvider Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing.
+	// LlmContextWindow Context window in tokens that Pi assumes for an openai-compatible model. Defaults to 32768 when unset.
+	LlmContextWindow *int32 `json:"llmContextWindow,omitempty"`
+
+	// LlmEndpointId Workspace LLM endpoint used when llmProvider is openai-compatible. Required for that provider and rejected for others.
+	LlmEndpointId *openapi_types.UUID `json:"llmEndpointId,omitempty"`
+
+	// LlmImageInput Whether the openai-compatible model accepts images, such as desktop screenshots. Text-only models receive a note instead of the image.
+	LlmImageInput *bool   `json:"llmImageInput,omitempty"`
+	LlmMode       LlmMode `json:"llmMode"`
+	LlmModel      string  `json:"llmModel"`
+
+	// LlmProvider Selects the sandbox CLI. OpenRouter uses Pi, openai-compatible uses Pi with a workspace LLM endpoint, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing.
 	LlmProvider   string  `json:"llmProvider"`
 	Name          string  `json:"name"`
 	ReplyLanguage *string `json:"replyLanguage,omitempty"`
@@ -1880,6 +1898,14 @@ type CreateGuardrailRuleRequest struct {
 type CreateInvitationRequest struct {
 	Email *openapi_types.Email `json:"email,omitempty"`
 	Role  WorkspaceRole        `json:"role"`
+}
+
+// CreateLLMEndpointRequest defines model for CreateLLMEndpointRequest.
+type CreateLLMEndpointRequest struct {
+	// ApiKey Optional write-only API key, sent upstream as a bearer token.
+	ApiKey  *string `json:"apiKey,omitempty"`
+	BaseUrl string  `json:"baseUrl"`
+	Name    string  `json:"name"`
 }
 
 // CreateMCPServerRequest defines model for CreateMCPServerRequest.
@@ -2350,6 +2376,33 @@ type InvitationSummary struct {
 	WorkspaceId openapi_types.UUID   `json:"workspaceId"`
 }
 
+// LLMEndpoint defines model for LLMEndpoint.
+type LLMEndpoint struct {
+	// BaseUrl OpenAI-compatible base URL, such as http://localhost:1234/v1. Loopback hosts mean the machine that runs Docker.
+	BaseUrl string `json:"baseUrl"`
+
+	// BotCount Number of bots that use this endpoint.
+	BotCount  int32     `json:"botCount"`
+	CreatedAt time.Time `json:"createdAt"`
+
+	// HasApiKey Whether a write-only API key is stored. The key itself is never returned.
+	HasApiKey   bool               `json:"hasApiKey"`
+	Id          openapi_types.UUID `json:"id"`
+	Name        string             `json:"name"`
+	UpdatedAt   time.Time          `json:"updatedAt"`
+	WorkspaceId openapi_types.UUID `json:"workspaceId"`
+}
+
+// LLMEndpointList defines model for LLMEndpointList.
+type LLMEndpointList struct {
+	Endpoints []LLMEndpoint `json:"endpoints"`
+}
+
+// LLMEndpointModelList defines model for LLMEndpointModelList.
+type LLMEndpointModelList struct {
+	Models []string `json:"models"`
+}
+
 // LlmMode defines model for LlmMode.
 type LlmMode string
 
@@ -2788,11 +2841,20 @@ type UpdateBotRequest struct {
 	DriverType  *DriverType      `json:"driverType,omitempty"`
 
 	// GoogleCloudProject Google Cloud project ID used when llmProvider is google-cloud.
-	GoogleCloudProject *string  `json:"googleCloudProject,omitempty"`
-	LlmMode            *LlmMode `json:"llmMode,omitempty"`
-	LlmModel           *string  `json:"llmModel,omitempty"`
+	GoogleCloudProject *string `json:"googleCloudProject,omitempty"`
 
-	// LlmProvider Selects the sandbox CLI. OpenRouter uses Pi, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing.
+	// LlmContextWindow Context window in tokens that Pi assumes for an openai-compatible model. Defaults to 32768 when unset.
+	LlmContextWindow *int32 `json:"llmContextWindow,omitempty"`
+
+	// LlmEndpointId Workspace LLM endpoint used when llmProvider is openai-compatible. Required for that provider and rejected for others.
+	LlmEndpointId *openapi_types.UUID `json:"llmEndpointId,omitempty"`
+
+	// LlmImageInput Whether the openai-compatible model accepts images, such as desktop screenshots. Text-only models receive a note instead of the image.
+	LlmImageInput *bool    `json:"llmImageInput,omitempty"`
+	LlmMode       *LlmMode `json:"llmMode,omitempty"`
+	LlmModel      *string  `json:"llmModel,omitempty"`
+
+	// LlmProvider Selects the sandbox CLI. OpenRouter uses Pi, openai-compatible uses Pi with a workspace LLM endpoint, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing.
 	LlmProvider   *string `json:"llmProvider,omitempty"`
 	Name          *string `json:"name,omitempty"`
 	ReplyLanguage *string `json:"replyLanguage,omitempty"`
@@ -2845,6 +2907,17 @@ type UpdateGuardrailRuleRequest struct {
 	Name             *string             `json:"name,omitempty"`
 	Pattern          *string             `json:"pattern,omitempty"`
 	ReplacementToken *string             `json:"replacementToken,omitempty"`
+}
+
+// UpdateLLMEndpointRequest defines model for UpdateLLMEndpointRequest.
+type UpdateLLMEndpointRequest struct {
+	// ApiKey Replaces the stored API key.
+	ApiKey  *string `json:"apiKey,omitempty"`
+	BaseUrl *string `json:"baseUrl,omitempty"`
+
+	// ClearApiKey Removes the stored API key. Cannot be combined with apiKey.
+	ClearApiKey *bool   `json:"clearApiKey,omitempty"`
+	Name        *string `json:"name,omitempty"`
 }
 
 // UpdateMCPServerRequest defines model for UpdateMCPServerRequest.
@@ -2991,6 +3064,9 @@ type InvitationID = openapi_types.UUID
 
 // InvitationToken defines model for InvitationToken.
 type InvitationToken = string
+
+// LLMEndpointID defines model for LLMEndpointID.
+type LLMEndpointID = openapi_types.UUID
 
 // SecretID defines model for SecretID.
 type SecretID = openapi_types.UUID
@@ -3256,6 +3332,12 @@ type TestWorkspaceGuardrailRuleJSONRequestBody = TestGuardrailRuleRequest
 
 // CreateInvitationJSONRequestBody defines body for CreateInvitation for application/json ContentType.
 type CreateInvitationJSONRequestBody = CreateInvitationRequest
+
+// CreateLLMEndpointJSONRequestBody defines body for CreateLLMEndpoint for application/json ContentType.
+type CreateLLMEndpointJSONRequestBody = CreateLLMEndpointRequest
+
+// UpdateLLMEndpointJSONRequestBody defines body for UpdateLLMEndpoint for application/json ContentType.
+type UpdateLLMEndpointJSONRequestBody = UpdateLLMEndpointRequest
 
 // CreateMCPServerJSONRequestBody defines body for CreateMCPServer for application/json ContentType.
 type CreateMCPServerJSONRequestBody = CreateMCPServerRequest

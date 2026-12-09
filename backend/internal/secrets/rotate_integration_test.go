@@ -138,6 +138,20 @@ func TestRotateDatabaseKEKsAcrossAllEncryptedTables(t *testing.T) {
 		t.Fatalf("seed mcp_servers: %v", err)
 	}
 
+	endpointID := uuid.New()
+	endpointPlain := []byte("llm-endpoint-key-6")
+	endpointEnv, err := ringV1.Encrypt(endpointPlain, secrets.SecretAAD(wsID, secrets.LLMEndpointAADScope, endpointID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO llm_endpoints (id, workspace_id, name, base_url, kek_id, wrapped_dek, encrypted_value)
+		 VALUES ($1, $2, 'LM Studio', 'http://localhost:1234/v1', $3, $4, $5)`,
+		endpointID, wsID, endpointEnv.KeyID, endpointEnv.WrappedDEK, endpointEnv.Ciphertext,
+	); err != nil {
+		t.Fatalf("seed llm_endpoints: %v", err)
+	}
+
 	botMCPPlain := []byte("bot-mcp-secret-value-5")
 	botMCPAAD := secrets.BotMCPCredentialAAD(wsID, botID, mcpID)
 	botMCPEnv, err := ringV1.Encrypt(botMCPPlain, botMCPAAD)
@@ -177,7 +191,7 @@ func TestRotateDatabaseKEKsAcrossAllEncryptedTables(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dry run: %v", err)
 	}
-	if dry.Total() != 6 || dry.BotMCPCredentials != 1 || !dry.DryRun {
+	if dry.Total() != 7 || dry.LLMEndpoints != 1 || dry.BotMCPCredentials != 1 || !dry.DryRun {
 		t.Fatalf("unexpected dry run report: %+v", dry)
 	}
 	var stillV1 string
@@ -190,7 +204,7 @@ func TestRotateDatabaseKEKsAcrossAllEncryptedTables(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RotateDatabaseKEKs: %v", err)
 	}
-	if rep.WorkspaceSecrets != 1 || rep.BotSecrets != 1 || rep.SecretLeases != 1 || rep.MCPServers != 1 || rep.BotMCPCredentials != 1 || rep.CodexPlanConnections != 1 {
+	if rep.WorkspaceSecrets != 1 || rep.BotSecrets != 1 || rep.SecretLeases != 1 || rep.MCPServers != 1 || rep.LLMEndpoints != 1 || rep.BotMCPCredentials != 1 || rep.CodexPlanConnections != 1 {
 		t.Fatalf("unexpected rotation report: %+v", rep)
 	}
 
@@ -223,6 +237,7 @@ func TestRotateDatabaseKEKsAcrossAllEncryptedTables(t *testing.T) {
 	checkTable(`SELECT kek_id, wrapped_dek, encrypted_value FROM bot_secrets WHERE id = $1`, secrets.SecretAAD(wsID, "bot", botSecID), botPlain, botSecID)
 	checkTable(`SELECT kek_id, wrapped_dek, encrypted_value FROM secret_leases WHERE id = $1`, secrets.SecretAAD(wsID, "lease", leaseID), leasePlain, leaseID)
 	checkTable(`SELECT kek_id, wrapped_dek, encrypted_value FROM mcp_servers WHERE id = $1`, secrets.SecretAAD(wsID, "mcp_server", mcpID), mcpPlain, mcpID)
+	checkTable(`SELECT kek_id, wrapped_dek, encrypted_value FROM llm_endpoints WHERE id = $1`, secrets.SecretAAD(wsID, secrets.LLMEndpointAADScope, endpointID), endpointPlain, endpointID)
 	checkTable(`SELECT kek_id, wrapped_dek, encrypted_value FROM bot_mcp_assignments WHERE workspace_id = $1 AND bot_id = $2 AND server_id = $3`, botMCPAAD, botMCPPlain, wsID, botID, mcpID)
 	checkTable(`SELECT kek_id, wrapped_dek, encrypted_tokens FROM codex_plan_connections WHERE bot_id = $1`, codexAAD, codexPlain, botID)
 }

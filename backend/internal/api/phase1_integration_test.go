@@ -88,6 +88,8 @@ type harnessOpts struct {
 	sandboxStreams            *sandboxaccess.StreamRegistry
 	sandboxRevoker            api.SandboxGrantEvents
 	decorateCompute           func(*compute.MemoryDriver) compute.Driver
+	llmEndpointClient         *http.Client
+	llmEndpointLoopbackAlias  string
 }
 
 func newTestHarness(t *testing.T, existingPool *pgxpool.Pool, opts harnessOpts) *testHarness {
@@ -193,6 +195,8 @@ func newTestHarness(t *testing.T, existingPool *pgxpool.Pool, opts harnessOpts) 
 		SandboxStreams:            opts.sandboxStreams,
 		SandboxRevoker:            opts.sandboxRevoker,
 		Now:                       clock.Now,
+		LLMEndpointClient:         opts.llmEndpointClient,
+		LLMEndpointLoopbackAlias:  opts.llmEndpointLoopbackAlias,
 	})
 
 	return &testHarness{

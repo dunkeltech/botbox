@@ -25,8 +25,10 @@ import (
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/groups"
 	"github.com/dunkeltech/botbox/backend/internal/guardrails"
+	"github.com/dunkeltech/botbox/backend/internal/llmendpoints"
 	"github.com/dunkeltech/botbox/backend/internal/mcpproxy"
 	"github.com/dunkeltech/botbox/backend/internal/memory"
+	"github.com/dunkeltech/botbox/backend/internal/netguard"
 	"github.com/dunkeltech/botbox/backend/internal/notify"
 	"github.com/dunkeltech/botbox/backend/internal/observability"
 	"github.com/dunkeltech/botbox/backend/internal/sandboxaccess"
@@ -203,6 +205,14 @@ func databaseHandlerWithLifecycle(
 				return nil, llmproxy.ErrSecretNotFound
 			}
 			return plan.ResolveOpenAISecret(ctx, workspace, bot)
+		case llmproxy.ProviderOpenAICompatible:
+			cfg, err := resolveCLI(ctx, botID, provider)
+			if err != nil {
+				return nil, err
+			}
+			// This worker runs in a container, where loopback is the worker itself.
+			cfg.UpstreamURL = llmendpoints.TranslateLoopback(cfg.UpstreamURL, endpointLoopbackHost())
+			return cfg, nil
 		case llmproxy.ProviderGoogle:
 			if enabled, err := nativeGoogleEnabled(ctx); enabled || err != nil {
 				return nil, llmproxy.ErrSecretNotFound
@@ -241,6 +251,9 @@ func databaseHandlerWithLifecycle(
 		Guardrails: guardrailSvc.ForBot(workspace, bot),
 		OnAudit:    onLLMAudit,
 		Client:     llmproxy.NewSafeHTTPClient(net.DefaultResolver, 10*time.Minute),
+		// No overall timeout: local models can stream for longer than any fixed
+		// limit, and the turn timeout cancels the request context instead.
+		EndpointClient: llmendpoints.NewHTTPClient(net.DefaultResolver, endpointControlPlaneDeny(), 0, endpointResponseHeaderTimeout),
 	})
 	if err != nil {
 		guardrailUnsub()
@@ -606,6 +619,30 @@ func writeProxyJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(payload)
+}
+
+// endpointResponseHeaderTimeout allows a local model to load and read a long
+// prompt before its first byte, which can take minutes on a laptop.
+const endpointResponseHeaderTimeout = 10 * time.Minute
+
+// endpointLoopbackHost is how this worker reaches the Docker host's loopback
+// services. The API sets it, so a change recreates the worker (ADR-0059).
+func endpointLoopbackHost() string {
+	if host := strings.TrimSpace(os.Getenv("EGRESS_PROXY_LLM_LOOPBACK_HOST")); host != "" {
+		return host
+	}
+	return llmendpoints.DefaultLoopbackHost
+}
+
+// endpointControlPlaneDeny keeps the services this worker talks to out of
+// reach of workspace LLM endpoints, even when they share a private network.
+func endpointControlPlaneDeny() []netguard.HostPort {
+	return llmendpoints.DenyFromAddresses(
+		os.Getenv("DATABASE_URL"),
+		os.Getenv("NATS_URL"),
+		os.Getenv("EGRESS_PROXY_AUTH_BROKER_URL"),
+		os.Getenv("EGRESS_PROXY_SANDBOX_RELAY_URL"),
+	)
 }
 
 func isLLMHost(host string) bool {

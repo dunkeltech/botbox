@@ -12,9 +12,13 @@ INSERT INTO bots (
     driver_type,
     reply_language,
     turn_timeout_minutes,
-    ask_before
+    ask_before,
+    llm_endpoint_id,
+    llm_context_window,
+    llm_image_input
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE(sqlc.narg(turn_timeout_minutes)::integer, 10), COALESCE(sqlc.narg(ask_before)::jsonb, '[]'::jsonb))
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE(sqlc.narg(turn_timeout_minutes)::integer, 10), COALESCE(sqlc.narg(ask_before)::jsonb, '[]'::jsonb),
+    sqlc.narg(llm_endpoint_id)::uuid, sqlc.narg(llm_context_window)::integer, sqlc.arg(llm_image_input)::boolean)
 RETURNING *;
 
 -- name: ListBotsByWorkspace :many
@@ -47,6 +51,9 @@ SET name = $3,
     reply_language = $11,
     turn_timeout_minutes = COALESCE(sqlc.narg(turn_timeout_minutes)::integer, turn_timeout_minutes),
     ask_before = COALESCE(sqlc.narg(ask_before)::jsonb, ask_before),
+    llm_endpoint_id = sqlc.narg(llm_endpoint_id)::uuid,
+    llm_context_window = sqlc.narg(llm_context_window)::integer,
+    llm_image_input = sqlc.arg(llm_image_input)::boolean,
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2
 RETURNING *;

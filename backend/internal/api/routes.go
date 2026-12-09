@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/dunkeltech/botbox/backend/internal/compute"
 	"github.com/dunkeltech/botbox/backend/internal/compute/vncrelay"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
+	"github.com/dunkeltech/botbox/backend/internal/llmendpoints"
 	"github.com/dunkeltech/botbox/backend/internal/mcpproxy"
 	"github.com/dunkeltech/botbox/backend/internal/sandboxaccess"
 	"github.com/dunkeltech/botbox/backend/internal/secrets"
@@ -54,6 +56,8 @@ type server struct {
 	maxRunningSandboxes       int
 	maxSandboxMemoryMiB       int
 	mcpUpstreamClient         *mcpproxy.UpstreamClient
+	llmEndpointClient         *http.Client
+	llmEndpointLoopbackAlias  string
 	codexPlan                 *codexplan.Service
 	codexPairRL               *auth.RateLimiter
 	sandboxStreams            *sandboxaccess.StreamRegistry
@@ -157,6 +161,10 @@ func newServer(cfg Config, logger *slog.Logger) *server {
 			sandboxRevoker = r
 		}
 	}
+	llmEndpointClient := cfg.LLMEndpointClient
+	if llmEndpointClient == nil {
+		llmEndpointClient = llmendpoints.NewHTTPClient(nil, nil, llmEndpointModelsTimeout, llmEndpointModelsTimeout)
+	}
 	return &server{
 		chatRL:                    chatRL,
 		chatEvents:                cfg.ChatEvents,
@@ -187,6 +195,8 @@ func newServer(cfg Config, logger *slog.Logger) *server {
 		maxRunningSandboxes:       cfg.MaxRunningSandboxes,
 		maxSandboxMemoryMiB:       cfg.MaxSandboxMemoryMiB,
 		mcpUpstreamClient:         cfg.MCPUpstream,
+		llmEndpointClient:         llmEndpointClient,
+		llmEndpointLoopbackAlias:  strings.TrimSpace(cfg.LLMEndpointLoopbackAlias),
 		codexPlan:                 codexplan.NewService(cfg.Pool, keyRing, cfg.CodexPlanOAuth, now),
 		codexPairRL:               codexPairRL,
 		sandboxStreams:            cfg.SandboxStreams,
@@ -330,6 +340,12 @@ func (s *server) mountRoutes(r chi.Router) {
 			r.Get("/bots/{botID}/egress", s.handleGetBotEgressPolicy)
 			r.Patch("/bots/{botID}/egress", s.handleUpdateBotEgressPolicy)
 			r.Get("/bots/{botID}/egress/logs", s.handleListBotEgressLogs)
+
+			r.Get("/llm-endpoints", s.handleListLLMEndpoints)
+			r.Post("/llm-endpoints", s.handleCreateLLMEndpoint)
+			r.Patch("/llm-endpoints/{endpointID}", s.handleUpdateLLMEndpoint)
+			r.Delete("/llm-endpoints/{endpointID}", s.handleDeleteLLMEndpoint)
+			r.Get("/llm-endpoints/{endpointID}/models", s.handleListLLMEndpointModels)
 
 			r.Get("/mcp-servers", s.handleListMCPServers)
 			r.Post("/mcp-servers", s.handleCreateMCPServer)

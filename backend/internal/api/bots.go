@@ -39,6 +39,56 @@ func validateBotGoogleCloudProject(provider string, requested *string, current s
 	return "", ""
 }
 
+// botEndpointSettings holds the bot columns that only apply to the
+// openai-compatible provider (ADR-0059).
+type botEndpointSettings struct {
+	endpointID    pgtype.UUID
+	contextWindow pgtype.Int4
+	imageInput    bool
+}
+
+// resolveBotEndpointSettings merges requested endpoint fields into current.
+// Other providers must not carry them, so a provider change clears them and
+// an explicit value for another provider is a validation error. The endpoint
+// must belong to the workspace; any other endpoint is reported as not found.
+func (s *server) resolveBotEndpointSettings(w http.ResponseWriter, r *http.Request, q *db.Queries, workspaceID pgtype.UUID, provider string, endpointID *uuid.UUID, contextWindow *int32, imageInput *bool, current botEndpointSettings) (botEndpointSettings, bool) {
+	if provider != bots.OpenAICompatibleProvider {
+		if endpointID != nil || contextWindow != nil || imageInput != nil {
+			writeError(w, s.logger, http.StatusBadRequest, "validation_error", "llmEndpointId, llmContextWindow and llmImageInput are only allowed when llmProvider is openai-compatible")
+			return botEndpointSettings{}, false
+		}
+		return botEndpointSettings{}, true
+	}
+	next := current
+	if endpointID != nil {
+		next.endpointID = toPGUUID(*endpointID)
+	}
+	if !next.endpointID.Valid {
+		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "llmEndpointId is required when llmProvider is openai-compatible")
+		return botEndpointSettings{}, false
+	}
+	if contextWindow != nil {
+		if !bots.ValidEndpointContextWindow(int(*contextWindow)) {
+			writeError(w, s.logger, http.StatusBadRequest, "validation_error", "llmContextWindow must be from 2048 to 2000000 tokens")
+			return botEndpointSettings{}, false
+		}
+		next.contextWindow = pgtype.Int4{Int32: *contextWindow, Valid: true}
+	}
+	if imageInput != nil {
+		next.imageInput = *imageInput
+	}
+	if _, err := q.GetLLMEndpoint(r.Context(), db.GetLLMEndpointParams{WorkspaceID: workspaceID, ID: next.endpointID}); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, s.logger, http.StatusNotFound, "llm_endpoint.not_found", "LLM endpoint not found")
+			return botEndpointSettings{}, false
+		}
+		s.logger.Error("load llm endpoint for bot", "err", err)
+		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to load LLM endpoint")
+		return botEndpointSettings{}, false
+	}
+	return next, true
+}
+
 func (s *server) validateBotTurnTimeout(w http.ResponseWriter, minutes *api.BotTurnTimeoutMinutes) (pgtype.Int4, bool) {
 	if minutes == nil {
 		return pgtype.Int4{}, true
@@ -144,9 +194,17 @@ func (s *server) handleCreateBot(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "OpenRouter requires a provider/model identifier")
 		return
 	}
+	if provider == bots.OpenAICompatibleProvider && !bots.ValidEndpointModel(model) {
+		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "llmModel must not contain spaces or control characters")
+		return
+	}
 	googleCloudProject, projErr := validateBotGoogleCloudProject(provider, req.GoogleCloudProject, "")
 	if projErr != "" {
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", projErr)
+		return
+	}
+	endpoint, ok := s.resolveBotEndpointSettings(w, r, s.queries, wsRow.ID, provider, req.LlmEndpointId, req.LlmContextWindow, req.LlmImageInput, botEndpointSettings{})
+	if !ok {
 		return
 	}
 
@@ -200,8 +258,16 @@ func (s *server) handleCreateBot(w http.ResponseWriter, r *http.Request) {
 		ReplyLanguage:      replyLang,
 		TurnTimeoutMinutes: turnTimeout,
 		AskBefore:          askBefore,
+		LlmEndpointID:      endpoint.endpointID,
+		LlmContextWindow:   endpoint.contextWindow,
+		LlmImageInput:      endpoint.imageInput,
 	})
 	if err != nil {
+		if isForeignKeyViolation(err) {
+			// The endpoint was deleted between validation and insert.
+			writeError(w, s.logger, http.StatusNotFound, "llm_endpoint.not_found", "LLM endpoint not found")
+			return
+		}
 		s.logger.Error("create bot", "err", err)
 		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to create bot")
 		return
@@ -360,6 +426,9 @@ func (s *server) handleUpdateBot(w http.ResponseWriter, r *http.Request) {
 		ReplyLanguage:      existing.ReplyLanguage,
 		TurnTimeoutMinutes: turnTimeout,
 		AskBefore:          askBefore,
+		LlmEndpointID:      existing.LlmEndpointID,
+		LlmContextWindow:   existing.LlmContextWindow,
+		LlmImageInput:      existing.LlmImageInput,
 	}
 
 	if req.Name != nil {
@@ -411,12 +480,25 @@ func (s *server) handleUpdateBot(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "OpenRouter requires a provider/model identifier")
 		return
 	}
+	if (req.LlmProvider != nil || req.LlmModel != nil) && params.LlmProvider == bots.OpenAICompatibleProvider && !bots.ValidEndpointModel(params.LlmModel) {
+		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "llmModel must not contain spaces or control characters")
+		return
+	}
 	nextProject, projErr := validateBotGoogleCloudProject(params.LlmProvider, req.GoogleCloudProject, existing.GoogleCloudProject)
 	if projErr != "" {
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", projErr)
 		return
 	}
 	params.GoogleCloudProject = nextProject
+	currentEndpoint := botEndpointSettings{}
+	if existing.LlmProvider == bots.OpenAICompatibleProvider {
+		currentEndpoint = botEndpointSettings{endpointID: existing.LlmEndpointID, contextWindow: existing.LlmContextWindow, imageInput: existing.LlmImageInput}
+	}
+	endpoint, ok := s.resolveBotEndpointSettings(w, r, txq, wsRow.ID, params.LlmProvider, req.LlmEndpointId, req.LlmContextWindow, req.LlmImageInput, currentEndpoint)
+	if !ok {
+		return
+	}
+	params.LlmEndpointID, params.LlmContextWindow, params.LlmImageInput = endpoint.endpointID, endpoint.contextWindow, endpoint.imageInput
 	if req.DriverType != nil {
 		if !req.DriverType.Valid() {
 			writeError(w, s.logger, http.StatusBadRequest, "validation_error", "invalid driverType")
@@ -435,6 +517,10 @@ func (s *server) handleUpdateBot(w http.ResponseWriter, r *http.Request) {
 
 	updated, err := txq.UpdateBotByWorkspaceAndID(r.Context(), params)
 	if err != nil {
+		if isForeignKeyViolation(err) {
+			writeError(w, s.logger, http.StatusNotFound, "llm_endpoint.not_found", "LLM endpoint not found")
+			return
+		}
 		s.logger.Error("update bot", "err", err)
 		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to update bot")
 		return
