@@ -56,6 +56,18 @@ type Bot struct {
 	LlmEndpointID      pgtype.UUID        `json:"llm_endpoint_id"`
 	LlmContextWindow   pgtype.Int4        `json:"llm_context_window"`
 	LlmImageInput      bool               `json:"llm_image_input"`
+	SummaryModel       pgtype.Text        `json:"summary_model"`
+	SummaryEffort      pgtype.Text        `json:"summary_effort"`
+}
+
+type BotConversationSummary struct {
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	BotID           pgtype.UUID        `json:"bot_id"`
+	ConversationID  pgtype.UUID        `json:"conversation_id"`
+	Summary         string             `json:"summary"`
+	ThroughPosition int64              `json:"through_position"`
+	Model           string             `json:"model"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 }
 
 type BotGiteaInstance struct {
@@ -148,6 +160,7 @@ type BotSession struct {
 	ConversationID    pgtype.UUID `json:"conversation_id"`
 	Runner            string      `json:"runner"`
 	ExternalSessionID string      `json:"external_session_id"`
+	BriefPosition     int64       `json:"brief_position"`
 }
 
 type BotTurn struct {
@@ -167,6 +180,7 @@ type BotTurn struct {
 	RunDeadlineAt      pgtype.Timestamptz `json:"run_deadline_at"`
 	BudgetStopped      bool               `json:"budget_stopped"`
 	PromptSections     []byte             `json:"prompt_sections"`
+	SummaryModel       pgtype.Text        `json:"summary_model"`
 }
 
 type BotTurnGitSnapshot struct {
@@ -667,6 +681,7 @@ type UsageRecord struct {
 	UsageKnown           pgtype.Bool        `json:"usage_known"`
 	Provider             string             `json:"provider"`
 	CacheWriteTokens     int64              `json:"cache_write_tokens"`
+	Purpose              string             `json:"purpose"`
 }
 
 type User struct {

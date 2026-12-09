@@ -120,7 +120,7 @@ ORDER BY position DESC
 LIMIT 4;
 
 -- name: ListGroupTranscript :many
-SELECT sender_type, sender_user_id, sender_bot_id, content, kind
+SELECT position, sender_type, sender_user_id, sender_bot_id, content, kind
 FROM messages
 WHERE workspace_id = $1 AND conversation_id = $2 AND kind IN ('text', 'progress') AND thread_root_id IS NULL
 ORDER BY position ASC;

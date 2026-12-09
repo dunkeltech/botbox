@@ -2,7 +2,10 @@
 
 package bots
 
-import "regexp"
+import (
+	"regexp"
+	"strings"
+)
 
 var (
 	openRouterModelID = regexp.MustCompile(`^~?[a-zA-Z0-9_][a-zA-Z0-9_.-]*/[a-zA-Z0-9_][a-zA-Z0-9_.:-]*$`)
@@ -88,4 +91,48 @@ func ValidEndpointModel(model string) bool {
 // ValidEndpointContextWindow reports whether tokens is an accepted bot context window.
 func ValidEndpointContextWindow(tokens int) bool {
 	return tokens >= MinEndpointContextWindow && tokens <= MaxEndpointContextWindow
+}
+
+// Summary effort levels a bot can store. An unset effort sends none, so the
+// provider's default applies (ADR-0062).
+const (
+	SummaryEffortLow    = "low"
+	SummaryEffortMedium = "medium"
+	SummaryEffortHigh   = "high"
+)
+
+// SummarySupported reports whether a bot of provider can summarize older
+// group messages. The bot's own CLI runs the summary in its computer, so
+// every provider with a runner can (ADR-0062).
+func SummarySupported(provider string) bool {
+	cli, _ := RunnerForProvider(provider)
+	return cli != ""
+}
+
+// SummaryEffortSupported reports whether a summary run may set an effort.
+// agy over ACP has no effort setting, and workspace endpoints do not
+// advertise reasoning support (ADR-0059).
+func SummaryEffortSupported(provider string) bool {
+	return SummarySupported(provider) && provider != AgyACPProvider && provider != OpenAICompatibleProvider
+}
+
+// ValidSummaryModel checks a summary model ID with the same rules as the
+// bot's own model for that provider.
+func ValidSummaryModel(provider, model string) bool {
+	if model == "" || len(model) > 100 || model != strings.TrimSpace(model) {
+		return false
+	}
+	switch provider {
+	case "openrouter":
+		return ValidOpenRouterModel(model)
+	case OpenAICompatibleProvider:
+		return ValidEndpointModel(model)
+	default:
+		for _, r := range model {
+			if r < ' ' || r == 0x7f {
+				return false
+			}
+		}
+		return true
+	}
 }

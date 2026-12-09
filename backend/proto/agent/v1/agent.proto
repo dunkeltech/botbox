@@ -186,12 +186,26 @@ message RunCLIRequest {
  // context_window and image_input describe the openai-compatible model to Pi.
  uint32 context_window = 9;
  bool image_input = 10;
+ // summary runs a one-shot summary of group messages (ADR-0062). No session
+ // is resumed or saved, and tools and MCP servers are turned off where the
+ // CLI allows it.
+ bool summary = 11;
+ // system_prompt replaces the CLI's system prompt in summary mode. CLIs
+ // without such an option receive it in front of the prompt.
+ string system_prompt = 12;
+ // effort is low, medium or high in summary mode, or empty for the CLI's
+ // default.
+ string effort = 13;
 }
 message RunCLIResponse {
  bytes data = 1;
  bool stderr = 2;
  bool exited = 3;
  int32 exit_code = 4;
+ // summary_mode acknowledges a summary request before the CLI starts. An
+ // older agent would run it as a normal turn with tools, so the caller
+ // stops a run without this first frame.
+ bool summary_mode = 5;
 }
 
 message DesktopActionRequest {

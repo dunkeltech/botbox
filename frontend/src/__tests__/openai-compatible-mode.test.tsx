@@ -28,6 +28,12 @@ import {
 import type { Bot, LLMEndpoint, WorkspaceSummary } from '@/types/api';
 import messages from '../../messages/en.json';
 
+// The summary model select lists the same priced models, so model option
+// queries are scoped to the bot's own model select.
+function modelOptions() {
+  return within(screen.getByLabelText(messages.builder.modelLabel));
+}
+
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
     push: vi.fn(),
@@ -183,13 +189,13 @@ describe('openai-compatible provider in the bot builder', () => {
     fireEvent.change(endpointSelect, { target: { value: 'ep-1' } });
     await waitFor(() =>
       expect(
-        screen.getByRole('option', { name: 'qwen2.5-coder:7b' }),
+        modelOptions().getByRole('option', { name: 'qwen2.5-coder:7b' }),
       ).toBeEnabled(),
     );
     expect(listLLMEndpointModels).toHaveBeenCalledWith('ws-1', 'ep-1');
     // Models without a price are listed but cannot be selected.
     expect(
-      await screen.findByRole('option', {
+      await modelOptions().findByRole('option', {
         name: 'thinkingmachines/inkling-2-mini (no price)',
       }),
     ).toBeDisabled();
@@ -200,7 +206,7 @@ describe('openai-compatible provider in the bot builder', () => {
       screen.getByRole('link', { name: messages.builder.openModelPrices }),
     ).toHaveAttribute('href', '/settings/budgets#model-prices');
     // Prices of other providers never appear as endpoint models.
-    expect(screen.queryByRole('option', { name: 'gpt-5' })).toBeNull();
+    expect(modelOptions().queryByRole('option', { name: 'gpt-5' })).toBeNull();
 
     fireEvent.change(screen.getByLabelText(messages.builder.modelLabel), {
       target: { value: 'qwen2.5-coder:7b' },
@@ -238,7 +244,9 @@ describe('openai-compatible provider in the bot builder', () => {
     fireEvent.change(providerSelect, { target: { value: 'openai' } });
     expect(screen.queryByLabelText(messages.builder.endpointLabel)).toBeNull();
     await waitFor(() =>
-      expect(screen.getByRole('option', { name: 'gpt-5' })).toBeEnabled(),
+      expect(
+        modelOptions().getByRole('option', { name: 'gpt-5' }),
+      ).toBeEnabled(),
     );
     fireEvent.change(screen.getByLabelText(messages.builder.modelLabel), {
       target: { value: 'gpt-5' },
@@ -269,7 +277,7 @@ describe('openai-compatible provider in the bot builder', () => {
     ).toBeInTheDocument();
     // Priced models stay selectable without the endpoint's list.
     expect(
-      screen.getByRole('option', { name: 'qwen2.5-coder:7b' }),
+      modelOptions().getByRole('option', { name: 'qwen2.5-coder:7b' }),
     ).toBeEnabled();
   });
 

@@ -48,7 +48,16 @@ type Session struct {
 	Messages     []db.Message
 	Preface      string
 	// PrefaceSizes splits Preface into its parts for the context usage view.
-	PrefaceSizes       orchestrator.ContextSizes
+	PrefaceSizes orchestrator.ContextSizes
+	// BriefThrough is the highest group message position Preface accounts
+	// for. The runner saves it with the CLI session (ADR-0061).
+	BriefThrough int64
+	// BriefDelta is true when Preface holds only messages the resumed CLI
+	// session has not seen.
+	BriefDelta bool
+	// Summary selects a one-shot summary run instead of a chat turn
+	// (ADR-0062). Messages and Preface are unused then.
+	Summary            *SummaryRun
 	AskBeforePrompt    string
 	ContinuationPrompt string
 	// MemoryPrompt injects always-in-context knowledge base entries and tool guidance.
@@ -78,6 +87,9 @@ type Worker struct {
 	Publish    func(context.Context, Session, Event) error
 	// Enqueue publishes the next group turn. Direct messages do not use it.
 	Enqueue func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error
+	// Summarize updates a bot's model summary of older group messages for a
+	// fresh CLI session (ADR-0062). Nil keeps the copied summary.
+	Summarize groups.Summarizer
 	// Signal publishes notification ids on the conversation channel. Nil skips it.
 	// The payload must not include message text (issue #17).
 	Signal  notify.Signal
@@ -246,10 +258,37 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 	if err != nil {
 		return err
 	}
-	preface, prefaceSizes, err := groups.Preface(runCtx, q, turn.WorkspaceID, turn.ConversationID, turn.BotID, input.ThreadRootID.Valid, w.now())
+	// Screen the group cap first: a fresh session's brief may call the
+	// summary model, which must not run for a group that is out of budget.
+	stop, err := groups.ScreenBudget(runCtx, w.Pool, turn.WorkspaceID, turn.ConversationID, turn.BotID, turn.MessageID, w.Signal)
 	if err != nil {
 		return err
 	}
+	if stop {
+		if err = q.FinishRunningBotTurn(runCtx, db.FinishRunningBotTurnParams{WorkspaceID: turn.WorkspaceID, ID: turn.ID, Status: "budget_exceeded", ErrorCode: "budget_exceeded"}); err != nil {
+			return err
+		}
+		if w.Publish != nil {
+			return publish(runCtx, Session{WorkspaceID: uuidID(turn.WorkspaceID), BotID: uuidID(turn.BotID), ConversationID: uuidID(turn.ConversationID), TurnID: uuidID(turn.ID), ThreadRootID: uuidID(input.ThreadRootID), Bot: bot}, Event{Kind: EventKindStatus, Status: "idle"})
+		}
+		return nil
+	}
+	// Threads always start a fresh CLI session, so they never resume a brief.
+	var cursor int64
+	if !input.ThreadRootID.Valid {
+		if cursor, err = groups.BriefCursor(runCtx, q, turn.WorkspaceID, turn.BotID, turn.ConversationID, bot.LlmProvider); err != nil {
+			return err
+		}
+	}
+	brief, err := groups.Preface(runCtx, q, groups.BriefRequest{
+		WorkspaceID: turn.WorkspaceID, ConversationID: turn.ConversationID, BotID: turn.BotID, TurnID: turn.ID,
+		Thread: input.ThreadRootID.Valid, Cursor: cursor, Now: w.now(),
+		Bot: bot, Summarize: w.Summarize,
+	})
+	if err != nil {
+		return err
+	}
+	preface := brief.Text
 	session := Session{
 		WorkspaceID:        uuidID(turn.WorkspaceID),
 		BotID:              uuidID(turn.BotID),
@@ -259,7 +298,9 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 		Bot:                bot,
 		Messages:           history,
 		Preface:            preface,
-		PrefaceSizes:       prefaceSizes,
+		PrefaceSizes:       brief.Sizes,
+		BriefThrough:       brief.Through,
+		BriefDelta:         brief.Delta,
 		ContinuationPrompt: turn.ContinuationPrompt,
 	}
 	if preface == "" {
@@ -288,19 +329,6 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 	memScope := memory.ToolScope{WorkspaceID: session.WorkspaceID, BotID: session.BotID, TurnID: session.TurnID}
 	session.MemoryTool = func(ctx context.Context, name string, args json.RawMessage) (string, error) {
 		return memSvc.Call(ctx, memScope, name, args)
-	}
-	stop, err := groups.ScreenBudget(runCtx, w.Pool, turn.WorkspaceID, turn.ConversationID, turn.BotID, turn.MessageID, w.Signal)
-	if err != nil {
-		return err
-	}
-	if stop {
-		if err = q.FinishRunningBotTurn(runCtx, db.FinishRunningBotTurnParams{WorkspaceID: turn.WorkspaceID, ID: turn.ID, Status: "budget_exceeded", ErrorCode: "budget_exceeded"}); err != nil {
-			return err
-		}
-		if w.Publish != nil {
-			return publish(runCtx, session, Event{Kind: EventKindStatus, Status: "idle"})
-		}
-		return nil
 	}
 	events := turnEvents{
 		worker: w, queries: q, turn: turn, session: &session, publish: publish,

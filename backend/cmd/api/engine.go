@@ -107,9 +107,11 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 		}
 		subscription = credential.AuthKind == llmproxy.AuthKindClaudeOAuth
 	}
+	summary := s.Summary
 	external := ""
-	// A fresh CLI session keeps the main chat's opaque history out of the thread.
-	if s.ThreadRootID == uuid.Nil {
+	// A fresh CLI session keeps the main chat's opaque history out of the
+	// thread. A summary run never resumes a session (ADR-0062).
+	if s.ThreadRootID == uuid.Nil && summary == nil {
 		saved, err := q.GetBotSession(ctx, db.GetBotSessionParams{WorkspaceID: ws, BotID: bot, ConversationID: conv})
 		if err == nil && saved.Runner == cli {
 			external = saved.ExternalSessionID
@@ -117,11 +119,14 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 			return err
 		}
 	}
-	if len(s.Messages) == 0 {
+	if summary == nil && len(s.Messages) == 0 {
 		return errors.New("missing turn input")
 	}
+	if summary != nil && (strings.TrimSpace(summary.Prompt) == "" || summary.Model == "") {
+		return errors.New("missing summary input")
+	}
 	guidance := []promptPart{{contextprofile.SectionDesktopGuidance, engine.DesktopGuidance + " Use the botbox-computer MCP tools for all work on your computer. The computer workspace is /home/bot."}}
-	if !nativeACP {
+	if !nativeACP && summary == nil {
 		guidance = []promptPart{{contextprofile.SectionDesktopGuidance, engine.DesktopGuidanceFor(brokerEnabled)}}
 		if mcpGuidance := mcpTurnGuidance(ctx, pool, ring, s.WorkspaceID, s.BotID); mcpGuidance != "" {
 			guidance = append(guidance, promptPart{contextprofile.SectionMCPTools, mcpGuidance})
@@ -137,6 +142,11 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 			return engine.WithFailureCode(engine.FailureCLIUnavailable, nil)
 		}
 		run = func(ctx context.Context, id compute.EnvID, _, prompt, resume, model string, emit func(engine.Event) error) error {
+			if summary != nil {
+				// Without a tool session the ACP turn offers no computer
+				// tools and approves no tool call (ADR-0062).
+				return acp.RunAgyACP(ctx, id, prompt, resume, model, nil, emit)
+			}
 			tools := computermcp.NewSession(acp, id, func(ctx context.Context) error {
 				allowed, err := q.CanRunACPComputerTool(ctx, db.CanRunACPComputerToolParams{
 					WorkspaceID: ws, BotID: bot, TurnID: pgtype.UUID{Bytes: s.TurnID, Valid: true}, EnvID: string(id),
@@ -186,19 +196,35 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 			return authenticated.RunCLIWithSubscription(ctx, id, cli, prompt, resume, model, true, emit)
 		}
 	}
-	parts := cliTurnPromptParts(s, external, guidance...)
-	prompt := joinPromptParts(parts)
-	// The context usage view is diagnostic; a failed write must not stop the turn.
-	if sections, err := promptSectionsJSON(parts, external != ""); err == nil {
-		if err := q.SetBotTurnPromptSections(ctx, db.SetBotTurnPromptSectionsParams{
-			WorkspaceID: ws, ID: pgtype.UUID{Bytes: s.TurnID, Valid: true}, PromptSections: sections,
-		}); err != nil {
-			slog.Warn("prompt sections not stored", "bot_id", s.BotID.String())
+	var prompt string
+	model := s.Bot.LlmModel
+	if summary != nil {
+		prompt, model = summary.Prompt, summary.Model
+		if nativeACP {
+			// ACP has no system prompt option and no effort setting.
+			prompt = summary.SystemPrompt + "\n\n" + summary.Prompt
+		} else {
+			ctx = compute.WithCLIRunOptions(ctx, compute.CLIRunOptions{Summary: true, SystemPrompt: summary.SystemPrompt, Effort: summary.Effort})
+		}
+	} else {
+		parts := cliTurnPromptParts(s, external, guidance...)
+		prompt = joinPromptParts(parts)
+		// The context usage view is diagnostic; a failed write must not stop the turn.
+		if sections, err := promptSectionsJSON(parts, external != ""); err == nil {
+			if err := q.SetBotTurnPromptSections(ctx, db.SetBotTurnPromptSectionsParams{
+				WorkspaceID: ws, ID: pgtype.UUID{Bytes: s.TurnID, Valid: true}, PromptSections: sections,
+			}); err != nil {
+				slog.Warn("prompt sections not stored", "bot_id", s.BotID.String())
+			}
 		}
 	}
-	runErr := run(ctx, compute.EnvID(env.EnvID), cli, prompt, external, s.Bot.LlmModel, func(event engine.Event) error {
-		if event.SessionID != "" && s.ThreadRootID == uuid.Nil {
-			if err := q.UpsertBotSession(ctx, db.UpsertBotSessionParams{WorkspaceID: ws, BotID: bot, ConversationID: conv, Runner: cli, ExternalSessionID: event.SessionID}); err != nil {
+	runErr := run(ctx, compute.EnvID(env.EnvID), cli, prompt, external, model, func(event engine.Event) error {
+		// A summary run keeps the saved session of the chat untouched.
+		if event.SessionID != "" && s.ThreadRootID == uuid.Nil && summary == nil {
+			if err := q.UpsertBotSession(ctx, db.UpsertBotSessionParams{
+				WorkspaceID: ws, BotID: bot, ConversationID: conv, Runner: cli, ExternalSessionID: event.SessionID,
+				BriefPosition: savedBriefPosition(s, external, event.SessionID),
+			}); err != nil {
 				return err
 			}
 		}
@@ -227,6 +253,17 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 		return engine.WithFailureCode(engine.FailureProvider, runErr)
 	}
 	return nil
+}
+
+// savedBriefPosition is the group brief cursor stored with a CLI session. A
+// delta brief assumed the saved session. When the CLI reports another
+// session, the resume failed and the new session lacks the earlier context,
+// so the next turn must send the full brief again (ADR-0061).
+func savedBriefPosition(s engine.Session, resumed, reported string) int64 {
+	if s.BriefDelta && (resumed == "" || reported != resumed) {
+		return 0
+	}
+	return s.BriefThrough
 }
 
 // promptPart is one section of a CLI turn prompt. Each part carries its own

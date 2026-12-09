@@ -41,6 +41,7 @@ import type {
   AvatarMood,
   Bot,
   DriverType,
+  SummaryEffort,
   WorkspaceSummary,
 } from '@/types/api';
 
@@ -64,6 +65,8 @@ const OPENAI_COMPATIBLE = 'openai-compatible';
 const MIN_CONTEXT_WINDOW = 2048;
 const MAX_CONTEXT_WINDOW = 2000000;
 const STANDARD_LANGUAGES = ['en', 'de', 'fr'] as const;
+const SUMMARY_EFFORTS: SummaryEffort[] = ['default', 'low', 'medium', 'high'];
+
 const DEFAULT_TURN_TIMEOUT_MINUTES = 10;
 
 export interface BotBuilderFormProps {
@@ -137,6 +140,14 @@ export function BotBuilderForm({
   );
   const [askBefore, setAskBefore] = useState<AskBeforeRule[]>(
     bot?.askBefore ?? [],
+  );
+  const [savedSummary, setSavedSummary] = useState({
+    model: bot?.summaryModel ?? '',
+    effort: bot?.summaryEffort ?? 'default',
+  });
+  const [summaryModel, setSummaryModel] = useState(savedSummary.model);
+  const [summaryEffort, setSummaryEffort] = useState<SummaryEffort>(
+    savedSummary.effort,
   );
 
   const [submitting, setSubmitting] = useState(false);
@@ -241,6 +252,26 @@ export function BotBuilderForm({
         : endpointModelsUnpriced.length > 0
           ? t('endpointModelNeedsPrice')
           : modelHelp;
+  // agy over ACP has no effort setting, and endpoints do not advertise
+  // reasoning support (ADR-0062).
+  const summaryEffortAvailable = !endpointBot && !nativeACP;
+  // Summary models come from the same priced list as the bot's own model,
+  // because the bot's CLI runs the summary with the bot's credential.
+  const summaryModels = endpointBot
+    ? endpointModels.filter((model) => pricedModels.includes(model))
+    : pricedModels;
+  const keepsSavedSummary =
+    llmProvider === savedModel.provider &&
+    summaryModel !== '' &&
+    summaryModel === savedSummary.model;
+  const trimmedSummaryModel = summaryModel.trim();
+  const summaryFields = {
+    summaryModel: trimmedSummaryModel,
+    summaryEffort:
+      trimmedSummaryModel !== '' && summaryEffortAvailable
+        ? summaryEffort
+        : ('default' as SummaryEffort),
+  };
   const endpointFields = endpointBot
     ? {
         llmEndpointId,
@@ -277,6 +308,7 @@ export function BotBuilderForm({
             ? { googleCloudProject: trimmedGoogleCloudProject }
             : {}),
           ...endpointFields,
+          ...summaryFields,
           driverType,
           replyLanguage,
           turnTimeoutMinutes: Number(turnTimeoutMinutes),
@@ -304,6 +336,7 @@ export function BotBuilderForm({
                 ...endpointFields,
               }
             : {}),
+          ...summaryFields,
           driverType,
           replyLanguage,
           turnTimeoutMinutes: Number(turnTimeoutMinutes),
@@ -331,6 +364,13 @@ export function BotBuilderForm({
         setLlmEndpointId(nextEndpoint.endpointId);
         setContextWindow(nextEndpoint.contextWindow);
         setImageInput(nextEndpoint.imageInput);
+        const nextSummary = {
+          model: updated.summaryModel ?? '',
+          effort: updated.summaryEffort ?? 'default',
+        };
+        setSavedSummary(nextSummary);
+        setSummaryModel(nextSummary.model);
+        setSummaryEffort(nextSummary.effort);
         setMissingModelPrice(updated.missingModelPrice);
         setSavedBanner(true);
       }
@@ -541,6 +581,11 @@ export function BotBuilderForm({
                 restoreEndpoint ? savedEndpoint.contextWindow : '',
               );
               setImageInput(restoreEndpoint && savedEndpoint.imageInput);
+              // A summary model belongs to its provider.
+              setSummaryModel(restoreEndpoint ? savedSummary.model : '');
+              setSummaryEffort(
+                restoreEndpoint ? savedSummary.effort : 'default',
+              );
             }}
           >
             {AGENTS.map((provider) => (
@@ -757,6 +802,67 @@ export function BotBuilderForm({
             ) : null}
           </div>
         ) : null}
+        <div className="flex flex-col gap-3">
+          <h3 className="text-[16px] font-black text-ink">
+            {t('summaryHeading')}
+          </h3>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {nativeACP ? (
+              <Input
+                label={t('summaryModelLabel')}
+                helperText={t('summaryModelHelp')}
+                mono
+                value={summaryModel}
+                maxLength={100}
+                disabled={!canEdit}
+                onChange={(event) => setSummaryModel(event.target.value)}
+              />
+            ) : (
+              <Select
+                label={t('summaryModelLabel')}
+                helperText={t('summaryModelHelp')}
+                mono
+                value={summaryModel}
+                disabled={!canEdit}
+                onChange={(event) => {
+                  setSummaryModel(event.target.value);
+                  if (event.target.value === '') {
+                    setSummaryEffort('default');
+                  }
+                }}
+              >
+                <option value="">{t('summaryModelOff')}</option>
+                {keepsSavedSummary && !summaryModels.includes(summaryModel) ? (
+                  <option value={summaryModel} disabled>
+                    {summaryModel}
+                  </option>
+                ) : null}
+                {summaryModels.map((model) => (
+                  <option key={model} value={model}>
+                    {model}
+                  </option>
+                ))}
+              </Select>
+            )}
+            {summaryEffortAvailable ? (
+              <Select
+                label={t('summaryEffortLabel')}
+                helperText={t('summaryEffortHelp')}
+                value={summaryEffort}
+                disabled={!canEdit || summaryModel === ''}
+                onChange={(event) =>
+                  setSummaryEffort(event.target.value as SummaryEffort)
+                }
+              >
+                {SUMMARY_EFFORTS.map((effort) => (
+                  <option key={effort} value={effort}>
+                    {t(`summaryEfforts.${effort}`)}
+                  </option>
+                ))}
+              </Select>
+            ) : null}
+          </div>
+        </div>
       </Card>
 
       <Card className="flex flex-col gap-5 p-6">

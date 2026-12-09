@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -23,6 +24,12 @@ import {
 } from '@/lib/api-client';
 import type { AuthSessionResponse, Bot, WorkspaceSummary } from '@/types/api';
 import messages from '../../messages/en.json';
+
+// The summary model select lists the same priced models, so model option
+// queries are scoped to the bot's own model select.
+function modelOptions() {
+  return within(screen.getByLabelText(messages.builder.modelLabel));
+}
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
@@ -161,7 +168,7 @@ describe('google-cloud provider mode UI', () => {
 
     await waitFor(() =>
       expect(
-        screen.getByRole('option', { name: 'gemini-3.8-flash' }),
+        modelOptions().getByRole('option', { name: 'gemini-3.8-flash' }),
       ).toBeEnabled(),
     );
     fireEvent.change(screen.getByLabelText(messages.builder.modelLabel), {
@@ -204,7 +211,9 @@ describe('google-cloud provider mode UI', () => {
       screen.queryByLabelText(messages.builder.googleCloudProjectLabel),
     ).not.toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.getByRole('option', { name: 'gpt-5' })).toBeEnabled(),
+      expect(
+        modelOptions().getByRole('option', { name: 'gpt-5' }),
+      ).toBeEnabled(),
     );
     fireEvent.change(screen.getByLabelText(messages.builder.modelLabel), {
       target: { value: 'gpt-5' },

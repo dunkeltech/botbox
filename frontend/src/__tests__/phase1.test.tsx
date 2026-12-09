@@ -30,6 +30,12 @@ import type {
 } from '@/types/api';
 import enMessages from '../../messages/en.json';
 
+// The summary model select lists the same priced models, so model option
+// queries are scoped to the bot's own model select.
+function modelOptions() {
+  return within(screen.getByLabelText(enMessages.builder.modelLabel));
+}
+
 const mockPush = vi.fn();
 const mockReplace = vi.fn();
 let mockPathname = '/';
@@ -475,10 +481,10 @@ describe('Phase 1 frontend workflows', () => {
     });
     expect(model).toHaveValue('');
     expect(
-      screen.getByRole('option', { name: 'openrouter/auto' }),
+      modelOptions().getByRole('option', { name: 'openrouter/auto' }),
     ).toBeVisible();
     expect(
-      screen.queryByRole('option', { name: 'gpt-fixture' }),
+      modelOptions().queryByRole('option', { name: 'gpt-fixture' }),
     ).not.toBeInTheDocument();
     expect(
       screen.getByText(enMessages.builder.openRouterHelp),

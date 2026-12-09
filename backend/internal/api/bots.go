@@ -207,6 +207,11 @@ func (s *server) handleCreateBot(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	summary, summaryErr := resolveBotSummarySettings(provider, req.SummaryModel, req.SummaryEffort, botSummarySettings{})
+	if summaryErr != "" {
+		writeError(w, s.logger, http.StatusBadRequest, "validation_error", summaryErr)
+		return
+	}
 
 	driver := api.DriverType(wsRow.DefaultDriver)
 	if req.DriverType != nil {
@@ -261,6 +266,8 @@ func (s *server) handleCreateBot(w http.ResponseWriter, r *http.Request) {
 		LlmEndpointID:      endpoint.endpointID,
 		LlmContextWindow:   endpoint.contextWindow,
 		LlmImageInput:      endpoint.imageInput,
+		SummaryModel:       summary.model,
+		SummaryEffort:      summary.effort,
 	})
 	if err != nil {
 		if isForeignKeyViolation(err) {
@@ -429,6 +436,8 @@ func (s *server) handleUpdateBot(w http.ResponseWriter, r *http.Request) {
 		LlmEndpointID:      existing.LlmEndpointID,
 		LlmContextWindow:   existing.LlmContextWindow,
 		LlmImageInput:      existing.LlmImageInput,
+		SummaryModel:       existing.SummaryModel,
+		SummaryEffort:      existing.SummaryEffort,
 	}
 
 	if req.Name != nil {
@@ -499,6 +508,19 @@ func (s *server) handleUpdateBot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	params.LlmEndpointID, params.LlmContextWindow, params.LlmImageInput = endpoint.endpointID, endpoint.contextWindow, endpoint.imageInput
+	// A summary model belongs to the provider. Switching the provider without
+	// naming a new summary model turns summaries off instead of keeping a
+	// model ID the new provider does not know.
+	currentSummary := botSummarySettings{model: existing.SummaryModel, effort: existing.SummaryEffort}
+	if params.LlmProvider != existing.LlmProvider && req.SummaryModel == nil {
+		currentSummary = botSummarySettings{}
+	}
+	summary, summaryErr := resolveBotSummarySettings(params.LlmProvider, req.SummaryModel, req.SummaryEffort, currentSummary)
+	if summaryErr != "" {
+		writeError(w, s.logger, http.StatusBadRequest, "validation_error", summaryErr)
+		return
+	}
+	params.SummaryModel, params.SummaryEffort = summary.model, summary.effort
 	if req.DriverType != nil {
 		if !req.DriverType.Valid() {
 			writeError(w, s.logger, http.StatusBadRequest, "validation_error", "invalid driverType")
@@ -690,4 +712,48 @@ func validateNonEmptyMax(raw string, maxLen int) (string, bool) {
 		return "", false
 	}
 	return trimmed, true
+}
+
+// botSummarySettings are the stored summary model and effort of a bot.
+type botSummarySettings struct {
+	model, effort pgtype.Text
+}
+
+// resolveBotSummarySettings applies requested summary settings on top of the
+// current ones and validates them for provider (ADR-0062). An empty model
+// turns model summaries off and clears the effort. It returns a validation
+// message instead of an error, so handlers can answer 400.
+func resolveBotSummarySettings(provider string, model *string, effort *api.SummaryEffort, current botSummarySettings) (botSummarySettings, string) {
+	next := current
+	if model != nil {
+		next.model = pgtype.Text{}
+		if trimmed := strings.TrimSpace(*model); trimmed != "" {
+			next.model = pgtype.Text{String: trimmed, Valid: true}
+		}
+	}
+	if effort != nil {
+		if !effort.Valid() {
+			return next, "summaryEffort must be default, low, medium or high"
+		}
+		next.effort = pgtype.Text{}
+		if *effort != api.SummaryEffort("default") {
+			next.effort = pgtype.Text{String: string(*effort), Valid: true}
+		}
+	}
+	if !next.model.Valid {
+		if effort != nil && next.effort.Valid {
+			return next, "summaryEffort requires summaryModel"
+		}
+		return botSummarySettings{}, ""
+	}
+	if !bots.SummarySupported(provider) {
+		return next, "summaryModel is not available for this llmProvider"
+	}
+	if !bots.ValidSummaryModel(provider, next.model.String) {
+		return next, "summaryModel must be a valid model identifier for this llmProvider"
+	}
+	if next.effort.Valid && !bots.SummaryEffortSupported(provider) {
+		return next, "summaryEffort is not available for this llmProvider"
+	}
+	return next, ""
 }

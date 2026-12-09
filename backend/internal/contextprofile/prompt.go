@@ -3,8 +3,9 @@
 package contextprofile
 
 // Sections of the prompt bot.Box sends to a CLI on every turn. The CLI keeps
-// each prompt in its session history, so repeated sections such as the group
-// brief add up until the CLI compacts its context.
+// each prompt in its session history, so repeated sections add up until the
+// CLI compacts its context. A resumed group session receives only unseen
+// group messages (ADR-0061).
 const (
 	SectionIdentity         = "identity"
 	SectionDesktopGuidance  = "desktop_guidance"

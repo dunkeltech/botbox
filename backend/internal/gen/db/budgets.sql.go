@@ -75,7 +75,7 @@ func (q *Queries) GetModelPrice(ctx context.Context, arg GetModelPriceParams) (M
 }
 
 const getRunningBotTurn = `-- name: GetRunningBotTurn :one
-SELECT t.id, t.position, t.workspace_id, t.bot_id, t.conversation_id, t.message_id, t.status, t.error_code, t.created_at, t.updated_at, t.continuation_prompt, t.stop_requested, t.heartbeat_at, t.run_deadline_at, t.budget_stopped, t.prompt_sections FROM bot_turns t WHERE t.workspace_id=$1 AND t.bot_id=$2 AND t.status='running'
+SELECT t.id, t.position, t.workspace_id, t.bot_id, t.conversation_id, t.message_id, t.status, t.error_code, t.created_at, t.updated_at, t.continuation_prompt, t.stop_requested, t.heartbeat_at, t.run_deadline_at, t.budget_stopped, t.prompt_sections, t.summary_model FROM bot_turns t WHERE t.workspace_id=$1 AND t.bot_id=$2 AND t.status='running'
 `
 
 type GetRunningBotTurnParams struct {
@@ -103,6 +103,7 @@ func (q *Queries) GetRunningBotTurn(ctx context.Context, arg GetRunningBotTurnPa
 		&i.RunDeadlineAt,
 		&i.BudgetStopped,
 		&i.PromptSections,
+		&i.SummaryModel,
 	)
 	return i, err
 }
@@ -580,8 +581,8 @@ func (q *Queries) ReconcileSubscriptionUsage(ctx context.Context, arg ReconcileS
 }
 
 const recordTurnUsage = `-- name: RecordTurnUsage :exec
-INSERT INTO usage_records(workspace_id,bot_id,turn_id,request_id,source,provider,model,input_tokens,output_tokens,cache_tokens,cost_micros,created_at,billing_kind,subscription_budgeted)
-VALUES($1,$2,$3,$4,$5,COALESCE($12::text,''),$6,$7,$8,$9,$10,$11,COALESCE(NULLIF($13::text,''),'metered'),$14) ON CONFLICT(workspace_id,request_id) DO NOTHING
+INSERT INTO usage_records(workspace_id,bot_id,turn_id,request_id,source,provider,model,input_tokens,output_tokens,cache_tokens,cost_micros,created_at,billing_kind,subscription_budgeted,purpose)
+VALUES($1,$2,$3,$4,$5,COALESCE($12::text,''),$6,$7,$8,$9,$10,$11,COALESCE(NULLIF($13::text,''),'metered'),$14,COALESCE(NULLIF($15::text,''),'turn')) ON CONFLICT(workspace_id,request_id) DO NOTHING
 `
 
 type RecordTurnUsageParams struct {
@@ -599,6 +600,7 @@ type RecordTurnUsageParams struct {
 	Provider             string             `json:"provider"`
 	BillingKind          string             `json:"billing_kind"`
 	SubscriptionBudgeted bool               `json:"subscription_budgeted"`
+	Purpose              string             `json:"purpose"`
 }
 
 func (q *Queries) RecordTurnUsage(ctx context.Context, arg RecordTurnUsageParams) error {
@@ -617,6 +619,7 @@ func (q *Queries) RecordTurnUsage(ctx context.Context, arg RecordTurnUsageParams
 		arg.Provider,
 		arg.BillingKind,
 		arg.SubscriptionBudgeted,
+		arg.Purpose,
 	)
 	return err
 }

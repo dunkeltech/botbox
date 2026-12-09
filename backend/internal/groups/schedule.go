@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/dunkeltech/botbox/backend/internal/bots"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/notify"
 	"github.com/dunkeltech/botbox/backend/internal/orchestrator"
@@ -192,39 +193,106 @@ func NoteClaim(ctx context.Context, q *db.Queries, workspaceID, conversationID p
 	return err == nil, err
 }
 
-// Preface is the group brief for one bot turn, with the size of its parts.
-// A direct message returns an empty string.
-func Preface(ctx context.Context, q *db.Queries, workspaceID, conversationID, botID pgtype.UUID, thread bool, now time.Time) (string, orchestrator.ContextSizes, error) {
-	var none orchestrator.ContextSizes
-	group, err := q.GetGroup(ctx, db.GetGroupParams{WorkspaceID: workspaceID, ID: conversationID})
+// liveWindow is how many recent group messages a brief carries verbatim.
+const liveWindow = 50
+
+// Brief is the group brief for one bot turn.
+type Brief struct {
+	Text  string
+	Sizes orchestrator.ContextSizes
+	// Through is the highest message position the brief accounts for. The
+	// saved CLI session stores it, so the next resumed turn starts after it.
+	Through int64
+	// Delta is true when the brief carries only messages after the cursor.
+	Delta bool
+}
+
+// BriefCursor returns the message position the saved CLI session of a bot
+// already received in a group brief, or zero when the next turn must send the
+// full brief. A session of another runner is not resumed, so its cursor does
+// not apply either (ADR-0061).
+func BriefCursor(ctx context.Context, q *db.Queries, workspaceID, botID, conversationID pgtype.UUID, provider string) (int64, error) {
+	saved, err := q.GetBotSession(ctx, db.GetBotSessionParams{WorkspaceID: workspaceID, BotID: botID, ConversationID: conversationID})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", none, nil
+		return 0, nil
 	}
 	if err != nil {
-		return "", none, err
+		return 0, err
+	}
+	runner, _ := bots.RunnerForProvider(provider)
+	if saved.ExternalSessionID == "" || runner == "" || saved.Runner != runner {
+		return 0, nil
+	}
+	return saved.BriefPosition, nil
+}
+
+// BriefRequest selects the group brief for one bot turn.
+type BriefRequest struct {
+	WorkspaceID, ConversationID, BotID pgtype.UUID
+	// TurnID is the running turn; a summary run is metered on it.
+	TurnID pgtype.UUID
+	// Thread keeps group rules without unrelated chat or handoffs.
+	Thread bool
+	// Cursor above zero selects only the messages after it, without the
+	// bot's own, because the resumed CLI session holds the rest (ADR-0061).
+	Cursor int64
+	Now    time.Time
+	// Bot and Summarize enable a model summary of older messages in a full
+	// brief (ADR-0062). A nil Summarize keeps the copied summary.
+	Bot       db.Bot
+	Summarize Summarizer
+}
+
+// Preface is the group brief for one bot turn, with the size of its parts.
+// A direct message returns an empty text.
+func Preface(ctx context.Context, q *db.Queries, req BriefRequest) (Brief, error) {
+	var none Brief
+	workspaceID, conversationID, botID := req.WorkspaceID, req.ConversationID, req.BotID
+	group, err := q.GetGroup(ctx, db.GetGroupParams{WorkspaceID: workspaceID, ID: conversationID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return none, nil
+	}
+	if err != nil {
+		return none, err
 	}
 	members, err := q.ListGroupMemberRows(ctx, db.ListGroupMemberRowsParams{WorkspaceID: workspaceID, ConversationID: conversationID})
 	if err != nil {
-		return "", none, err
+		return none, err
 	}
 	roster := rosterFrom(members)
 	var lines []orchestrator.ContextMessage
 	var progress string
-	if !thread {
+	var through int64
+	delta, trimmed := false, false
+	if !req.Thread {
 		transcript, err := q.ListGroupTranscript(ctx, db.ListGroupTranscriptParams{WorkspaceID: workspaceID, ConversationID: conversationID})
 		if err != nil {
-			return "", none, err
+			return none, err
 		}
-		if len(transcript) > 50 {
-			transcript = transcript[len(transcript)-50:]
+		if n := len(transcript); n > 0 {
+			through = transcript[n-1].Position
+		}
+		window := liveWindow
+		if req.Cursor > 0 {
+			delta = true
+			transcript = unseenMessages(transcript, req.Cursor, uuid.UUID(botID.Bytes))
+		} else if summary, ok := modelSummary(ctx, q, req, roster, transcript); ok {
+			// The model summary covers everything before the shorter window.
+			group.Summary, window = summary, summaryWindow
+		}
+		if len(transcript) > window {
+			transcript = transcript[len(transcript)-window:]
+			// A full brief moves older lines into the summary. A delta has no
+			// summary, so dropped lines must be marked as omitted.
+			trimmed = delta
 		}
 		lines = make([]orchestrator.ContextMessage, 0, len(transcript))
 		for _, row := range transcript {
 			lines = append(lines, orchestrator.ContextMessage{Speaker: speakerName(roster, row), Body: row.Content})
 		}
-		progress, err = openInputProgress(ctx, q, workspaceID, conversationID, botID, now)
+		progress, err = openInputProgress(ctx, q, workspaceID, conversationID, botID, req.Now)
 		if err != nil {
-			return "", none, err
+			return none, err
 		}
 	} else {
 		// Keep group rules without including unrelated chat or handoffs.
@@ -234,7 +302,7 @@ func Preface(ctx context.Context, q *db.Queries, workspaceID, conversationID, bo
 	var rules []askRule
 	if len(group.AskBefore) > 0 {
 		if err = json.Unmarshal(group.AskBefore, &rules); err != nil {
-			return "", none, err
+			return none, err
 		}
 	}
 	ask := make([]orchestrator.AskRule, 0, len(rules))
@@ -253,8 +321,27 @@ func Preface(ctx context.Context, q *db.Queries, workspaceID, conversationID, bo
 		AskBefore:     ask,
 		Summary:       group.Summary,
 		Recent:        lines,
+		RecentTrimmed: trimmed,
+		Delta:         delta,
 	})
-	return text, sizes, nil
+	return Brief{Text: text, Sizes: sizes, Through: through, Delta: delta}, nil
+}
+
+// unseenMessages keeps the transcript rows after the cursor. The bot's own
+// rows are left out: its replies and progress posts came from the same CLI
+// session and are already part of it.
+func unseenMessages(rows []db.ListGroupTranscriptRow, cursor int64, botID uuid.UUID) []db.ListGroupTranscriptRow {
+	out := make([]db.ListGroupTranscriptRow, 0, len(rows))
+	for _, row := range rows {
+		if row.Position <= cursor {
+			continue
+		}
+		if row.SenderType == "bot" && row.SenderBotID.Valid && uuid.UUID(row.SenderBotID.Bytes) == botID {
+			continue
+		}
+		out = append(out, row)
+	}
+	return out
 }
 
 // ScreenBudget applies the conversation cap before a group turn calls a model.
@@ -434,10 +521,10 @@ func summaryFor(ctx context.Context, q *db.Queries, workspaceID, conversationID 
 	}
 	// The live window is the last 50 conversation messages. Older lines are copied, not
 	// summarized by a model, and the column stops at 8 KiB (ADR-0015).
-	if len(rows) <= 50 {
+	if len(rows) <= liveWindow {
 		return current, nil
 	}
-	older := rows[:len(rows)-50]
+	older := rows[:len(rows)-liveWindow]
 	lines := make([]string, 0, len(older))
 	for _, row := range older {
 		lines = append(lines, speakerName(roster, row)+": "+row.Content)

@@ -1281,6 +1281,16 @@ type RunCLIRequest struct {
 	// context_window and image_input describe the openai-compatible model to Pi.
 	ContextWindow uint32 `protobuf:"varint,9,opt,name=context_window,json=contextWindow,proto3" json:"context_window,omitempty"`
 	ImageInput    bool   `protobuf:"varint,10,opt,name=image_input,json=imageInput,proto3" json:"image_input,omitempty"`
+	// summary runs a one-shot summary of group messages (ADR-0062). No session
+	// is resumed or saved, and tools and MCP servers are turned off where the
+	// CLI allows it.
+	Summary bool `protobuf:"varint,11,opt,name=summary,proto3" json:"summary,omitempty"`
+	// system_prompt replaces the CLI's system prompt in summary mode. CLIs
+	// without such an option receive it in front of the prompt.
+	SystemPrompt string `protobuf:"bytes,12,opt,name=system_prompt,json=systemPrompt,proto3" json:"system_prompt,omitempty"`
+	// effort is low, medium or high in summary mode, or empty for the CLI's
+	// default.
+	Effort        string `protobuf:"bytes,13,opt,name=effort,proto3" json:"effort,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1385,12 +1395,37 @@ func (x *RunCLIRequest) GetImageInput() bool {
 	return false
 }
 
+func (x *RunCLIRequest) GetSummary() bool {
+	if x != nil {
+		return x.Summary
+	}
+	return false
+}
+
+func (x *RunCLIRequest) GetSystemPrompt() string {
+	if x != nil {
+		return x.SystemPrompt
+	}
+	return ""
+}
+
+func (x *RunCLIRequest) GetEffort() string {
+	if x != nil {
+		return x.Effort
+	}
+	return ""
+}
+
 type RunCLIResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
-	Stderr        bool                   `protobuf:"varint,2,opt,name=stderr,proto3" json:"stderr,omitempty"`
-	Exited        bool                   `protobuf:"varint,3,opt,name=exited,proto3" json:"exited,omitempty"`
-	ExitCode      int32                  `protobuf:"varint,4,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Data     []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	Stderr   bool                   `protobuf:"varint,2,opt,name=stderr,proto3" json:"stderr,omitempty"`
+	Exited   bool                   `protobuf:"varint,3,opt,name=exited,proto3" json:"exited,omitempty"`
+	ExitCode int32                  `protobuf:"varint,4,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
+	// summary_mode acknowledges a summary request before the CLI starts. An
+	// older agent would run it as a normal turn with tools, so the caller
+	// stops a run without this first frame.
+	SummaryMode   bool `protobuf:"varint,5,opt,name=summary_mode,json=summaryMode,proto3" json:"summary_mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1451,6 +1486,13 @@ func (x *RunCLIResponse) GetExitCode() int32 {
 		return x.ExitCode
 	}
 	return 0
+}
+
+func (x *RunCLIResponse) GetSummaryMode() bool {
+	if x != nil {
+		return x.SummaryMode
+	}
+	return false
 }
 
 type DesktopActionRequest struct {
@@ -2059,7 +2101,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x11WriteFileResponse\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\"\xe4\x02\n" +
+	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\"\xbb\x03\n" +
 	"\rRunCLIRequest\x12\x10\n" +
 	"\x03cli\x18\x01 \x01(\tR\x03cli\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x1d\n" +
@@ -2074,12 +2116,16 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x0econtext_window\x18\t \x01(\rR\rcontextWindow\x12\x1f\n" +
 	"\vimage_input\x18\n" +
 	" \x01(\bR\n" +
-	"imageInput\"q\n" +
+	"imageInput\x12\x18\n" +
+	"\asummary\x18\v \x01(\bR\asummary\x12#\n" +
+	"\rsystem_prompt\x18\f \x01(\tR\fsystemPrompt\x12\x16\n" +
+	"\x06effort\x18\r \x01(\tR\x06effort\"\x94\x01\n" +
 	"\x0eRunCLIResponse\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x16\n" +
 	"\x06stderr\x18\x02 \x01(\bR\x06stderr\x12\x16\n" +
 	"\x06exited\x18\x03 \x01(\bR\x06exited\x12\x1b\n" +
-	"\texit_code\x18\x04 \x01(\x05R\bexitCode\"M\n" +
+	"\texit_code\x18\x04 \x01(\x05R\bexitCode\x12!\n" +
+	"\fsummary_mode\x18\x05 \x01(\bR\vsummaryMode\"M\n" +
 	"\x14DesktopActionRequest\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12!\n" +
 	"\fpayload_json\x18\x02 \x01(\tR\vpayloadJson\"\xb8\x01\n" +

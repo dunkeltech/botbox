@@ -71,6 +71,10 @@ func ProxyAdmissionWithMetrics(pool *pgxpool.Pool, workspaceID, botID uuid.UUID,
 		}()
 		priceProvider := provider
 		subscription := llmproxy.SubscriptionRequest(ctx)
+		// summary marks a request of the summary run the API started in the
+		// bot's computer (ADR-0062). Only the API sets the turn's summary
+		// model, so the sandbox cannot widen the model pin by itself.
+		summary := false
 		if provider == llmproxy.ProviderOpenAIPlan {
 			revision := llmproxy.PlanRevision(ctx)
 			if revision == "" {
@@ -92,6 +96,7 @@ func ProxyAdmissionWithMetrics(pool *pgxpool.Pool, workspaceID, botID uuid.UUID,
 			} else if !errors.Is(turnErr, pgx.ErrNoRows) {
 				return nil, turnErr
 			}
+			summary = turnID.Valid && turn.SummaryModel.Valid && model == turn.SummaryModel.String
 			if provider == llmproxy.ProviderOpenAI && !turnID.Valid && subscription {
 				if err = codexplan.CheckDesktopOpenAI(ctx, q, ws, bot, llmproxy.PlanRevision(ctx)); err != nil {
 					if errors.Is(err, codexplan.ErrForbidden) || errors.Is(err, codexplan.ErrReconnect) {
@@ -105,11 +110,13 @@ func ProxyAdmissionWithMetrics(pool *pgxpool.Pool, workspaceID, botID uuid.UUID,
 				if cfgErr != nil || configured != provider {
 					return nil, errors.New("provider is not configured for bot")
 				}
-				if provider == llmproxy.ProviderOpenRouter && model != config.LlmModel {
+				// A summary run may use the turn's summary model instead of
+				// the pinned bot model.
+				if !summary && provider == llmproxy.ProviderOpenRouter && model != config.LlmModel {
 					// Pi can resolve model patterns fuzzily. Meter only the exact saved OpenRouter ID.
 					return nil, errors.New("OpenRouter model is not configured for bot")
 				}
-				if provider == llmproxy.ProviderOpenAICompatible && model != config.LlmModel {
+				if !summary && provider == llmproxy.ProviderOpenAICompatible && model != config.LlmModel {
 					// An endpoint can serve many models under one price key, so
 					// only the saved model is admitted and priced (ADR-0059).
 					return nil, errors.New("endpoint model is not configured for bot")
@@ -183,8 +190,12 @@ func ProxyAdmissionWithMetrics(pool *pgxpool.Pool, workspaceID, botID uuid.UUID,
 		if subscription {
 			billingKind = "subscription"
 		}
+		purpose := "turn"
+		if summary {
+			purpose = "summary"
+		}
 		request := pgtype.UUID{Bytes: uuid.New(), Valid: true}
-		if err = q.RecordTurnUsage(ctx, db.RecordTurnUsageParams{WorkspaceID: ws, BotID: bot, TurnID: turnID, RequestID: request, Source: "proxy_meter", Provider: priceProvider, Model: model, BillingKind: billingKind, SubscriptionBudgeted: subscriptionBudgeted, CreatedAt: pgtype.Timestamptz{Time: now(), Valid: true}}); err != nil {
+		if err = q.RecordTurnUsage(ctx, db.RecordTurnUsageParams{WorkspaceID: ws, BotID: bot, TurnID: turnID, RequestID: request, Source: "proxy_meter", Provider: priceProvider, Model: model, BillingKind: billingKind, SubscriptionBudgeted: subscriptionBudgeted, CreatedAt: pgtype.Timestamptz{Time: now(), Valid: true}, Purpose: purpose}); err != nil {
 			return nil, err
 		}
 		if reserved.Valid {
@@ -196,7 +207,11 @@ func ProxyAdmissionWithMetrics(pool *pgxpool.Pool, workspaceID, botID uuid.UUID,
 				return nil, errors.New("usage record disappeared")
 			}
 		}
-		storeContextProfile(ctx, q, ws, bot, turnID, request, model)
+		// A summary request is not part of the bot's own context, so the
+		// context usage view must not show it (ADR-0060, ADR-0062).
+		if !summary {
+			storeContextProfile(ctx, q, ws, bot, turnID, request, model)
+		}
 		retained = limited && budgeted && !reserved.Valid
 		var once sync.Once
 		var settleErr error

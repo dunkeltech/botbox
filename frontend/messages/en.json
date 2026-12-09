@@ -407,7 +407,19 @@
     "contextWindowInvalid": "Use a whole number from 2048 to 2000000.",
     "imageInputLabel": "Model accepts images",
     "imageInputHelp": "Turn this on for vision models so the bot can read desktop screenshots. Text-only models get a short note instead.",
-    "openAICompatibleHelp": "Pi runs in the bot computer and reaches the endpoint only through the egress proxy. The endpoint’s address and key never enter the bot computer."
+    "openAICompatibleHelp": "Pi runs in the bot computer and reaches the endpoint only through the egress proxy. The endpoint’s address and key never enter the bot computer.",
+    "summaryHeading": "Context summary",
+    "summaryModelLabel": "Summary model",
+    "summaryModelHelp": "When the bot starts a fresh session in a group, its CLI uses this model to summarize older messages. A lighter model keeps it cheap. Claude Code and Pi run it without tools; Codex and agy run it with their most restricted permissions. Leave empty to copy older messages.",
+    "summaryModelOff": "Off (copy older messages)",
+    "summaryEffortLabel": "Summary effort",
+    "summaryEffortHelp": "If the model does not support this effort, the bot uses the copied messages instead.",
+    "summaryEfforts": {
+      "default": "Provider default",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+    }
   },
   "secrets": {
     "eyebrow": "Secrets & egress network",
