@@ -951,9 +951,10 @@ func (e ReconcileSubscriptionUsageRequestBasis) Valid() bool {
 
 // Defines values for ReconcileSubscriptionUsageRequestProvider.
 const (
-	Anthropic ReconcileSubscriptionUsageRequestProvider = "anthropic"
-	Google    ReconcileSubscriptionUsageRequestProvider = "google"
-	Openai    ReconcileSubscriptionUsageRequestProvider = "openai"
+	Anthropic        ReconcileSubscriptionUsageRequestProvider = "anthropic"
+	Google           ReconcileSubscriptionUsageRequestProvider = "google"
+	Openai           ReconcileSubscriptionUsageRequestProvider = "openai"
+	OpenaiCompatible ReconcileSubscriptionUsageRequestProvider = "openai-compatible"
 )
 
 // Valid indicates whether the value is a known member of the ReconcileSubscriptionUsageRequestProvider enum.
@@ -964,6 +965,8 @@ func (e ReconcileSubscriptionUsageRequestProvider) Valid() bool {
 	case Google:
 		return true
 	case Openai:
+		return true
+	case OpenaiCompatible:
 		return true
 	default:
 		return false
@@ -1243,6 +1246,24 @@ func (e ToolCallPhase) Valid() bool {
 	case Call:
 		return true
 	case Result:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UnresolvedSubscriptionUsageBillingKind.
+const (
+	Metered      UnresolvedSubscriptionUsageBillingKind = "metered"
+	Subscription UnresolvedSubscriptionUsageBillingKind = "subscription"
+)
+
+// Valid indicates whether the value is a known member of the UnresolvedSubscriptionUsageBillingKind enum.
+func (e UnresolvedSubscriptionUsageBillingKind) Valid() bool {
+	switch e {
+	case Metered:
+		return true
+	case Subscription:
 		return true
 	default:
 		return false
@@ -2802,12 +2823,17 @@ type ToolCallPhase string
 
 // UnresolvedSubscriptionUsage defines model for UnresolvedSubscriptionUsage.
 type UnresolvedSubscriptionUsage struct {
-	BotName   string             `json:"botName"`
-	CreatedAt time.Time          `json:"createdAt"`
-	Model     string             `json:"model"`
-	Provider  string             `json:"provider"`
-	RequestId openapi_types.UUID `json:"requestId"`
+	// BillingKind Subscription requests settle an internal charge; metered requests settle their cost.
+	BillingKind UnresolvedSubscriptionUsageBillingKind `json:"billingKind"`
+	BotName     string                                 `json:"botName"`
+	CreatedAt   time.Time                              `json:"createdAt"`
+	Model       string                                 `json:"model"`
+	Provider    string                                 `json:"provider"`
+	RequestId   openapi_types.UUID                     `json:"requestId"`
 }
+
+// UnresolvedSubscriptionUsageBillingKind Subscription requests settle an internal charge; metered requests settle their cost.
+type UnresolvedSubscriptionUsageBillingKind string
 
 // UpdateBotMCPServerPolicyRequest defines model for UpdateBotMCPServerPolicyRequest.
 type UpdateBotMCPServerPolicyRequest struct {

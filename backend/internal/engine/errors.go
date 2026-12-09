@@ -18,6 +18,9 @@ const (
 	FailureProvider               = "engine.provider_failed"
 	FailureStreamFormat           = "engine.stream_format_invalid"
 	FailureGuardrailBlocked       = "engine.guardrail_blocked"
+	// FailureUsageReconciliation means a budgeted request has no known
+	// charge. An owner or admin must reconcile it in the budget settings.
+	FailureUsageReconciliation = "engine.usage_reconciliation_required"
 	// FailureOutputLimit means the CLI wrote more than one turn may carry
 	// (ADR-0004). The bot can retry with smaller steps.
 	FailureOutputLimit = "engine.output_limit_exceeded"
@@ -35,7 +38,7 @@ func (e *turnFailure) Unwrap() error { return e.cause }
 // Error returns only that category, so dependency credentials cannot leak.
 func WithFailureCode(code string, cause error) error {
 	switch code {
-	case "secret_request.gitlab_not_registered", "secret_request.gitlab_not_assigned", "secret_request.gitea_not_registered", "secret_request.gitea_not_assigned", "secret_request.host_not_allowed", "secret_request.invalid_input", "secret_request.rate_limited", "secret_request.unsupported_capability", "secret_request.policy_unavailable", FailureCLIUnavailable, FailureComputerNotRunning, FailureComputerRestart, FailureControlHeld, FailureProxyUnavailable, FailureCredentialsMissing, FailureCredentialsUnavailable, FailureAgyLoginRequired, FailureProvider, FailureStreamFormat, FailureGuardrailBlocked, FailureOutputLimit:
+	case "secret_request.gitlab_not_registered", "secret_request.gitlab_not_assigned", "secret_request.gitea_not_registered", "secret_request.gitea_not_assigned", "secret_request.host_not_allowed", "secret_request.invalid_input", "secret_request.rate_limited", "secret_request.unsupported_capability", "secret_request.policy_unavailable", FailureCLIUnavailable, FailureComputerNotRunning, FailureComputerRestart, FailureControlHeld, FailureProxyUnavailable, FailureCredentialsMissing, FailureCredentialsUnavailable, FailureAgyLoginRequired, FailureProvider, FailureStreamFormat, FailureGuardrailBlocked, FailureOutputLimit, FailureUsageReconciliation:
 	default:
 		code = FailureTurn
 	}

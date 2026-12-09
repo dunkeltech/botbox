@@ -632,3 +632,47 @@ func TestAgyGoogleCloudPreflight(t *testing.T) {
 		t.Fatalf("calls=%d subscription=%v project=%q", computer.calls, computer.subscription, computer.googleCloudProject)
 	}
 }
+
+// A settled budgeted request without a cost blocks budgets. The turn must say
+// so with its own code instead of the generic turn failure, and must not start
+// the CLI.
+func TestCLITurnReportsUnresolvedUsage(t *testing.T) {
+	pool := pgtest.Open(t)
+	q := db.New(pool)
+	ctx := context.Background()
+	ws, bot, other := uuid.New(), uuid.New(), uuid.New()
+	if _, err := pool.Exec(ctx, "INSERT INTO workspaces(id,name,slug) VALUES($1,'UsageWS','usage-ws')", ws); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []uuid.UUID{bot, other} {
+		if _, err := pool.Exec(ctx, "INSERT INTO bots(id,workspace_id,name,avatar_seed,llm_mode,llm_provider,llm_model) VALUES($1,$2,'Codex','codex','cli','openai','gpt-5')", id, ws); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO environments(bot_id,driver,env_id,status) VALUES($1,'docker','usage-id','running')", bot); err != nil {
+		t.Fatal(err)
+	}
+	// A workspace-wide budget sees unresolved usage of every bot.
+	if _, err := pool.Exec(ctx, "INSERT INTO budgets(workspace_id,period,limit_micros) VALUES($1,'month',1000000)", ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO usage_records
+		(workspace_id, bot_id, request_id, source, provider, model, billing_kind, usage_known, input_tokens, output_tokens, cache_tokens, created_at)
+		VALUES ($1, $2, $3, 'proxy_meter', 'openai-compatible', 'local-model', 'metered', false, 0, 0, 0, now())`, ws, other, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	pg := func(id uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }
+	config, err := q.GetBotByWorkspaceAndID(ctx, db.GetBotByWorkspaceAndIDParams{WorkspaceID: pg(ws), ID: pg(bot)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	computer := &preflightComputer{}
+	session := engine.Session{WorkspaceID: ws, BotID: bot, ConversationID: uuid.New(), Bot: config, Messages: []db.Message{{Content: "hi"}}}
+	err = runCLITurn(ctx, pool, q, nil, computer, session, func(engine.Event) error { return nil })
+	if got := engine.TurnFailureCode(err); got != engine.FailureUsageReconciliation {
+		t.Fatalf("failure=%s want=%s", got, engine.FailureUsageReconciliation)
+	}
+	if computer.calls != 0 {
+		t.Fatal("CLI ran while usage was unresolved")
+	}
+}

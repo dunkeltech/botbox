@@ -841,6 +841,14 @@ export function ChatPanel({
             >
               {t('openGuardrails')}
             </Link>
+          ) : turn.errorCode === 'engine.usage_reconciliation_required' &&
+            (effectiveRole === 'owner' || effectiveRole === 'admin') ? (
+            <Link
+              className="mt-2 inline-flex min-h-[44px] items-center font-bold underline"
+              href="/settings/budgets#subscription-reconciliation"
+            >
+              {t('openUsageReconciliation')}
+            </Link>
           ) : null}
         </Alert>
       ) : null}

@@ -23,6 +23,7 @@ const turnFailureKeys: Record<string, string> = {
   'engine.stream_format_invalid': 'streamFormatInvalid',
   'engine.output_limit_exceeded': 'outputLimitExceeded',
   'engine.guardrail_blocked': 'guardrailBlocked',
+  'engine.usage_reconciliation_required': 'usageReconciliationRequired',
   'engine.interrupted': 'turnInterrupted',
   budget_exceeded: 'budgetExceeded',
   'engine.control_held': 'computerControlled',

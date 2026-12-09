@@ -31,6 +31,7 @@ func (s *server) handleListUnresolvedSubscriptionUsage(w http.ResponseWriter, r 
 		out = append(out, api.UnresolvedSubscriptionUsage{
 			RequestId: fromPGUUID(row.RequestID), BotName: row.BotName,
 			Provider: row.Provider, Model: row.Model, CreatedAt: row.CreatedAt.Time.UTC(),
+			BillingKind: api.UnresolvedSubscriptionUsageBillingKind(row.BillingKind),
 		})
 	}
 	writeJSON(w, s.logger, http.StatusOK, out)
@@ -59,7 +60,7 @@ func (s *server) handleReconcileSubscriptionUsage(w http.ResponseWriter, r *http
 	if !input.Provider.Valid() || !input.Basis.Valid() ||
 		input.InputTokens == nil || input.OutputTokens == nil || input.CacheTokens == nil ||
 		*input.InputTokens < 0 || *input.OutputTokens < 0 || *input.CacheTokens < 0 || *input.CacheTokens > *input.InputTokens {
-		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "invalid subscription usage adjustment")
+		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "invalid usage adjustment")
 		return
 	}
 
@@ -77,9 +78,9 @@ func (s *server) handleReconcileSubscriptionUsage(w http.ResponseWriter, r *http
 		s.chatFailure(w)
 		return
 	}
-	model, err := q.GetUnresolvedSubscriptionUsage(ctx, db.GetUnresolvedSubscriptionUsageParams{WorkspaceID: ws.ID, RequestID: toPGUUID(requestID)})
+	usage, err := q.GetUnresolvedSubscriptionUsage(ctx, db.GetUnresolvedSubscriptionUsageParams{WorkspaceID: ws.ID, RequestID: toPGUUID(requestID)})
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, s.logger, http.StatusNotFound, "budget.usage_not_found", "unresolved subscription request not found")
+		writeError(w, s.logger, http.StatusNotFound, "budget.usage_not_found", "unresolved usage request not found")
 		return
 	}
 	if err != nil {
@@ -87,6 +88,7 @@ func (s *server) handleReconcileSubscriptionUsage(w http.ResponseWriter, r *http
 		return
 	}
 	provider := string(input.Provider)
+	model := usage.Model
 	price, err := q.GetModelPrice(ctx, db.GetModelPriceParams{WorkspaceID: ws.ID, Provider: provider, Model: model})
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, s.logger, http.StatusConflict, "budget.model_price_required", "add the workspace model price before reconciling usage")
@@ -102,22 +104,35 @@ func (s *server) handleReconcileSubscriptionUsage(w http.ResponseWriter, r *http
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "invalid token charge")
 		return
 	}
-	count, err := q.ReconcileSubscriptionUsage(ctx, db.ReconcileSubscriptionUsageParams{
-		WorkspaceID: ws.ID, RequestID: toPGUUID(requestID), InputTokens: *input.InputTokens,
-		OutputTokens: *input.OutputTokens, CacheTokens: *input.CacheTokens,
-		InternalChargeMicros: pgtype.Int8{Int64: charge, Valid: true},
-	})
+	// A subscription request records an internal charge; a metered request
+	// records its cost. Both clear the block in budgets.Check.
+	action, chargeField := "subscription_usage.reconciled", "internal_charge_micros"
+	var count int64
+	if usage.BillingKind == "metered" {
+		action, chargeField = "metered_usage.reconciled", "cost_micros"
+		count, err = q.ReconcileMeteredUsage(ctx, db.ReconcileMeteredUsageParams{
+			WorkspaceID: ws.ID, RequestID: toPGUUID(requestID), InputTokens: *input.InputTokens,
+			OutputTokens: *input.OutputTokens, CacheTokens: *input.CacheTokens,
+			CostMicros: pgtype.Int8{Int64: charge, Valid: true},
+		})
+	} else {
+		count, err = q.ReconcileSubscriptionUsage(ctx, db.ReconcileSubscriptionUsageParams{
+			WorkspaceID: ws.ID, RequestID: toPGUUID(requestID), InputTokens: *input.InputTokens,
+			OutputTokens: *input.OutputTokens, CacheTokens: *input.CacheTokens,
+			InternalChargeMicros: pgtype.Int8{Int64: charge, Valid: true},
+		})
+	}
 	if err != nil {
 		s.chatFailure(w)
 		return
 	}
 	if count != 1 {
-		writeError(w, s.logger, http.StatusNotFound, "budget.usage_not_found", "unresolved subscription request not found")
+		writeError(w, s.logger, http.StatusNotFound, "budget.usage_not_found", "unresolved usage request not found")
 		return
 	}
-	if err := recordAudit(ctx, q, &workspaceID, &claims.Subject, "subscription_usage.reconciled", "usage_request", &requestID, map[string]any{
+	if err := recordAudit(ctx, q, &workspaceID, &claims.Subject, action, "usage_request", &requestID, map[string]any{
 		"basis": input.Basis, "provider": provider, "model": model, "input_tokens": *input.InputTokens,
-		"output_tokens": *input.OutputTokens, "cache_tokens": *input.CacheTokens, "internal_charge_micros": charge,
+		"output_tokens": *input.OutputTokens, "cache_tokens": *input.CacheTokens, chargeField: charge,
 	}); err != nil {
 		s.chatFailure(w)
 		return

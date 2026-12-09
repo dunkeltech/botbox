@@ -15,6 +15,11 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+// ErrUsageReconciliationRequired means a budgeted request ended without a
+// known charge. Turns stay blocked until an admin reconciles it, because the
+// spent amount of the budget period is unknown.
+var ErrUsageReconciliationRequired = errors.New("usage reconciliation required")
+
 // Check blocks exhausted limits and persists one pending approval per budget.
 // The caller must hold the short workspace admission lock. Reservations use
 // capacity but are not billed spend and must not create budget approvals.
@@ -31,7 +36,7 @@ func Check(ctx context.Context, q *db.Queries, workspaceID, botID uuid.UUID, now
 			return err
 		}
 		if unknown {
-			return errors.New("usage reconciliation required")
+			return ErrUsageReconciliationRequired
 		}
 
 		if b.SpentMicros >= b.LimitMicros {

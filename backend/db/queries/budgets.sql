@@ -89,21 +89,26 @@ SELECT u.request_id,
            WHEN 'google-cloud' THEN 'google'
            ELSE b.llm_provider
        END)::text AS provider,
-       u.model, u.created_at, b.name AS bot_name
+       u.model, u.created_at, b.name AS bot_name, u.billing_kind
 FROM usage_records u
 JOIN bots b ON b.workspace_id = u.workspace_id AND b.id = u.bot_id
 WHERE u.workspace_id = $1 AND u.source = 'proxy_meter'
-  AND u.subscription_budgeted AND u.usage_known IS FALSE
   AND u.internal_charge_micros IS NULL AND u.reserved_micros IS NULL
+  -- Settled metered requests without a cost block budgets like unknown
+  -- subscription usage (HasUnpricedAPIUsage), so admins must see them too.
+  -- usage_known stays NULL while a request is in flight.
+  AND ((u.subscription_budgeted AND u.usage_known IS FALSE)
+       OR (u.billing_kind = 'metered' AND u.usage_known IS NOT NULL AND u.cost_micros IS NULL))
 ORDER BY u.created_at DESC, u.request_id DESC
 LIMIT 100;
 
 -- name: GetUnresolvedSubscriptionUsage :one
-SELECT model
+SELECT model, billing_kind
 FROM usage_records
 WHERE workspace_id = $1 AND request_id = $2 AND source = 'proxy_meter'
-  AND subscription_budgeted AND usage_known IS FALSE
-  AND internal_charge_micros IS NULL AND reserved_micros IS NULL;
+  AND internal_charge_micros IS NULL AND reserved_micros IS NULL
+  AND ((subscription_budgeted AND usage_known IS FALSE)
+       OR (billing_kind = 'metered' AND usage_known IS NOT NULL AND cost_micros IS NULL));
 
 -- name: ReconcileSubscriptionUsage :execrows
 UPDATE usage_records
@@ -111,6 +116,14 @@ SET input_tokens = $3, output_tokens = $4, cache_tokens = $5,
     internal_charge_micros = $6, usage_known = TRUE
 WHERE workspace_id = $1 AND request_id = $2 AND source = 'proxy_meter'
   AND subscription_budgeted AND usage_known IS FALSE
+  AND internal_charge_micros IS NULL AND reserved_micros IS NULL;
+
+-- name: ReconcileMeteredUsage :execrows
+UPDATE usage_records
+SET input_tokens = $3, output_tokens = $4, cache_tokens = $5,
+    cost_micros = $6, usage_known = TRUE
+WHERE workspace_id = $1 AND request_id = $2 AND source = 'proxy_meter'
+  AND billing_kind = 'metered' AND usage_known IS NOT NULL AND cost_micros IS NULL
   AND internal_charge_micros IS NULL AND reserved_micros IS NULL;
 
 -- name: GetRunningBotTurn :one
