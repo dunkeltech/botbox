@@ -148,7 +148,11 @@ func (e *GoogleCloudTokenExchanger) Exchange(ctx context.Context, serviceAccount
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	now := e.now()
+	// Round(0) drops the monotonic clock reading so expiry is compared on
+	// wall time, which is what Google checks. In a Docker VM the monotonic
+	// clock stops while the host sleeps; with it, a token that expired
+	// overnight still looked valid and every request got a 401.
+	now := e.now().Round(0)
 	if cached, ok := e.tokens[fingerprint]; ok && cached.accessToken != "" && now.Add(googleCloudRefreshLead).Before(cached.expiresAt) {
 		return cached.accessToken, nil
 	}
@@ -191,6 +195,20 @@ func (e *GoogleCloudTokenExchanger) Exchange(ctx context.Context, serviceAccount
 	expiresAt := now.Add(time.Duration(tokenResp.ExpiresIn) * time.Second)
 	e.tokens[fingerprint] = cachedGoogleCloudToken{accessToken: tokenResp.AccessToken, expiresAt: expiresAt}
 	return tokenResp.AccessToken, nil
+}
+
+// Invalidate drops the cached access token for serviceAccountJSON when it is
+// still rejectedToken. A token cached by a concurrent refresh stays in place.
+func (e *GoogleCloudTokenExchanger) Invalidate(serviceAccountJSON, rejectedToken string) {
+	if rejectedToken == "" {
+		return
+	}
+	fingerprint := sha256.Sum256([]byte(serviceAccountJSON))
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if cached, ok := e.tokens[fingerprint]; ok && cached.accessToken == rejectedToken {
+		delete(e.tokens, fingerprint)
+	}
 }
 
 func signGoogleCloudJWT(sa GoogleCloudServiceAccount, key *rsa.PrivateKey, now time.Time) (string, error) {

@@ -172,3 +172,66 @@ func TestGoogleCloudTokenExchangerNegativeAndNoLeak(t *testing.T) {
 		})
 	}
 }
+
+// The egress worker runs in a VM whose monotonic clock stops while the host
+// sleeps. A cached expiry with a monotonic reading then outlives the real
+// token, and Vertex rejects every request with 401 until the process restarts.
+func TestGoogleCloudTokenExchangerCachesWallClockExpiry(t *testing.T) {
+	t.Parallel()
+
+	sa, _ := testServiceAccount(t, "kid-wall")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "ya29.fixture-wall", "token_type": "Bearer", "expires_in": 3600}) //nolint:gosec // synthetic test token
+	}))
+	defer srv.Close()
+
+	// time.Now carries a monotonic reading, as in production.
+	exchanger := llmproxy.NewGoogleCloudTokenExchangerForTest(srv.URL, srv.Client(), time.Now)
+	if _, err := exchanger.Exchange(context.Background(), sa); err != nil {
+		t.Fatal(err)
+	}
+	cached, monotonic := llmproxy.GoogleCloudTokenExpiryHasMonotonicClock(exchanger, sa)
+	if !cached || monotonic {
+		t.Fatalf("cached=%v monotonic=%v, want a cached wall-clock expiry", cached, monotonic)
+	}
+}
+
+func TestGoogleCloudTokenExchangerInvalidate(t *testing.T) {
+	t.Parallel()
+
+	sa, _ := testServiceAccount(t, "kid-invalidate")
+	other, _ := testServiceAccount(t, "kid-other")
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		n := calls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "ya29.fixture-inv-" + string(rune('0'+n)), "token_type": "Bearer", "expires_in": 3600})
+	}))
+	defer srv.Close()
+	exchanger := llmproxy.NewGoogleCloudTokenExchangerForTest(srv.URL, srv.Client(), time.Now)
+
+	first, err := exchanger.Exchange(context.Background(), sa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, sa, token string
+	}{
+		{"other key", other, first},
+		{"stale token", sa, "ya29.older-token"},
+		{"empty token", sa, ""},
+		{"invalid key", "{not json", first},
+	} {
+		exchanger.Invalidate(tc.sa, tc.token)
+		if tok, _ := exchanger.Exchange(context.Background(), sa); tok != first || calls.Load() != 1 {
+			t.Fatalf("%s: dropped the cached token (got %q, calls=%d)", tc.name, tok, calls.Load())
+		}
+	}
+
+	exchanger.Invalidate(sa, first)
+	tok, err := exchanger.Exchange(context.Background(), sa)
+	if err != nil || tok == first || calls.Load() != 2 {
+		t.Fatalf("after invalidate got %q, calls=%d, err=%v", tok, calls.Load(), err)
+	}
+}

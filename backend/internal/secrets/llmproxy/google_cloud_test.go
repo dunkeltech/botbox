@@ -6,10 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -211,6 +213,105 @@ func TestGoogleCloudProxyEnforcesProjectBillingGuardrailsAndNoTokenEcho(t *testi
 			}
 			if tc.budgetErr != nil && !errors.Is(tc.budgetErr, llmproxy.ErrBudgetExceeded) && len(settled) != 0 {
 				t.Fatal("admit failure must not settle")
+			}
+		})
+	}
+}
+
+// Vertex answers 401 when the cached access token is no longer valid, for
+// example after the host slept. The proxy then drops that token and retries
+// once with a fresh one, so the bot turn does not fail.
+func TestGoogleCloudProxyRetriesOnceWithFreshTokenAfter401(t *testing.T) {
+	t.Parallel()
+
+	const target = "/v1/projects/fixture-gcp-project/locations/global/publishers/google/models/gemini-4-carbon:generateContent"
+	const reqBody = `{"contents":[{"role":"user","parts":[{"text":"prompt"}]}]}`
+	const okBody = `{"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":2}}`
+
+	for _, tc := range []struct {
+		name          string
+		codes         []int
+		tokenFailures int
+		wantStatus    int
+		wantCalls     int
+		wantExchanges int32
+	}{
+		{name: "stale token refreshed", codes: []int{401, 200}, wantStatus: 200, wantCalls: 2, wantExchanges: 2},
+		{name: "fresh token also rejected", codes: []int{401, 401}, wantStatus: 401, wantCalls: 2, wantExchanges: 2},
+		{name: "forbidden is not retried", codes: []int{403}, wantStatus: 403, wantCalls: 1, wantExchanges: 1},
+		{name: "server error is not retried", codes: []int{500}, wantStatus: 500, wantCalls: 1, wantExchanges: 1},
+		{name: "token service down on retry", codes: []int{401}, tokenFailures: 1, wantStatus: 502, wantCalls: 1, wantExchanges: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			sa, _ := testServiceAccount(t, "kid-retry")
+			var exchanges atomic.Int32
+			tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				n := exchanges.Add(1)
+				if n > 1 && int(n-1) <= tc.tokenFailures {
+					http.Error(w, "unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{"access_token": fmt.Sprintf("ya29.retry-token-%d", n), "token_type": "Bearer", "expires_in": 3600})
+			}))
+			defer tokenSrv.Close()
+
+			var settled []llmproxy.Usage
+			proxy := llmproxy.NewGoogleCloudProxy(
+				"bot-gc",
+				func(context.Context, string, string) (*llmproxy.SecretConfig, error) {
+					return &llmproxy.SecretConfig{AuthKind: llmproxy.AuthKindGoogleCloudSA, SecretValue: sa}, nil
+				},
+				llmproxy.NewGoogleCloudTokenExchangerForTest(tokenSrv.URL, tokenSrv.Client(), time.Now),
+				func(context.Context) (string, bool, error) { return "fixture-gcp-project", true, nil },
+				llmproxy.Options{
+					Guardrails: &fakeGuardrailEnforcer{},
+					Admit: func(context.Context, string, string, string) (func(llmproxy.Usage) error, error) {
+						return func(u llmproxy.Usage) error {
+							settled = append(settled, u)
+							return nil
+						}, nil
+					},
+				},
+			)
+			var seenTokens []string
+			upstream := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				body, err := io.ReadAll(r.Body)
+				if err != nil || string(body) != reqBody {
+					t.Fatalf("retry lost the request body: %q, %v", body, err)
+				}
+				seenTokens = append(seenTokens, r.Header.Get("Authorization"))
+				code := tc.codes[len(seenTokens)-1]
+				respBody := okBody
+				if code != http.StatusOK {
+					respBody = `{"error":"` + r.Header.Get("Authorization") + `"}`
+				}
+				return &http.Response{
+					StatusCode: code,
+					Header:     http.Header{"Content-Type": {"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(respBody)),
+				}, nil
+			})
+			req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(reqBody))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+llmproxy.GoogleCloudPlaceholderToken)
+			rec := httptest.NewRecorder()
+			proxy.ServeInspected(rec, req, "aiplatform.googleapis.com", upstream)
+
+			if rec.Code != tc.wantStatus || len(seenTokens) != tc.wantCalls || exchanges.Load() != tc.wantExchanges {
+				t.Fatalf("status=%d calls=%d exchanges=%d, want %d, %d and %d (body=%s)",
+					rec.Code, len(seenTokens), exchanges.Load(), tc.wantStatus, tc.wantCalls, tc.wantExchanges, rec.Body.String())
+			}
+			if len(seenTokens) == 2 && seenTokens[0] == seenTokens[1] {
+				t.Fatal("retry reused the rejected token")
+			}
+			if strings.Contains(rec.Body.String(), "ya29.") {
+				t.Fatal("access token leaked in response")
+			}
+			if len(settled) != 1 {
+				t.Fatalf("settled %d times, want exactly once", len(settled))
 			}
 		})
 	}
