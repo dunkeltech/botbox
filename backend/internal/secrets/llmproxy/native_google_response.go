@@ -72,6 +72,12 @@ func (p *NativeGoogleProxy) forwardNativeGoogle(ctx context.Context, w http.Resp
 // a match split across deltas fails before any unverified response reaches agy.
 func (p *NativeGoogleProxy) inspectNativeStream(ctx context.Context, w http.ResponseWriter, source io.Reader, route proxyRoute, model, token string) ([]byte, Usage, bool) {
 	data, err := io.ReadAll(io.LimitReader(source, maxModelBodyBytes+1))
+	if err != nil && len(data) <= maxModelBodyBytes {
+		// Stopping a turn cancels the stream mid-way. The frames received so
+		// far carry the provider's running usage, which the meter estimates
+		// from instead of blocking budgets (ADR-0063).
+		return nil, nativeInterruptedUsage(data, token), false
+	}
 	if err != nil || len(data) > maxModelBodyBytes {
 		return nil, Usage{}, false
 	}
@@ -252,6 +258,29 @@ func inspectNativeParts(parts []any, tools map[string]func(json.RawMessage) erro
 }
 
 func nativeGoogleFrames(body []byte, token string) ([]json.RawMessage, Usage, bool) {
+	frames, collector, complete := scanNativeFrames(body, token)
+	if collector == nil || !complete || len(frames) == 0 || !collector.terminal {
+		return nil, Usage{}, false
+	}
+	return frames, collector.finish(true), true
+}
+
+// nativeInterruptedUsage reads the usage of a stream that was cut off. Only
+// complete lines are parsed; the cut tail counts as unreported output.
+func nativeInterruptedUsage(data []byte, token string) Usage {
+	cut := bytes.LastIndexByte(data, '\n') + 1
+	_, collector, _ := scanNativeFrames(data[:cut], token)
+	if collector == nil {
+		return Usage{}
+	}
+	collector.received += int64(len(data) - cut)
+	return collector.result(false)
+}
+
+// scanNativeFrames returns a nil collector when a frame is malformed or
+// echoes the token: such a response is never estimated. complete is false
+// when the last frame lacks its separating blank line.
+func scanNativeFrames(body []byte, token string) ([]json.RawMessage, *usageCollector, bool) {
 	var frames []json.RawMessage
 	collector := newUsageCollector("text/event-stream")
 	scanner := bufio.NewScanner(bytes.NewReader(body))
@@ -259,30 +288,31 @@ func nativeGoogleFrames(body []byte, token string) ([]json.RawMessage, Usage, bo
 	needSeparator := false
 	for scanner.Scan() {
 		line := scanner.Bytes()
+		collector.received += int64(len(line)) + 1
 		if len(line) == 0 {
 			needSeparator = false
 			continue
 		}
 		payload, found := bytes.CutPrefix(line, []byte("data:"))
 		if !found || needSeparator {
-			return nil, Usage{}, false
+			return nil, nil, false
 		}
 		frame, valid := readNativeJSON(bytes.NewReader(bytes.TrimSpace(payload)), token)
 		if !valid {
-			return nil, Usage{}, false
+			return nil, nil, false
 		}
 		inner, valid := unwrapNativeResponse(frame)
 		if !valid {
-			return nil, Usage{}, false
+			return nil, nil, false
 		}
 		collector.parse(inner)
 		frames = append(frames, frame)
 		needSeparator = true
 	}
-	if scanner.Err() != nil || len(frames) == 0 || needSeparator || !collector.terminal {
-		return nil, Usage{}, false
+	if scanner.Err() != nil {
+		return nil, nil, false
 	}
-	return frames, collector.finish(true), true
+	return frames, collector, !needSeparator
 }
 
 func unwrapNativeResponse(body []byte) (json.RawMessage, bool) {

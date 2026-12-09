@@ -99,6 +99,9 @@ export function SubscriptionReconciliationPanel({
       <div className="flex flex-col gap-1">
         <h2 className="text-[20px] font-black text-ink">{t('title')}</h2>
         <p className="text-[14px] leading-[1.6] text-ink-2">{t('lead')}</p>
+        <p className="text-[14px] leading-[1.6] text-ink-2">
+          {t('estimatedLead')}
+        </p>
       </div>
       {mutation.isSuccess ? <Alert tone="success">{t('saved')}</Alert> : null}
       {query.isError ? <Alert tone="warning">{t('loadError')}</Alert> : null}
@@ -116,18 +119,28 @@ export function SubscriptionReconciliationPanel({
               key={row.requestId}
               className="flex flex-wrap items-center justify-between gap-2 py-2"
             >
-              <span className="text-[14px] text-ink">
-                {t('request', {
-                  bot: row.botName,
-                  provider: row.provider,
-                  model: row.model,
-                  kind: row.billingKind,
-                  time: format.dateTime(new Date(row.createdAt), {
-                    dateStyle: 'medium',
-                    timeStyle: 'long',
-                    timeZone: 'UTC',
-                  }),
-                })}
+              <span className="flex flex-col gap-0.5">
+                <span className="text-[14px] text-ink">
+                  {t('request', {
+                    bot: row.botName,
+                    provider: row.provider,
+                    model: row.model,
+                    kind: row.billingKind,
+                    time: format.dateTime(new Date(row.createdAt), {
+                      dateStyle: 'medium',
+                      timeStyle: 'long',
+                      timeZone: 'UTC',
+                    }),
+                  })}
+                </span>
+                <span className="text-[13px] text-muted">
+                  {row.estimated
+                    ? t('estimated', {
+                        input: format.number(row.inputTokens),
+                        output: format.number(row.outputTokens),
+                      })
+                    : t('blocking')}
+                </span>
               </span>
               <Button
                 variant="secondary"
@@ -188,6 +201,9 @@ export function SubscriptionReconciliationPanel({
             <Input
               label={t('input')}
               name="inputTokens"
+              defaultValue={
+                selected.estimated ? selected.inputTokens : undefined
+              }
               type="number"
               min="0"
               step="1"
@@ -196,6 +212,9 @@ export function SubscriptionReconciliationPanel({
             <Input
               label={t('output')}
               name="outputTokens"
+              defaultValue={
+                selected.estimated ? selected.outputTokens : undefined
+              }
               type="number"
               min="0"
               step="1"
@@ -204,6 +223,9 @@ export function SubscriptionReconciliationPanel({
             <Input
               label={t('cache')}
               name="cacheTokens"
+              defaultValue={
+                selected.estimated ? selected.cacheTokens : undefined
+              }
               type="number"
               min="0"
               step="1"

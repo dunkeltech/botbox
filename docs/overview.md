@@ -102,6 +102,11 @@ Roles apply within a single workspace. This table covers common operations.
   direct-message participant with write access can decide their direct-message
   approvals. Workspace owners and admins can also decide group approvals and
   workspace budget approvals.
+- A budgeted model request without confirmed usage blocks monetary budgets
+  until an owner or admin reconciles it. A request cut off mid-stream, for
+  example by a stopped turn, is instead charged from a conservative estimate
+  and blocks nothing. It stays listed for owners and admins to confirm or
+  correct. See [ADR-0063](adr/0063-estimate-interrupted-proxy-usage.md).
 - A workspace must keep at least one owner. Deleting a workspace also requires
   the caller to belong to another workspace and the workspace to have no active
   bot work or credential sessions.

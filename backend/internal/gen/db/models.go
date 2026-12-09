@@ -682,6 +682,7 @@ type UsageRecord struct {
 	Provider             string             `json:"provider"`
 	CacheWriteTokens     int64              `json:"cache_write_tokens"`
 	Purpose              string             `json:"purpose"`
+	UsageEstimated       bool               `json:"usage_estimated"`
 }
 
 type User struct {

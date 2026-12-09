@@ -21,6 +21,16 @@ type Usage struct {
 	CacheWriteTokens int64
 	ReportedCost     json.Number
 	Known            bool
+	// Interrupted marks a successful response that ended before the provider
+	// confirmed its usage, for example because the turn was stopped while the
+	// model was streaming. The counts are then the last values the provider
+	// reported, InputReported says whether they include the input, and
+	// UnreportedBytes is the response size received after that report. The
+	// budget meter settles an estimate from them instead of blocking budgets
+	// until an admin reconciles the request (ADR-0063).
+	Interrupted     bool
+	InputReported   bool
+	UnreportedBytes int64
 }
 
 // usageCollector bounds retained data to one SSE line or one JSON response.
@@ -37,6 +47,10 @@ type usageCollector struct {
 	anthropic              bool
 	uncached               int64
 	created                int64
+	// received counts response bytes and reportedAt is the count at the last
+	// usage report, so an interrupted stream knows how much output followed.
+	received   int64
+	reportedAt int64
 }
 
 func (c *usageCollector) Write(data []byte) (int, error) {
@@ -45,6 +59,7 @@ func (c *usageCollector) Write(data []byte) (int, error) {
 		return size, nil
 	}
 	if !c.streaming {
+		c.received += int64(size)
 		if len(c.buffer)+size > 1<<20 {
 			c.invalid = true
 			c.buffer = nil
@@ -65,6 +80,7 @@ func (c *usageCollector) Write(data []byte) (int, error) {
 			return size, nil
 		}
 		c.buffer = append(c.buffer, data[:end]...)
+		c.received += int64(end)
 		data = data[end:]
 		if at >= 0 {
 			line := bytes.TrimSpace(c.buffer)
@@ -190,6 +206,7 @@ func (c *usageCollector) parse(data []byte) {
 	}
 	if input != nil || output != nil {
 		c.seen = true
+		c.reportedAt = c.received
 	}
 	if c.InputTokens < 0 || c.OutputTokens < 0 || c.CacheTokens < 0 || c.CacheTokens > c.InputTokens {
 		c.invalid = true
@@ -206,6 +223,25 @@ func (c *usageCollector) finish(complete bool) Usage {
 	c.Known = complete && !c.invalid && c.seen && c.hasInput && c.hasOutput && (!c.streaming || c.terminal)
 	c.buffer = nil
 	return c.Usage
+}
+
+// result ends metering of a response the provider accepted (2xx). A stream
+// that was cut off (complete is false) is marked Interrupted so the meter can
+// estimate it: the provider stops generating when the stream is canceled, so
+// the bytes seen bound the output. A non-streaming body arrives only after
+// generation finished, so a cut one may hide any amount of output and is
+// estimated only when it was read in full. A response that ended normally
+// without usage stays unknown: that points at a provider or configuration
+// problem an admin should see. Counts that fail validation are never
+// estimated either, because they may hide a much larger charge.
+func (c *usageCollector) result(complete bool) Usage {
+	usage := c.finish(complete)
+	if !complete && !c.invalid && (c.streaming || (c.hasInput && c.hasOutput)) {
+		usage.Interrupted = true
+		usage.InputReported = c.hasInput
+		usage.UnreportedBytes = c.received - c.reportedAt
+	}
+	return usage
 }
 
 func newUsageCollector(contentType string) *usageCollector {

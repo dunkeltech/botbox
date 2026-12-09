@@ -32,6 +32,8 @@ func (s *server) handleListUnresolvedSubscriptionUsage(w http.ResponseWriter, r 
 			RequestId: fromPGUUID(row.RequestID), BotName: row.BotName,
 			Provider: row.Provider, Model: row.Model, CreatedAt: row.CreatedAt.Time.UTC(),
 			BillingKind: api.UnresolvedSubscriptionUsageBillingKind(row.BillingKind),
+			Estimated:   row.UsageEstimated, InputTokens: row.InputTokens,
+			OutputTokens: row.OutputTokens, CacheTokens: row.CacheTokens,
 		})
 	}
 	writeJSON(w, s.logger, http.StatusOK, out)
