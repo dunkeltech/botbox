@@ -2,7 +2,14 @@
 
 'use client';
 
-import { ArrowLeftRight, Info, Monitor, Terminal, X } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Gauge,
+  Info,
+  Monitor,
+  Terminal,
+  X,
+} from 'lucide-react';
 import Link from 'next/link';
 import {
   useCallback,
@@ -14,6 +21,8 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { ChatPanel } from '@/components/chat/ChatPanel';
+import { ContextUsageDrawer } from '@/components/chat/ContextUsageDrawer';
+import { ContextUsagePanel } from '@/components/chat/ContextUsagePanel';
 import { ResetBotSessionButton } from '@/components/chat/ResetBotSessionButton';
 import { ToolCallsSidebar } from '@/components/chat/ToolCallsSidebar';
 import type { ToolTraceSummary } from '@/components/chat/toolTrace';
@@ -135,10 +144,13 @@ export function TeamScreen({
     () => setThreadCloseSignal((value) => value + 1),
     [],
   );
-  const [asideTab, setAsideTab] = useState<'details' | 'tools' | 'changes'>(
-    'details',
-  );
+  const [asideTab, setAsideTab] = useState<
+    'details' | 'tools' | 'changes' | 'context'
+  >('details');
   const [mobileToolOpen, setMobileToolOpen] = useState(false);
+  const [mobileContextOpen, setMobileContextOpen] = useState(false);
+  // The group bot whose context usage was asked for from its Details row.
+  const [contextBotId, setContextBotId] = useState<string | undefined>();
   const [gitSelection, setGitSelection] = useState<GitInspectSelection | null>(
     null,
   );
@@ -277,6 +289,8 @@ export function TeamScreen({
 
   const handleSelectGroup = useCallback((id: string) => {
     setSelection({ type: 'group', id });
+    setContextBotId(undefined);
+    setMobileContextOpen(false);
     setToolTrace(null);
     setSelectedToolTurnKey(null);
     setGitSelection(null);
@@ -285,6 +299,8 @@ export function TeamScreen({
 
   const handleSelectDm = useCallback((botId: string) => {
     setSelection({ type: 'dm', botId });
+    setContextBotId(undefined);
+    setMobileContextOpen(false);
     setToolTrace(null);
     setSelectedToolTurnKey(null);
     setGitSelection(null);
@@ -364,6 +380,41 @@ export function TeamScreen({
     setDetailsOpen(true);
   }
 
+  function narrowViewport() {
+    return (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      !window.matchMedia('(min-width: 1280px)').matches
+    );
+  }
+
+  function toggleContextPanel() {
+    if (narrowViewport()) {
+      setMobileContextOpen((prev) => !prev);
+      return;
+    }
+    if (threadOpen) {
+      closeThread();
+    } else if (detailsOpen && asideTab === 'context') {
+      setDetailsOpen(false);
+      return;
+    }
+    setAsideTab('context');
+    setDetailsOpen(true);
+  }
+
+  const closeMobileContext = useCallback(() => setMobileContextOpen(false), []);
+
+  function showContextUsage(botId: string) {
+    setContextBotId(botId);
+    if (narrowViewport()) {
+      setMobileContextOpen(true);
+      return;
+    }
+    setAsideTab('context');
+    setDetailsOpen(true);
+  }
+
   function toggleDetails() {
     if (threadOpen) {
       closeThread();
@@ -391,6 +442,74 @@ export function TeamScreen({
     selection.type === 'dm'
       ? botList.find((bot) => bot.id === selection.botId)
       : undefined;
+  // Viewers cannot open a direct message, so it has no context to show.
+  const contextAvailable =
+    Boolean(selectedGroup) || (Boolean(selectedBot) && canChange);
+  // Shares the cache entry ChatPanel uses to open the same direct message.
+  const directConversation = useQuery({
+    queryKey: ['dm', workspaceId, userId, selectedBot?.id ?? ''],
+    enabled:
+      Boolean(selectedBot) &&
+      canChange &&
+      ((detailsOpen && asideTab === 'context') || mobileContextOpen),
+    queryFn: () =>
+      requestJson<{ id: string }>(
+        `/api/workspaces/${workspaceId}/bots/${selectedBot?.id}/dm`,
+        { method: 'POST' },
+      ),
+  });
+  const contextBots = selectedGroup
+    ? selectedGroup.members
+        .filter((member) => member.type === 'bot')
+        .map((member) => ({
+          id: member.id,
+          name:
+            botList.find((bot) => bot.id === member.id)?.name ||
+            member.name ||
+            t('bot'),
+        }))
+    : selectedBot
+      ? [{ id: selectedBot.id, name: selectedBot.name }]
+      : [];
+  const contextConversationId = selectedGroup
+    ? selectedGroup.id
+    : directConversation.data?.id;
+
+  function renderContextUsage() {
+    return (
+      <ContextUsagePanel
+        key={contextConversationId ?? selectedBot?.id ?? ''}
+        workspaceId={workspaceId}
+        conversationId={contextConversationId}
+        bots={contextBots}
+        initialBotId={
+          contextBotId ?? selectedGroup?.leadBotId ?? selectedBot?.id
+        }
+      />
+    );
+  }
+
+  function renderContextButton() {
+    if (!contextAvailable) return null;
+    const active =
+      (asideVisible && asideTab === 'context') || mobileContextOpen;
+    return (
+      <button
+        type="button"
+        aria-label={tChat('contextUsage.open')}
+        aria-pressed={active}
+        onClick={toggleContextPanel}
+        className={`grid h-10 w-10 place-items-center rounded-sm border transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
+          active
+            ? 'border-dark bg-dark text-paper'
+            : 'border-line bg-paper text-ink-2 hover:bg-mint-soft'
+        }`}
+      >
+        <Gauge className="h-4 w-4" aria-hidden="true" />
+      </button>
+    );
+  }
+
   const needle = query.trim().toLowerCase();
   const visibleGroups = groupList.filter(
     (group) => matches(group.name, needle) || group.id === openGroupId,
@@ -677,6 +796,7 @@ export function TeamScreen({
                   : tChat('toolCallsTab')}
               </span>
             </button>
+            {renderContextButton()}
             <button
               type="button"
               aria-label={t('toggleDetails')}
@@ -770,6 +890,7 @@ export function TeamScreen({
                   : tChat('toolCallsTab')}
               </span>
             </button>
+            {renderContextButton()}
             <button
               type="button"
               aria-label={t('toggleDetails')}
@@ -915,14 +1036,16 @@ export function TeamScreen({
                 ? tChat('toolSidebarLabel')
                 : asideTab === 'changes'
                   ? t('changesTab')
-                  : t('details')
+                  : asideTab === 'context'
+                    ? tChat('contextUsage.title')
+                    : t('details')
             }
             className="hidden w-[340px] shrink-0 overflow-y-auto border-l border-line bg-paper-2 p-4 xl:flex xl:flex-col xl:gap-4"
           >
             <div
               role="group"
               aria-label={t('details')}
-              className="grid grid-cols-3 gap-1 rounded-md border border-line bg-paper p-1"
+              className={`grid ${contextAvailable ? 'grid-cols-4' : 'grid-cols-3'} gap-1 rounded-md border border-line bg-paper p-1`}
             >
               <button
                 type="button"
@@ -962,9 +1085,25 @@ export function TeamScreen({
               >
                 {t('changesTab')}
               </button>
+              {contextAvailable ? (
+                <button
+                  type="button"
+                  aria-pressed={asideTab === 'context'}
+                  onClick={() => setAsideTab('context')}
+                  className={`min-h-[36px] rounded-sm px-2 text-[13px] font-bold transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green ${
+                    asideTab === 'context'
+                      ? 'bg-dark text-paper'
+                      : 'text-ink-2 hover:bg-paper-2 hover:text-ink'
+                  }`}
+                >
+                  {tChat('contextUsageTab')}
+                </button>
+              ) : null}
             </div>
 
-            {asideTab === 'changes' ? (
+            {asideTab === 'context' && contextAvailable ? (
+              renderContextUsage()
+            ) : asideTab === 'changes' ? (
               (() => {
                 const targetBotId =
                   gitSelection?.botId ??
@@ -1058,6 +1197,7 @@ export function TeamScreen({
                     sandboxGrants={sandboxGrants.data?.grants ?? []}
                     sandboxApprovals={approvals.data?.approvals ?? []}
                     renderSessionReset={renderGroupSessionReset}
+                    onShowContextUsage={showContextUsage}
                     error={saveError ? errors(saveError) : null}
                     onPatch={(patch) => void patchGroup(selectedGroup, patch)}
                   />
@@ -1141,6 +1281,12 @@ export function TeamScreen({
             </div>
           </div>
         </div>
+      ) : null}
+
+      {mobileContextOpen && contextAvailable ? (
+        <ContextUsageDrawer className="xl:hidden" onClose={closeMobileContext}>
+          {renderContextUsage()}
+        </ContextUsageDrawer>
       ) : null}
 
       {dialogOpen ? (

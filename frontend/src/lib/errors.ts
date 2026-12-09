@@ -60,6 +60,7 @@ export type ErrorTranslationKey =
   | 'chatSessionBusy'
   | 'chatSessionNotSupported'
   | 'chatUnavailable'
+  | 'chatNotFound'
   | 'groupBusy'
   | 'groupNotFound'
   | 'mcpToolDenied'
@@ -133,6 +134,7 @@ const ERROR_CODE_TO_KEY: Record<string, ErrorTranslationKey> = {
   'secret_request.gitea_not_assigned': 'secretGiteaNotAssigned',
   'secret_request.policy_unavailable': 'secretPolicyUnavailable',
   'chat.queue_full': 'chatQueueFull',
+  'chat.not_found': 'chatNotFound',
   'chat.session_busy': 'chatSessionBusy',
   'chat.session_not_supported': 'chatSessionNotSupported',
   'chat.unavailable': 'chatUnavailable',

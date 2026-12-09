@@ -65,6 +65,7 @@ import {
   useApprovalDecision,
   useApprovalList,
 } from '@/components/team/useApprovals';
+import { contextUsageQueryKey } from '@/components/chat/contextUsage';
 import { canManageBot } from '@/lib/rbac';
 import type { Bot, WorkspaceRole } from '@/types/api';
 import type { components } from '@/types/openapi.gen';
@@ -344,6 +345,10 @@ export function ChatPanel({
         }
         if ('Kind' in data && data.Kind === 'status') {
           void client.invalidateQueries({ queryKey: ['bots', workspaceId] });
+          // A turn that starts or ends changes the bot's context usage.
+          void client.invalidateQueries({
+            queryKey: contextUsageQueryKey(workspaceId, conversationId),
+          });
           if (
             'Status' in data &&
             (data.Status === 'idle' || data.Status === 'offline')

@@ -267,6 +267,12 @@ func Route(req Request) Plan {
 
 // BuildContext renders the group brief prepended to one bot turn.
 func BuildContext(in ContextInput) string {
+	text, _ := BuildContextSized(in)
+	return text
+}
+
+// BuildContextSized renders the group brief and reports the size of its parts.
+func BuildContextSized(in ContextInput) (string, ContextSizes) {
 	var identity strings.Builder
 	for _, member := range in.Members {
 		if member.Kind != MemberBot {

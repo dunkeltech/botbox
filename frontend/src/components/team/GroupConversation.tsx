@@ -59,6 +59,7 @@ import {
 import { Alert, BotAvatar, Button } from '@/components/ui';
 import { connectConversation } from '@/lib/conversation-events';
 import { getAccessToken, requestJson } from '@/lib/api-client';
+import { contextUsageQueryKey } from '@/components/chat/contextUsage';
 import { canManageBot } from '@/lib/rbac';
 import type { Bot, BotListResponse, WorkspaceRole } from '@/types/api';
 import type { components } from '@/types/openapi.gen';
@@ -234,6 +235,9 @@ export function GroupConversation({
       void client.invalidateQueries({ queryKey: ['bots', workspaceId] });
       void client.invalidateQueries({
         queryKey: ['chat-thread', workspaceId, userId, conversationPath],
+      });
+      void client.invalidateQueries({
+        queryKey: contextUsageQueryKey(workspaceId, group.id),
       });
     };
     return connectConversation(

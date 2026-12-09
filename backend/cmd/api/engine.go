@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,9 +16,11 @@ import (
 	"github.com/dunkeltech/botbox/backend/internal/budgets"
 	"github.com/dunkeltech/botbox/backend/internal/compute"
 	"github.com/dunkeltech/botbox/backend/internal/computermcp"
+	"github.com/dunkeltech/botbox/backend/internal/contextprofile"
 	"github.com/dunkeltech/botbox/backend/internal/engine"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/mcpproxy"
+	"github.com/dunkeltech/botbox/backend/internal/orchestrator"
 	"github.com/dunkeltech/botbox/backend/internal/secrets"
 	"github.com/dunkeltech/botbox/backend/internal/secrets/llmproxy"
 	"github.com/google/uuid"
@@ -117,11 +120,11 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 	if len(s.Messages) == 0 {
 		return errors.New("missing turn input")
 	}
-	guidance := engine.DesktopGuidance + " Use the botbox-computer MCP tools for all work on your computer. The computer workspace is /home/bot."
+	guidance := []promptPart{{contextprofile.SectionDesktopGuidance, engine.DesktopGuidance + " Use the botbox-computer MCP tools for all work on your computer. The computer workspace is /home/bot."}}
 	if !nativeACP {
-		guidance = engine.DesktopGuidanceFor(brokerEnabled)
+		guidance = []promptPart{{contextprofile.SectionDesktopGuidance, engine.DesktopGuidanceFor(brokerEnabled)}}
 		if mcpGuidance := mcpTurnGuidance(ctx, pool, ring, s.WorkspaceID, s.BotID); mcpGuidance != "" {
-			guidance += "\n" + mcpGuidance
+			guidance = append(guidance, promptPart{contextprofile.SectionMCPTools, mcpGuidance})
 		}
 	}
 	run := transport.RunCLI
@@ -183,7 +186,16 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 			return authenticated.RunCLIWithSubscription(ctx, id, cli, prompt, resume, model, true, emit)
 		}
 	}
-	prompt := cliTurnPrompt(s, external, guidance)
+	parts := cliTurnPromptParts(s, external, guidance...)
+	prompt := joinPromptParts(parts)
+	// The context usage view is diagnostic; a failed write must not stop the turn.
+	if sections, err := promptSectionsJSON(parts, external != ""); err == nil {
+		if err := q.SetBotTurnPromptSections(ctx, db.SetBotTurnPromptSectionsParams{
+			WorkspaceID: ws, ID: pgtype.UUID{Bytes: s.TurnID, Valid: true}, PromptSections: sections,
+		}); err != nil {
+			slog.Warn("prompt sections not stored", "bot_id", s.BotID.String())
+		}
+	}
 	runErr := run(ctx, compute.EnvID(env.EnvID), cli, prompt, external, s.Bot.LlmModel, func(event engine.Event) error {
 		if event.SessionID != "" && s.ThreadRootID == uuid.Nil {
 			if err := q.UpsertBotSession(ctx, db.UpsertBotSessionParams{WorkspaceID: ws, BotID: bot, ConversationID: conv, Runner: cli, ExternalSessionID: event.SessionID}); err != nil {
@@ -217,42 +229,112 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 	return nil
 }
 
+// promptPart is one section of a CLI turn prompt. Each part carries its own
+// leading separator, so the parts joined without a separator form the prompt
+// and their sizes add up to its length.
+type promptPart struct {
+	key  string
+	text string
+}
+
 func cliTurnPrompt(s engine.Session, external, guidance string) string {
-	prompt := s.Messages[0].Content
-	if s.ContinuationPrompt != "" {
-		prompt = s.ContinuationPrompt
+	return joinPromptParts(cliTurnPromptParts(s, external, promptPart{contextprofile.SectionDesktopGuidance, guidance}))
+}
+
+func joinPromptParts(parts []promptPart) string {
+	var prompt strings.Builder
+	for _, part := range parts {
+		prompt.WriteString(part.text)
 	}
-	if external == "" && s.ContinuationPrompt == "" {
-		prompt = "User message: " + prompt
-	}
-	// Group identity, roles, and peers' messages can change between CLI turns.
-	if s.ThreadRootID != uuid.Nil {
-		prompt = threadHistoryPrompt(s.Messages[1:]) + "\n" + prompt
-	}
-	if s.Preface != "" {
-		prompt = s.Preface + "\n" + prompt
+	return prompt.String()
+}
+
+// cliTurnPromptParts builds the prompt for one CLI turn as named parts. Each
+// guidance part is placed after the identity in the given order.
+func cliTurnPromptParts(s engine.Session, external string, guidance ...promptPart) []promptPart {
+	parts := []promptPart{{contextprofile.SectionIdentity, botIdentityPrompt(s)}}
+	for _, part := range guidance {
+		parts = append(parts, promptPart{part.key, "\n" + part.text})
 	}
 	if s.TeamTool != nil {
+		team := ""
 		if s.Preface != "" && s.ThreadRootID == uuid.Nil {
-			guidance += "\n" + teamToolGuidance
+			team += "\n" + teamToolGuidance
 		}
-		guidance += "\n" + sandboxAccessToolGuidance + "\n" + egressExplanationGuidance + " Use the botbox-team tools with turn_id " + s.TurnID.String() + "."
+		team += "\n" + sandboxAccessToolGuidance + "\n" + egressExplanationGuidance + " Use the botbox-team tools with turn_id " + s.TurnID.String() + "."
+		parts = append(parts, promptPart{contextprofile.SectionTeamGuidance, team})
 	}
 	if s.AskBeforePrompt != "" {
-		guidance += "\n" + s.AskBeforePrompt
+		parts = append(parts, promptPart{contextprofile.SectionAskBefore, "\n" + s.AskBeforePrompt})
 	}
 	if s.MemoryPrompt != "" {
-		guidance += "\n" + s.MemoryPrompt
+		parts = append(parts, promptPart{contextprofile.SectionMemory, "\n" + s.MemoryPrompt})
 	}
+
+	var chat []promptPart
 	if s.ChatInstructions != nil {
 		current := "None."
 		if *s.ChatInstructions != "" {
 			current = *s.ChatInstructions
 		}
-		prompt = "Current user instructions for this chat (replace earlier chat instructions):\n" + current +
-			"\n\nRespond to the following chat input:\n" + prompt
+		chat = append(chat, promptPart{contextprofile.SectionChatInstructions, "Current user instructions for this chat (replace earlier chat instructions):\n" + current +
+			"\n\nRespond to the following chat input:\n"})
 	}
-	return botIdentityPrompt(s) + "\n" + guidance + "\n" + prompt
+	// Group identity, roles, and peers' messages can change between CLI turns.
+	if s.Preface != "" {
+		chat = append(chat, groupBriefParts(s.Preface, s.PrefaceSizes)...)
+	}
+	if s.ThreadRootID != uuid.Nil {
+		chat = append(chat, promptPart{contextprofile.SectionThreadHistory, threadHistoryPrompt(s.Messages[1:]) + "\n"})
+	}
+	switch {
+	case s.ContinuationPrompt != "":
+		chat = append(chat, promptPart{contextprofile.SectionContinuation, s.ContinuationPrompt})
+	case external == "":
+		chat = append(chat, promptPart{contextprofile.SectionMessage, "User message: " + s.Messages[0].Content})
+	default:
+		chat = append(chat, promptPart{contextprofile.SectionMessage, s.Messages[0].Content})
+	}
+	// The newline that separates guidance from the chat input belongs to
+	// the first chat part.
+	chat[0].text = "\n" + chat[0].text
+	return append(parts, chat...)
+}
+
+// groupBriefParts splits the group brief by the sizes the orchestrator
+// reported. Sizes that do not match the text keep the brief in one part.
+func groupBriefParts(preface string, sizes orchestrator.ContextSizes) []promptPart {
+	if sizes.Header+sizes.Summary+sizes.Messages+sizes.Guidance != len(preface) {
+		return []promptPart{{contextprofile.SectionGroupHeader, preface + "\n"}}
+	}
+	var parts []promptPart
+	rest := preface
+	for _, part := range []struct {
+		key  string
+		size int
+	}{
+		{contextprofile.SectionGroupHeader, sizes.Header},
+		{contextprofile.SectionGroupSummary, sizes.Summary},
+		{contextprofile.SectionGroupMessages, sizes.Messages},
+		{contextprofile.SectionGroupGuidance, sizes.Guidance},
+	} {
+		if part.size > 0 {
+			parts = append(parts, promptPart{part.key, rest[:part.size]})
+		}
+		rest = rest[part.size:]
+	}
+	parts[len(parts)-1].text += "\n"
+	return parts
+}
+
+// promptSectionsJSON records the size of each prompt part for the context
+// usage view (ADR-0060). It stores sizes only, never prompt text.
+func promptSectionsJSON(parts []promptPart, resumed bool) ([]byte, error) {
+	sections := contextprofile.PromptSections{Version: contextprofile.Version, Resumed: resumed}
+	for _, part := range parts {
+		sections.Sections = append(sections.Sections, contextprofile.SectionSize{Key: part.key, Bytes: len(part.text)})
+	}
+	return json.Marshal(sections)
 }
 
 func threadHistoryPrompt(history []db.Message) string {

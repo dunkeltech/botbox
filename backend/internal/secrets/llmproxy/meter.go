@@ -14,9 +14,13 @@ import (
 type Usage struct {
 	InputTokens  int64
 	OutputTokens int64
-	CacheTokens  int64
-	ReportedCost json.Number
-	Known        bool
+	// CacheTokens are cache reads. Both cache fields are part of InputTokens.
+	CacheTokens int64
+	// CacheWriteTokens are Anthropic cache creation tokens. Other providers
+	// do not report cache writes separately.
+	CacheWriteTokens int64
+	ReportedCost     json.Number
+	Known            bool
 }
 
 // usageCollector bounds retained data to one SSE line or one JSON response.
@@ -169,6 +173,7 @@ func (c *usageCollector) parse(data []byte) {
 	// Retain the uncached count so later cache updates never add it twice.
 	if u.Created != nil {
 		c.created = *u.Created
+		c.CacheWriteTokens = c.created
 	}
 	if c.anthropic {
 		c.InputTokens = c.uncached

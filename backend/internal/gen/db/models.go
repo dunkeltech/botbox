@@ -166,6 +166,7 @@ type BotTurn struct {
 	HeartbeatAt        pgtype.Timestamptz `json:"heartbeat_at"`
 	RunDeadlineAt      pgtype.Timestamptz `json:"run_deadline_at"`
 	BudgetStopped      bool               `json:"budget_stopped"`
+	PromptSections     []byte             `json:"prompt_sections"`
 }
 
 type BotTurnGitSnapshot struct {
@@ -530,6 +531,20 @@ type ModelPrice struct {
 	CacheMicrosPerMillion  int64       `json:"cache_micros_per_million"`
 }
 
+type ModelRequestContext struct {
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	RequestID       pgtype.UUID        `json:"request_id"`
+	BotID           pgtype.UUID        `json:"bot_id"`
+	TurnID          pgtype.UUID        `json:"turn_id"`
+	Protocol        string             `json:"protocol"`
+	Model           string             `json:"model"`
+	ExtendedContext bool               `json:"extended_context"`
+	MessageCount    int32              `json:"message_count"`
+	ToolCount       int32              `json:"tool_count"`
+	Profile         []byte             `json:"profile"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
 type Notification struct {
 	ID             pgtype.UUID        `json:"id"`
 	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
@@ -651,6 +666,7 @@ type UsageRecord struct {
 	InternalChargeMicros pgtype.Int8        `json:"internal_charge_micros"`
 	UsageKnown           pgtype.Bool        `json:"usage_known"`
 	Provider             string             `json:"provider"`
+	CacheWriteTokens     int64              `json:"cache_write_tokens"`
 }
 
 type User struct {

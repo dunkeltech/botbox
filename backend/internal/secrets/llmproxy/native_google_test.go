@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dunkeltech/botbox/backend/internal/contextprofile"
 	"github.com/dunkeltech/botbox/backend/internal/guardrails"
 	"github.com/dunkeltech/botbox/backend/internal/secrets/llmproxy"
 )
@@ -67,6 +68,9 @@ func TestNativeGoogleGuardedStream(t *testing.T) {
 				Admit: func(ctx context.Context, provider, model, _ string) (func(llmproxy.Usage) error, error) {
 					if !llmproxy.SubscriptionRequest(ctx) || provider != "google" || model != "gemini-3.8-flash" {
 						t.Fatalf("wrong admission identity %s %s", provider, model)
+					}
+					if profile, _, ok := llmproxy.RequestContextProfile(ctx); !ok || profile.Protocol != contextprofile.ProtocolCloudCode || profile.MessageCount == 0 {
+						t.Fatalf("native request admitted without a Cloud Code profile: %+v", profile)
 					}
 					if tc.budgetErr != nil {
 						return nil, tc.budgetErr
