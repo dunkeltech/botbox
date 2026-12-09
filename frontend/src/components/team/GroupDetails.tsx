@@ -2,6 +2,7 @@
 
 'use client';
 
+import { Gauge } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
@@ -57,6 +58,7 @@ export function GroupDetails({
   sandboxGrants = [],
   sandboxApprovals = [],
   renderSessionReset,
+  onShowContextUsage,
   error,
   onPatch,
 }: {
@@ -67,6 +69,8 @@ export function GroupDetails({
   sandboxGrants?: SandboxHTTPGrant[];
   sandboxApprovals?: Approval[];
   renderSessionReset?: (botId: string) => ReactNode;
+  /** Opens the context usage view for one bot of the group. */
+  onShowContextUsage?: (botId: string) => void;
   error: string | null;
   onPatch: (patch: {
     botTalk?: boolean;
@@ -76,6 +80,7 @@ export function GroupDetails({
   }) => void;
 }) {
   const t = useTranslations('team');
+  const tChat = useTranslations('chat');
   const turnOptions = PRESET_TURNS.includes(group.turnLimit)
     ? PRESET_TURNS
     : [...PRESET_TURNS, group.turnLimit].sort((a, b) => a - b);
@@ -148,6 +153,17 @@ export function GroupDetails({
                         label={t('humanRoleLabel')}
                       />
                     </div>
+                  ) : null}
+                  {member.type === 'bot' && onShowContextUsage ? (
+                    <button
+                      type="button"
+                      aria-label={tChat('contextUsage.openFor', { name })}
+                      onClick={() => onShowContextUsage(member.id)}
+                      className="mt-1 inline-flex min-h-[44px] items-center gap-1.5 text-[13px] font-bold text-green-600 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green"
+                    >
+                      <Gauge className="h-4 w-4" aria-hidden="true" />
+                      {tChat('contextUsage.open')}
+                    </button>
                   ) : null}
                   {member.type === 'bot'
                     ? renderSessionReset?.(member.id)

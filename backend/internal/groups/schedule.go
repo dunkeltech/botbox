@@ -192,18 +192,20 @@ func NoteClaim(ctx context.Context, q *db.Queries, workspaceID, conversationID p
 	return err == nil, err
 }
 
-// Preface is the group brief for one bot turn. A direct message returns an empty string.
-func Preface(ctx context.Context, q *db.Queries, workspaceID, conversationID, botID pgtype.UUID, thread bool, now time.Time) (string, error) {
+// Preface is the group brief for one bot turn, with the size of its parts.
+// A direct message returns an empty string.
+func Preface(ctx context.Context, q *db.Queries, workspaceID, conversationID, botID pgtype.UUID, thread bool, now time.Time) (string, orchestrator.ContextSizes, error) {
+	var none orchestrator.ContextSizes
 	group, err := q.GetGroup(ctx, db.GetGroupParams{WorkspaceID: workspaceID, ID: conversationID})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
+		return "", none, nil
 	}
 	if err != nil {
-		return "", err
+		return "", none, err
 	}
 	members, err := q.ListGroupMemberRows(ctx, db.ListGroupMemberRowsParams{WorkspaceID: workspaceID, ConversationID: conversationID})
 	if err != nil {
-		return "", err
+		return "", none, err
 	}
 	roster := rosterFrom(members)
 	var lines []orchestrator.ContextMessage
@@ -211,7 +213,7 @@ func Preface(ctx context.Context, q *db.Queries, workspaceID, conversationID, bo
 	if !thread {
 		transcript, err := q.ListGroupTranscript(ctx, db.ListGroupTranscriptParams{WorkspaceID: workspaceID, ConversationID: conversationID})
 		if err != nil {
-			return "", err
+			return "", none, err
 		}
 		if len(transcript) > 50 {
 			transcript = transcript[len(transcript)-50:]
@@ -222,7 +224,7 @@ func Preface(ctx context.Context, q *db.Queries, workspaceID, conversationID, bo
 		}
 		progress, err = openInputProgress(ctx, q, workspaceID, conversationID, botID, now)
 		if err != nil {
-			return "", err
+			return "", none, err
 		}
 	} else {
 		// Keep group rules without including unrelated chat or handoffs.
@@ -232,14 +234,14 @@ func Preface(ctx context.Context, q *db.Queries, workspaceID, conversationID, bo
 	var rules []askRule
 	if len(group.AskBefore) > 0 {
 		if err = json.Unmarshal(group.AskBefore, &rules); err != nil {
-			return "", err
+			return "", none, err
 		}
 	}
 	ask := make([]orchestrator.AskRule, 0, len(rules))
 	for _, rule := range rules {
 		ask = append(ask, orchestrator.AskRule{Kind: rule.Kind, Label: rule.Label})
 	}
-	return orchestrator.BuildContext(orchestrator.ContextInput{
+	text, sizes := orchestrator.BuildContextSized(orchestrator.ContextInput{
 		InputProgress: progress,
 		BotID:         uuid.UUID(botID.Bytes),
 		LeadBotID:     uuid.UUID(group.LeadBotID.Bytes),
@@ -251,7 +253,8 @@ func Preface(ctx context.Context, q *db.Queries, workspaceID, conversationID, bo
 		AskBefore:     ask,
 		Summary:       group.Summary,
 		Recent:        lines,
-	}), nil
+	})
+	return text, sizes, nil
 }
 
 // ScreenBudget applies the conversation cap before a group turn calls a model.

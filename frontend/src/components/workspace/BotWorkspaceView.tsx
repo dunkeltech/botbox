@@ -792,6 +792,8 @@ export function BotWorkspaceView() {
 
       <WorkspaceBotChats
         key={`${workspaceId}/${user?.id}/${bot.id}`}
+        workspaceId={workspaceId}
+        botId={bot.id}
         collection={botChats}
         botName={bot.name}
         canChat={canChat}

@@ -42,3 +42,26 @@ func TestContextBoundsLargeMetadataAndSingleReply(t *testing.T) {
 		}
 	}
 }
+
+func TestContextSizesAddUpToBrief(t *testing.T) {
+	long := []ContextMessage{{Speaker: "Peer", Body: strings.Repeat("p", 100000)}}
+	for name, in := range map[string]ContextInput{
+		"empty":            {},
+		"roster and goal":  {Goal: "Goal", Members: []Member{{Kind: MemberBot, Name: "Nova", Instructions: "Role"}}},
+		"summary only":     {Summary: "older"},
+		"messages":         {Recent: []ContextMessage{{Speaker: "A", Body: "hi"}, {Speaker: "B", Body: "ünï"}}},
+		"oversized":        {Summary: strings.Repeat("s ", 5000), Recent: long},
+		"oversized header": {Goal: strings.Repeat("g", 40000)},
+	} {
+		text, sizes := BuildContextSized(in)
+		if sizes.Header+sizes.Summary+sizes.Messages+sizes.Guidance != len(text) {
+			t.Errorf("%s: sizes %+v do not add up to %d", name, sizes, len(text))
+		}
+		if text != BuildContext(in) {
+			t.Errorf("%s: sized build differs", name)
+		}
+		if sizes.Guidance != len(contextHandoff) || !strings.HasSuffix(text, contextHandoff) {
+			t.Errorf("%s: handoff guidance not last", name)
+		}
+	}
+}

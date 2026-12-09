@@ -76,7 +76,8 @@ AND u.created_at >= CASE
 END);
 
 -- name: SettleProxyUsage :execrows
-UPDATE usage_records SET input_tokens=$3,output_tokens=$4,cache_tokens=$5,cost_micros=$6,internal_charge_micros=$7,usage_known=$8,reserved_micros=NULL
+UPDATE usage_records SET input_tokens=$3,output_tokens=$4,cache_tokens=$5,cost_micros=$6,internal_charge_micros=$7,usage_known=$8,reserved_micros=NULL,
+cache_write_tokens=sqlc.arg(cache_write_tokens)
 WHERE workspace_id=$1 AND request_id=$2 AND source='proxy_meter';
 
 -- name: ListUnresolvedSubscriptionUsage :many

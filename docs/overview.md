@@ -44,6 +44,7 @@ Roles apply within a single workspace. This table covers common operations.
 | Read workspace details, list bots, and view a bot desktop | Yes | Yes | Yes | Yes |
 | Inspect bot sandbox files and Git diffs (`working_tree`, `branch`, and accessible `turn` snapshots) | Yes | Yes | Yes | Yes |
 | Read a group chat | In own groups | In own groups | In own groups | In own groups |
+| View a bot's context usage in a chat | Own DMs / own groups | Own DMs / own groups | Own DMs / own groups | Own groups |
 | Create bots or groups and send chat messages | Yes | Yes | Yes | No |
 | Stop or force-stop a running turn in an accessible chat or thread | Own DMs / own groups | Own DMs / own groups | Own DMs / own groups | No |
 | Manage bots, pause/resume, force-stop runtime turns, and manage credentials | Any bot | Any bot | Own bots | No |
@@ -76,6 +77,10 @@ Roles apply within a single workspace. This table covers common operations.
   snapshots (`scope=turn`) inherit the same conversation read access, while
   live repository diffs (`working_tree`, `branch`) follow workspace read
   permissions. See [ADR-0056](adr/0056-in-chat-git-changes-and-diff-viewer.md).
+- A bot's context usage in a chat follows the chat's read access, and the bot
+  must belong to the chat. It shows token totals, an estimated breakdown and
+  tool names, never prompt text. See
+  [ADR-0060](adr/0060-context-usage-analysis.md).
 - Threads inherit the conversation's read and post permissions. Group members
   can discuss a human message among themselves. A thread on a bot's group
   message sends each human reply to that bot while it is a member. In a bot

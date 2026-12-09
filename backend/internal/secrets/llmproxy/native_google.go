@@ -86,6 +86,7 @@ func (p *NativeGoogleProxy) ServeInspected(w http.ResponseWriter, r *http.Reques
 			http.Error(w, "invalid inspected model request", http.StatusForbidden)
 			return
 		}
+		ctx = withContextProfile(ctx, route.path, body, r.Header)
 		settle, permitted := p.admitRequest(ctx, w, route, model)
 		if !permitted {
 			return

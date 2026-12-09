@@ -2,8 +2,15 @@
 
 'use client';
 
-import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
-import { ListFilter, Plus } from 'lucide-react';
+import {
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useId,
+  useRef,
+  useState,
+} from 'react';
+import { Gauge, ListFilter, Plus } from 'lucide-react';
 import { useFormatter, useTranslations } from 'next-intl';
 import {
   Alert,
@@ -13,6 +20,8 @@ import {
   ModalDialog,
   Textarea,
 } from '@/components/ui';
+import { ContextUsageDrawer } from '@/components/chat/ContextUsageDrawer';
+import { ContextUsagePanel } from '@/components/chat/ContextUsagePanel';
 import { resolveErrorKey, type ErrorTranslationKey } from '@/lib/errors';
 import type { useBotChats } from './useBotChats';
 
@@ -26,12 +35,16 @@ const focusClass =
 
 /** Displays the active private chat and its context in the bot workspace. */
 export function WorkspaceBotChats({
+  workspaceId,
+  botId,
   collection,
   botName,
   canChat,
   sidebar,
   children,
 }: {
+  workspaceId: string;
+  botId: string;
   collection: ChatCollection;
   botName: string;
   canChat: boolean;
@@ -43,6 +56,9 @@ export function WorkspaceBotChats({
   const selectId = useId();
   const contextId = useId();
   const [contextOpen, setContextOpen] = useState(false);
+  const [usageOpen, setUsageOpen] = useState(false);
+  const closeUsage = useCallback(() => setUsageOpen(false), []);
+  const tUsage = useTranslations('chat.contextUsage');
   const [form, setForm] = useState<ChatForm | null>(null);
   const { active, items, select, error, retry, loading, save } = collection;
   const nameOf = (chat: ChatCollection['items'][number]) =>
@@ -186,6 +202,16 @@ export function WorkspaceBotChats({
                   <ListFilter size={16} aria-hidden="true" />
                   {t('context')}
                 </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  aria-label={tUsage('open')}
+                  title={tUsage('open')}
+                  aria-expanded={usageOpen}
+                  onClick={() => setUsageOpen(true)}
+                >
+                  <Gauge size={16} aria-hidden="true" />
+                </Button>
               </div>
             </div>
             {contextOpen ? (
@@ -225,6 +251,15 @@ export function WorkspaceBotChats({
         ) : null}
         {children}
       </div>
+      {usageOpen && active ? (
+        <ContextUsageDrawer onClose={closeUsage}>
+          <ContextUsagePanel
+            workspaceId={workspaceId}
+            conversationId={active.id}
+            bots={[{ id: botId, name: botName }]}
+          />
+        </ContextUsageDrawer>
+      ) : null}
       {form ? (
         <ChatSettingsDialog
           form={form}

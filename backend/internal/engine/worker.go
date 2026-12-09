@@ -43,10 +43,12 @@ var ErrTurnWaitingSecret = errors.New("turn waiting for secret")
 type Session struct {
 	WorkspaceID, BotID, ConversationID, TurnID uuid.UUID
 	// ThreadRootID scopes a turn's history, events and replies to one thread.
-	ThreadRootID       uuid.UUID
-	Bot                db.Bot
-	Messages           []db.Message
-	Preface            string
+	ThreadRootID uuid.UUID
+	Bot          db.Bot
+	Messages     []db.Message
+	Preface      string
+	// PrefaceSizes splits Preface into its parts for the context usage view.
+	PrefaceSizes       orchestrator.ContextSizes
 	AskBeforePrompt    string
 	ContinuationPrompt string
 	// MemoryPrompt injects always-in-context knowledge base entries and tool guidance.
@@ -244,7 +246,7 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 	if err != nil {
 		return err
 	}
-	preface, err := groups.Preface(runCtx, q, turn.WorkspaceID, turn.ConversationID, turn.BotID, input.ThreadRootID.Valid, w.now())
+	preface, prefaceSizes, err := groups.Preface(runCtx, q, turn.WorkspaceID, turn.ConversationID, turn.BotID, input.ThreadRootID.Valid, w.now())
 	if err != nil {
 		return err
 	}
@@ -257,6 +259,7 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 		Bot:                bot,
 		Messages:           history,
 		Preface:            preface,
+		PrefaceSizes:       prefaceSizes,
 		ContinuationPrompt: turn.ContinuationPrompt,
 	}
 	if preface == "" {

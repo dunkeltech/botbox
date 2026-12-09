@@ -196,6 +196,7 @@ func ProxyAdmissionWithMetrics(pool *pgxpool.Pool, workspaceID, botID uuid.UUID,
 				return nil, errors.New("usage record disappeared")
 			}
 		}
+		storeContextProfile(ctx, q, ws, bot, turnID, request, model)
 		retained = limited && budgeted && !reserved.Valid
 		var once sync.Once
 		var settleErr error
@@ -246,10 +247,15 @@ func ProxyAdmissionWithMetrics(pool *pgxpool.Pool, workspaceID, botID uuid.UUID,
 				}
 				// Unknown or excessive usage clears the estimate but keeps a
 				// durable unknown charge, blocking monetary budgets for review.
+				// Cache writes are part of the input total; a report that
+				// claims more than the total is unreliable and is dropped.
+				if !valid || usage.CacheWriteTokens < 0 || usage.CacheWriteTokens > usage.InputTokens-usage.CacheTokens {
+					usage.CacheWriteTokens = 0
+				}
 				if !valid {
 					usage.InputTokens, usage.OutputTokens, usage.CacheTokens = 0, 0, 0
 				}
-				rows, e := settleQ.SettleProxyUsage(settlement, db.SettleProxyUsageParams{WorkspaceID: ws, RequestID: request, InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens, CacheTokens: usage.CacheTokens, CostMicros: cost, InternalChargeMicros: internalCharge, UsageKnown: pgtype.Bool{Bool: valid, Valid: true}})
+				rows, e := settleQ.SettleProxyUsage(settlement, db.SettleProxyUsageParams{WorkspaceID: ws, RequestID: request, InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens, CacheTokens: usage.CacheTokens, CacheWriteTokens: usage.CacheWriteTokens, CostMicros: cost, InternalChargeMicros: internalCharge, UsageKnown: pgtype.Bool{Bool: valid, Valid: true}})
 				if e != nil {
 					settleErr = e
 				} else if rows != 1 {

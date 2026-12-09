@@ -140,6 +140,7 @@ func (p *GoogleCloudProxy) ServeInspected(w http.ResponseWriter, r *http.Request
 
 	// Pay-per-use metering: subscriptionContextKey is explicitly false.
 	ctx = context.WithValue(ctx, subscriptionContextKey{}, false)
+	ctx = withContextProfile(ctx, route.path, body, r.Header)
 	settle, permitted := p.admitRequest(ctx, w, route, model)
 	if !permitted {
 		return

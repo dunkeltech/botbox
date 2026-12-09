@@ -373,6 +373,147 @@ func (e CodexPlanStatusStatus) Valid() bool {
 	}
 }
 
+// Defines values for ContextUsageContextWindowSource.
+const (
+	BotSetting ContextUsageContextWindowSource = "bot_setting"
+	ModelTable ContextUsageContextWindowSource = "model_table"
+)
+
+// Valid indicates whether the value is a known member of the ContextUsageContextWindowSource enum.
+func (e ContextUsageContextWindowSource) Valid() bool {
+	switch e {
+	case BotSetting:
+		return true
+	case ModelTable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ContextUsageCategoryCategory.
+const (
+	ContextUsageCategoryCategoryAssistantMessages ContextUsageCategoryCategory = "assistant_messages"
+	ContextUsageCategoryCategoryImages            ContextUsageCategoryCategory = "images"
+	ContextUsageCategoryCategoryOther             ContextUsageCategoryCategory = "other"
+	ContextUsageCategoryCategoryReasoning         ContextUsageCategoryCategory = "reasoning"
+	ContextUsageCategoryCategorySystem            ContextUsageCategoryCategory = "system"
+	ContextUsageCategoryCategoryToolCalls         ContextUsageCategoryCategory = "tool_calls"
+	ContextUsageCategoryCategoryToolDefinitions   ContextUsageCategoryCategory = "tool_definitions"
+	ContextUsageCategoryCategoryToolResults       ContextUsageCategoryCategory = "tool_results"
+	ContextUsageCategoryCategoryUserMessages      ContextUsageCategoryCategory = "user_messages"
+)
+
+// Valid indicates whether the value is a known member of the ContextUsageCategoryCategory enum.
+func (e ContextUsageCategoryCategory) Valid() bool {
+	switch e {
+	case ContextUsageCategoryCategoryAssistantMessages:
+		return true
+	case ContextUsageCategoryCategoryImages:
+		return true
+	case ContextUsageCategoryCategoryOther:
+		return true
+	case ContextUsageCategoryCategoryReasoning:
+		return true
+	case ContextUsageCategoryCategorySystem:
+		return true
+	case ContextUsageCategoryCategoryToolCalls:
+		return true
+	case ContextUsageCategoryCategoryToolDefinitions:
+		return true
+	case ContextUsageCategoryCategoryToolResults:
+		return true
+	case ContextUsageCategoryCategoryUserMessages:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ContextUsagePromptSectionSection.
+const (
+	ContextUsagePromptSectionSectionAskBefore        ContextUsagePromptSectionSection = "ask_before"
+	ContextUsagePromptSectionSectionChatInstructions ContextUsagePromptSectionSection = "chat_instructions"
+	ContextUsagePromptSectionSectionContinuation     ContextUsagePromptSectionSection = "continuation"
+	ContextUsagePromptSectionSectionDesktopGuidance  ContextUsagePromptSectionSection = "desktop_guidance"
+	ContextUsagePromptSectionSectionGroupGuidance    ContextUsagePromptSectionSection = "group_guidance"
+	ContextUsagePromptSectionSectionGroupHeader      ContextUsagePromptSectionSection = "group_header"
+	ContextUsagePromptSectionSectionGroupMessages    ContextUsagePromptSectionSection = "group_messages"
+	ContextUsagePromptSectionSectionGroupSummary     ContextUsagePromptSectionSection = "group_summary"
+	ContextUsagePromptSectionSectionIdentity         ContextUsagePromptSectionSection = "identity"
+	ContextUsagePromptSectionSectionMcpTools         ContextUsagePromptSectionSection = "mcp_tools"
+	ContextUsagePromptSectionSectionMemory           ContextUsagePromptSectionSection = "memory"
+	ContextUsagePromptSectionSectionMessage          ContextUsagePromptSectionSection = "message"
+	ContextUsagePromptSectionSectionTeamGuidance     ContextUsagePromptSectionSection = "team_guidance"
+	ContextUsagePromptSectionSectionThreadHistory    ContextUsagePromptSectionSection = "thread_history"
+)
+
+// Valid indicates whether the value is a known member of the ContextUsagePromptSectionSection enum.
+func (e ContextUsagePromptSectionSection) Valid() bool {
+	switch e {
+	case ContextUsagePromptSectionSectionAskBefore:
+		return true
+	case ContextUsagePromptSectionSectionChatInstructions:
+		return true
+	case ContextUsagePromptSectionSectionContinuation:
+		return true
+	case ContextUsagePromptSectionSectionDesktopGuidance:
+		return true
+	case ContextUsagePromptSectionSectionGroupGuidance:
+		return true
+	case ContextUsagePromptSectionSectionGroupHeader:
+		return true
+	case ContextUsagePromptSectionSectionGroupMessages:
+		return true
+	case ContextUsagePromptSectionSectionGroupSummary:
+		return true
+	case ContextUsagePromptSectionSectionIdentity:
+		return true
+	case ContextUsagePromptSectionSectionMcpTools:
+		return true
+	case ContextUsagePromptSectionSectionMemory:
+		return true
+	case ContextUsagePromptSectionSectionMessage:
+		return true
+	case ContextUsagePromptSectionSectionTeamGuidance:
+		return true
+	case ContextUsagePromptSectionSectionThreadHistory:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ContextUsageRequestProtocol.
+const (
+	ContextUsageRequestProtocolAnthropicMessages ContextUsageRequestProtocol = "anthropic_messages"
+	ContextUsageRequestProtocolCloudCode         ContextUsageRequestProtocol = "cloud_code"
+	ContextUsageRequestProtocolGemini            ContextUsageRequestProtocol = "gemini"
+	ContextUsageRequestProtocolOpenaiChat        ContextUsageRequestProtocol = "openai_chat"
+	ContextUsageRequestProtocolOpenaiResponses   ContextUsageRequestProtocol = "openai_responses"
+	ContextUsageRequestProtocolUnknown           ContextUsageRequestProtocol = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the ContextUsageRequestProtocol enum.
+func (e ContextUsageRequestProtocol) Valid() bool {
+	switch e {
+	case ContextUsageRequestProtocolAnthropicMessages:
+		return true
+	case ContextUsageRequestProtocolCloudCode:
+		return true
+	case ContextUsageRequestProtocolGemini:
+		return true
+	case ContextUsageRequestProtocolOpenaiChat:
+		return true
+	case ContextUsageRequestProtocolOpenaiResponses:
+		return true
+	case ContextUsageRequestProtocolUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateGroupRequestAnswerPolicy.
 const (
 	CreateGroupRequestAnswerPolicyLeadFirst         CreateGroupRequestAnswerPolicy = "lead_first"
@@ -1841,6 +1982,137 @@ type CompleteCodexPlanRequest struct {
 	Verifier string `json:"verifier"`
 }
 
+// ContextUsage defines model for ContextUsage.
+type ContextUsage struct {
+	BotId openapi_types.UUID `json:"botId"`
+
+	// ContextWindow Context window in tokens. Absent when the model is unknown.
+	ContextWindow       *int64                           `json:"contextWindow,omitempty"`
+	ContextWindowSource *ContextUsageContextWindowSource `json:"contextWindowSource,omitempty"`
+
+	// Model The selected request's model, or the bot's configured model without requests
+	Model string `json:"model"`
+
+	// Provider The bot's configured LLM provider
+	Provider string               `json:"provider"`
+	Selected *ContextUsageRequest `json:"selected,omitempty"`
+
+	// Timeline Up to 100 model requests, oldest first.
+	Timeline []ContextUsageTimelineEntry `json:"timeline"`
+}
+
+// ContextUsageContextWindowSource defines model for ContextUsage.ContextWindowSource.
+type ContextUsageContextWindowSource string
+
+// ContextUsageCategory defines model for ContextUsageCategory.
+type ContextUsageCategory struct {
+	Bytes    int64                        `json:"bytes"`
+	Category ContextUsageCategoryCategory `json:"category"`
+	Tokens   int64                        `json:"tokens"`
+}
+
+// ContextUsageCategoryCategory defines model for ContextUsageCategory.Category.
+type ContextUsageCategoryCategory string
+
+// ContextUsageImages defines model for ContextUsageImages.
+type ContextUsageImages struct {
+	Count  int   `json:"count"`
+	Tokens int64 `json:"tokens"`
+
+	// Unestimated Files, remote URLs and unreadable images without a token estimate
+	Unestimated int `json:"unestimated"`
+}
+
+// ContextUsagePromptSection defines model for ContextUsagePromptSection.
+type ContextUsagePromptSection struct {
+	Bytes   int64                            `json:"bytes"`
+	Section ContextUsagePromptSectionSection `json:"section"`
+	Tokens  int64                            `json:"tokens"`
+}
+
+// ContextUsagePromptSectionSection defines model for ContextUsagePromptSection.Section.
+type ContextUsagePromptSectionSection string
+
+// ContextUsageRequest defines model for ContextUsageRequest.
+type ContextUsageRequest struct {
+	CacheReadTokens  int64                  `json:"cacheReadTokens"`
+	CacheWriteTokens int64                  `json:"cacheWriteTokens"`
+	Categories       []ContextUsageCategory `json:"categories"`
+	CreatedAt        time.Time              `json:"createdAt"`
+
+	// Estimated True when token values use a byte heuristic because the provider reported no prompt size
+	Estimated bool `json:"estimated"`
+
+	// ExtendedContext The CLI requested Claude's 1M token context window
+	ExtendedContext bool               `json:"extendedContext"`
+	Images          ContextUsageImages `json:"images"`
+	InputTokens     int64              `json:"inputTokens"`
+	MessageCount    int                `json:"messageCount"`
+	Model           string             `json:"model"`
+	OutputTokens    int64              `json:"outputTokens"`
+
+	// PromptSections Sections bot.Box added to this turn's prompt, in prompt order.
+	PromptSections []ContextUsagePromptSection `json:"promptSections"`
+	Protocol       ContextUsageRequestProtocol `json:"protocol"`
+
+	// ProviderState The request refers to context stored by the provider, which the breakdown cannot see
+	ProviderState bool               `json:"providerState"`
+	RequestId     openapi_types.UUID `json:"requestId"`
+
+	// Resumed The CLI continued its saved session in this turn. Absent when the turn has no recorded prompt sections.
+	Resumed            *bool                    `json:"resumed,omitempty"`
+	ToolCount          int                      `json:"toolCount"`
+	ToolResults        []ContextUsageToolResult `json:"toolResults"`
+	ToolResultsOmitted int                      `json:"toolResultsOmitted"`
+
+	// Tools Largest tool definitions first. An empty name means an unknown or invalid tool name.
+	Tools        []ContextUsageTool `json:"tools"`
+	ToolsOmitted int                `json:"toolsOmitted"`
+	TurnId       openapi_types.UUID `json:"turnId"`
+	UsageKnown   bool               `json:"usageKnown"`
+}
+
+// ContextUsageRequestProtocol defines model for ContextUsageRequest.Protocol.
+type ContextUsageRequestProtocol string
+
+// ContextUsageTimelineEntry defines model for ContextUsageTimelineEntry.
+type ContextUsageTimelineEntry struct {
+	CacheReadTokens  int64     `json:"cacheReadTokens"`
+	CacheWriteTokens int64     `json:"cacheWriteTokens"`
+	CreatedAt        time.Time `json:"createdAt"`
+
+	// InputTokens Full prompt size including cache reads and writes
+	InputTokens  int64  `json:"inputTokens"`
+	Model        string `json:"model"`
+	OutputTokens int64  `json:"outputTokens"`
+
+	// Primary The request carried tool definitions, so it belongs to the agent loop rather than a CLI side call
+	Primary   bool               `json:"primary"`
+	RequestId openapi_types.UUID `json:"requestId"`
+	TurnId    openapi_types.UUID `json:"turnId"`
+
+	// UsageKnown False while the request runs or when the provider reported no usage
+	UsageKnown bool `json:"usageKnown"`
+}
+
+// ContextUsageTool defines model for ContextUsageTool.
+type ContextUsageTool struct {
+	Bytes  int64  `json:"bytes"`
+	Name   string `json:"name"`
+	Tokens int64  `json:"tokens"`
+}
+
+// ContextUsageToolResult defines model for ContextUsageToolResult.
+type ContextUsageToolResult struct {
+	Bytes  int64  `json:"bytes"`
+	Count  int    `json:"count"`
+	Images int    `json:"images"`
+	Name   string `json:"name"`
+
+	// Tokens Text and image tokens of this tool's results
+	Tokens int64 `json:"tokens"`
+}
+
 // ControlHolder defines model for ControlHolder.
 type ControlHolder struct {
 	DisplayName string              `json:"displayName"`
@@ -3192,6 +3464,15 @@ type DeleteBotBudgetParamsPeriod string
 // GetBudgetSummaryParams defines parameters for GetBudgetSummary.
 type GetBudgetSummaryParams struct {
 	BotId *openapi_types.UUID `form:"botId,omitempty" json:"botId,omitempty"`
+}
+
+// GetBotContextUsageParams defines parameters for GetBotContextUsage.
+type GetBotContextUsageParams struct {
+	// ThreadRootId Analyze the thread with this root message instead of the main chat
+	ThreadRootId *openapi_types.UUID `form:"threadRootId,omitempty" json:"threadRootId,omitempty"`
+
+	// RequestId Show this model request instead of the latest main request
+	RequestId *openapi_types.UUID `form:"requestId,omitempty" json:"requestId,omitempty"`
 }
 
 // ListChatMessagesParams defines parameters for ListChatMessages.

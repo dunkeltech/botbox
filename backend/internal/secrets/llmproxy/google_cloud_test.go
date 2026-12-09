@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dunkeltech/botbox/backend/internal/contextprofile"
 	"github.com/dunkeltech/botbox/backend/internal/guardrails"
 	"github.com/dunkeltech/botbox/backend/internal/secrets/llmproxy"
 )
@@ -118,6 +119,9 @@ func TestGoogleCloudProxyEnforcesProjectBillingGuardrailsAndNoTokenEcho(t *testi
 						}
 						if provider != llmproxy.ProviderGoogle || model != "gemini-4-carbon" {
 							t.Fatalf("unexpected admit identity: %s / %s", provider, model)
+						}
+						if profile, _, ok := llmproxy.RequestContextProfile(ctx); !ok || profile.Protocol != contextprofile.ProtocolGemini {
+							t.Fatalf("Vertex request admitted without a Gemini profile: %+v", profile)
 						}
 						if tc.budgetErr != nil {
 							return nil, tc.budgetErr

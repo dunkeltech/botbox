@@ -600,6 +600,32 @@ paths:
         '404': {description: Bot or accessible conversation not found}
         '409': {description: A turn is running or waiting for a secret, or the bot has no CLI session support}
         '503': {description: Chat service unavailable}
+  /api/workspaces/{workspaceID}/conversations/{conversationID}/bots/{botID}/context-usage:
+    get:
+      operationId: getBotContextUsage
+      summary: Show how a bot's model context in a DM or group chat is used
+      description: >-
+        Requires read access to the conversation; the bot must be the DM's bot or a group member.
+        Token totals come from the provider. The breakdown by category is an estimate scaled to
+        the reported prompt size. Each thread has its own CLI session and its own timeline.
+        Responses never contain prompt text (ADR-0060).
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: workspaceID, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: conversationID, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: botID, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: threadRootId, in: query, description: Analyze the thread with this root message instead of the main chat, schema: {type: string, format: uuid}}
+        - {name: requestId, in: query, description: Show this model request instead of the latest main request, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Context usage of the bot in this chat or thread
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ContextUsage'}
+        '400': {description: Invalid identifier}
+        '401': {description: Authentication required}
+        '404': {description: Bot, accessible conversation, thread or request not found}
+        '503': {description: Chat service unavailable}
   /api/workspaces/{workspaceID}/groups:
     parameters:
       - {name: workspaceID, in: path, required: true, schema: {type: string, format: uuid}}
@@ -3791,6 +3817,108 @@ components:
         prices:
           type: array
           items: {$ref: '#/components/schemas/ModelPrice'}
+    ContextUsage:
+      type: object
+      required: [botId, provider, model, timeline]
+      properties:
+        botId: {type: string, format: uuid}
+        provider: {type: string, description: The bot's configured LLM provider}
+        model: {type: string, description: "The selected request's model, or the bot's configured model without requests"}
+        contextWindow: {type: integer, format: int64, description: Context window in tokens. Absent when the model is unknown.}
+        contextWindowSource: {type: string, enum: [bot_setting, model_table]}
+        selected: {$ref: '#/components/schemas/ContextUsageRequest'}
+        timeline:
+          type: array
+          description: Up to 100 model requests, oldest first.
+          items: {$ref: '#/components/schemas/ContextUsageTimelineEntry'}
+    ContextUsageTimelineEntry:
+      type: object
+      required: [requestId, turnId, createdAt, model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, usageKnown, primary]
+      properties:
+        requestId: {type: string, format: uuid}
+        turnId: {type: string, format: uuid}
+        createdAt: {type: string, format: date-time}
+        model: {type: string}
+        inputTokens: {type: integer, format: int64, description: Full prompt size including cache reads and writes}
+        outputTokens: {type: integer, format: int64}
+        cacheReadTokens: {type: integer, format: int64}
+        cacheWriteTokens: {type: integer, format: int64}
+        usageKnown: {type: boolean, description: False while the request runs or when the provider reported no usage}
+        primary: {type: boolean, description: "The request carried tool definitions, so it belongs to the agent loop rather than a CLI side call"}
+    ContextUsageRequest:
+      type: object
+      required: [requestId, turnId, createdAt, model, protocol, extendedContext, messageCount, toolCount, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, usageKnown, estimated, providerState, categories, tools, toolsOmitted, toolResults, toolResultsOmitted, images, promptSections]
+      properties:
+        requestId: {type: string, format: uuid}
+        turnId: {type: string, format: uuid}
+        createdAt: {type: string, format: date-time}
+        model: {type: string}
+        protocol: {type: string, enum: [anthropic_messages, openai_chat, openai_responses, gemini, cloud_code, unknown]}
+        extendedContext: {type: boolean, description: The CLI requested Claude's 1M token context window}
+        messageCount: {type: integer}
+        toolCount: {type: integer}
+        inputTokens: {type: integer, format: int64}
+        outputTokens: {type: integer, format: int64}
+        cacheReadTokens: {type: integer, format: int64}
+        cacheWriteTokens: {type: integer, format: int64}
+        usageKnown: {type: boolean}
+        estimated: {type: boolean, description: True when token values use a byte heuristic because the provider reported no prompt size}
+        providerState: {type: boolean, description: "The request refers to context stored by the provider, which the breakdown cannot see"}
+        categories:
+          type: array
+          items: {$ref: '#/components/schemas/ContextUsageCategory'}
+        tools:
+          type: array
+          description: Largest tool definitions first. An empty name means an unknown or invalid tool name.
+          items: {$ref: '#/components/schemas/ContextUsageTool'}
+        toolsOmitted: {type: integer}
+        toolResults:
+          type: array
+          items: {$ref: '#/components/schemas/ContextUsageToolResult'}
+        toolResultsOmitted: {type: integer}
+        images: {$ref: '#/components/schemas/ContextUsageImages'}
+        resumed: {type: boolean, description: The CLI continued its saved session in this turn. Absent when the turn has no recorded prompt sections.}
+        promptSections:
+          type: array
+          description: Sections bot.Box added to this turn's prompt, in prompt order.
+          items: {$ref: '#/components/schemas/ContextUsagePromptSection'}
+    ContextUsageCategory:
+      type: object
+      required: [category, bytes, tokens]
+      properties:
+        category: {type: string, enum: [system, tool_definitions, user_messages, assistant_messages, tool_calls, tool_results, reasoning, images, other]}
+        bytes: {type: integer, format: int64}
+        tokens: {type: integer, format: int64}
+    ContextUsageTool:
+      type: object
+      required: [name, bytes, tokens]
+      properties:
+        name: {type: string}
+        bytes: {type: integer, format: int64}
+        tokens: {type: integer, format: int64}
+    ContextUsageToolResult:
+      type: object
+      required: [name, count, bytes, tokens, images]
+      properties:
+        name: {type: string}
+        count: {type: integer}
+        bytes: {type: integer, format: int64}
+        tokens: {type: integer, format: int64, description: Text and image tokens of this tool's results}
+        images: {type: integer}
+    ContextUsageImages:
+      type: object
+      required: [count, tokens, unestimated]
+      properties:
+        count: {type: integer}
+        tokens: {type: integer, format: int64}
+        unestimated: {type: integer, description: "Files, remote URLs and unreadable images without a token estimate"}
+    ContextUsagePromptSection:
+      type: object
+      required: [section, bytes, tokens]
+      properties:
+        section: {type: string, enum: [identity, desktop_guidance, mcp_tools, team_guidance, ask_before, memory, chat_instructions, group_header, group_summary, group_messages, group_guidance, thread_history, message, continuation]}
+        bytes: {type: integer, format: int64}
+        tokens: {type: integer, format: int64}
     ChatConversation:
       type: object
       required: [id, botId]

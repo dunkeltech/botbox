@@ -298,6 +298,7 @@ func (h *proxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	metered := opts.Admit != nil
 	if metered {
 		requestCtx = boundedRequest(requestCtx, provider, upstreamPath, body)
+		requestCtx = withContextProfile(requestCtx, upstreamPath, body, outReq.Header)
 		settle, ok := h.admitRequest(requestCtx, w, route, model)
 		if !ok {
 			return

@@ -64,3 +64,25 @@ func TestUsageCollectorProviderFormats(t *testing.T) {
 		t.Fatal("interrupted response priced as complete")
 	}
 }
+
+// Cache writes are part of the Anthropic prompt total. The context analysis
+// shows them apart from cache reads, so a later update must not lose them.
+func TestUsageCollectorCacheWrites(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, content string
+		write, input        int64
+	}{
+		{"anthropic stream", "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":8,\"cache_read_input_tokens\":4,\"cache_creation_input_tokens\":2}}}\n\ndata: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":3,\"cache_read_input_tokens\":4}}\n\ndata: {\"type\":\"message_stop\"}\n\n", "text/event-stream", 2, 14},
+		{"anthropic json", `{"type":"message","usage":{"input_tokens":1,"cache_creation_input_tokens":9,"output_tokens":1}}`, "application/json", 9, 10},
+		{"openai has none", `{"usage":{"prompt_tokens":12,"completion_tokens":3,"prompt_tokens_details":{"cached_tokens":4}}}`, "application/json", 0, 12},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newUsageCollector(tc.content)
+			_, _ = c.Write([]byte(tc.body))
+			got := c.finish(true)
+			if !got.Known || got.CacheWriteTokens != tc.write || got.InputTokens != tc.input {
+				t.Fatalf("usage=%+v", got)
+			}
+		})
+	}
+}

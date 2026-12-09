@@ -75,7 +75,7 @@ func (q *Queries) GetModelPrice(ctx context.Context, arg GetModelPriceParams) (M
 }
 
 const getRunningBotTurn = `-- name: GetRunningBotTurn :one
-SELECT t.id, t.position, t.workspace_id, t.bot_id, t.conversation_id, t.message_id, t.status, t.error_code, t.created_at, t.updated_at, t.continuation_prompt, t.stop_requested, t.heartbeat_at, t.run_deadline_at, t.budget_stopped FROM bot_turns t WHERE t.workspace_id=$1 AND t.bot_id=$2 AND t.status='running'
+SELECT t.id, t.position, t.workspace_id, t.bot_id, t.conversation_id, t.message_id, t.status, t.error_code, t.created_at, t.updated_at, t.continuation_prompt, t.stop_requested, t.heartbeat_at, t.run_deadline_at, t.budget_stopped, t.prompt_sections FROM bot_turns t WHERE t.workspace_id=$1 AND t.bot_id=$2 AND t.status='running'
 `
 
 type GetRunningBotTurnParams struct {
@@ -102,6 +102,7 @@ func (q *Queries) GetRunningBotTurn(ctx context.Context, arg GetRunningBotTurnPa
 		&i.HeartbeatAt,
 		&i.RunDeadlineAt,
 		&i.BudgetStopped,
+		&i.PromptSections,
 	)
 	return i, err
 }
@@ -737,7 +738,8 @@ func (q *Queries) SetSubscriptionBudgetPolicy(ctx context.Context, arg SetSubscr
 }
 
 const settleProxyUsage = `-- name: SettleProxyUsage :execrows
-UPDATE usage_records SET input_tokens=$3,output_tokens=$4,cache_tokens=$5,cost_micros=$6,internal_charge_micros=$7,usage_known=$8,reserved_micros=NULL
+UPDATE usage_records SET input_tokens=$3,output_tokens=$4,cache_tokens=$5,cost_micros=$6,internal_charge_micros=$7,usage_known=$8,reserved_micros=NULL,
+cache_write_tokens=$9
 WHERE workspace_id=$1 AND request_id=$2 AND source='proxy_meter'
 `
 
@@ -750,6 +752,7 @@ type SettleProxyUsageParams struct {
 	CostMicros           pgtype.Int8 `json:"cost_micros"`
 	InternalChargeMicros pgtype.Int8 `json:"internal_charge_micros"`
 	UsageKnown           pgtype.Bool `json:"usage_known"`
+	CacheWriteTokens     int64       `json:"cache_write_tokens"`
 }
 
 func (q *Queries) SettleProxyUsage(ctx context.Context, arg SettleProxyUsageParams) (int64, error) {
@@ -762,6 +765,7 @@ func (q *Queries) SettleProxyUsage(ctx context.Context, arg SettleProxyUsagePara
 		arg.CostMicros,
 		arg.InternalChargeMicros,
 		arg.UsageKnown,
+		arg.CacheWriteTokens,
 	)
 	if err != nil {
 		return 0, err
