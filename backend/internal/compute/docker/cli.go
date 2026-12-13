@@ -59,9 +59,11 @@ func (d *Driver) RunCLIOpenAICompatible(ctx context.Context, id compute.EnvID, p
 }
 
 func (d *Driver) runCLIRequest(ctx context.Context, id compute.EnvID, req *agentv1.RunCLIRequest, emit func(engine.Event) error) error {
-	if opts := compute.CLIRunOptionsFrom(ctx); opts.Summary {
+	opts := compute.CLIRunOptionsFrom(ctx)
+	if opts.Summary {
 		req.Summary, req.SystemPrompt, req.Effort = true, opts.SystemPrompt, opts.Effort
 	}
+	req.PinHelperModels = opts.PinHelperModels
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	client, rpcCtx, closeConn, err := d.agentClient(ctx, id)

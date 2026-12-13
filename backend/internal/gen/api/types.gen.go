@@ -961,6 +961,33 @@ func (e GuardrailPIIEntity) Valid() bool {
 	}
 }
 
+// Defines values for LLMEndpointTokenStatus.
+const (
+	LLMEndpointTokenStatusExpired  LLMEndpointTokenStatus = "expired"
+	LLMEndpointTokenStatusExpiring LLMEndpointTokenStatus = "expiring"
+	LLMEndpointTokenStatusNone     LLMEndpointTokenStatus = "none"
+	LLMEndpointTokenStatusUnknown  LLMEndpointTokenStatus = "unknown"
+	LLMEndpointTokenStatusValid    LLMEndpointTokenStatus = "valid"
+)
+
+// Valid indicates whether the value is a known member of the LLMEndpointTokenStatus enum.
+func (e LLMEndpointTokenStatus) Valid() bool {
+	switch e {
+	case LLMEndpointTokenStatusExpired:
+		return true
+	case LLMEndpointTokenStatusExpiring:
+		return true
+	case LLMEndpointTokenStatusNone:
+		return true
+	case LLMEndpointTokenStatusUnknown:
+		return true
+	case LLMEndpointTokenStatusValid:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LlmMode.
 const (
 	Cli LlmMode = "cli"
@@ -1651,7 +1678,7 @@ type Bot struct {
 	// LlmContextWindow Context window in tokens that Pi assumes for an openai-compatible model. Defaults to 32768 when unset.
 	LlmContextWindow *int32 `json:"llmContextWindow,omitempty"`
 
-	// LlmEndpointId Workspace LLM endpoint used when llmProvider is openai-compatible. Required for that provider and rejected for others.
+	// LlmEndpointId Workspace LLM endpoint. Required when llmProvider is openai-compatible. Claude Code, Codex and agy (Gemini API key) bots may route through an AI gateway that serves their protocol (ADR-0064); other providers reject it.
 	LlmEndpointId *openapi_types.UUID `json:"llmEndpointId,omitempty"`
 
 	// LlmImageInput Whether the openai-compatible model accepts images, such as desktop screenshots. Text-only models receive a note instead of the image.
@@ -2171,7 +2198,7 @@ type CreateBotRequest struct {
 	// LlmContextWindow Context window in tokens that Pi assumes for an openai-compatible model. Defaults to 32768 when unset.
 	LlmContextWindow *int32 `json:"llmContextWindow,omitempty"`
 
-	// LlmEndpointId Workspace LLM endpoint used when llmProvider is openai-compatible. Required for that provider and rejected for others.
+	// LlmEndpointId Workspace LLM endpoint. Required when llmProvider is openai-compatible. Claude Code, Codex and agy (Gemini API key) bots may route through an AI gateway that serves their protocol (ADR-0064); other providers reject it.
 	LlmEndpointId *openapi_types.UUID `json:"llmEndpointId,omitempty"`
 
 	// LlmImageInput Whether the openai-compatible model accepts images, such as desktop screenshots. Text-only models receive a note instead of the image.
@@ -2231,10 +2258,21 @@ type CreateInvitationRequest struct {
 
 // CreateLLMEndpointRequest defines model for CreateLLMEndpointRequest.
 type CreateLLMEndpointRequest struct {
-	// ApiKey Optional write-only API key, sent upstream as a bearer token.
-	ApiKey  *string `json:"apiKey,omitempty"`
-	BaseUrl string  `json:"baseUrl"`
-	Name    string  `json:"name"`
+	AnthropicBaseUrl *string `json:"anthropicBaseUrl,omitempty"`
+
+	// AnthropicSubscriptionHeader Allows Claude subscriptions through the gateway; the gateway token then travels in this header. Requires anthropicBaseUrl and must not be authorization.
+	AnthropicSubscriptionHeader *string `json:"anthropicSubscriptionHeader,omitempty"`
+
+	// ApiKey Optional write-only API key or gateway token, sent upstream in authHeader.
+	ApiKey *string `json:"apiKey,omitempty"`
+
+	// AuthHeader Header for the token. Defaults to authorization (bearer). Hop-by-hop, framing and provider protocol headers are rejected.
+	AuthHeader      *string    `json:"authHeader,omitempty"`
+	BaseUrl         string     `json:"baseUrl"`
+	GeminiBaseUrl   *string    `json:"geminiBaseUrl,omitempty"`
+	Name            string     `json:"name"`
+	OpenaiResponses *bool      `json:"openaiResponses,omitempty"`
+	TokenExpiresAt  *time.Time `json:"tokenExpiresAt,omitempty"`
 }
 
 // CreateMCPServerRequest defines model for CreateMCPServerRequest.
@@ -2707,6 +2745,15 @@ type InvitationSummary struct {
 
 // LLMEndpoint defines model for LLMEndpoint.
 type LLMEndpoint struct {
+	// AnthropicBaseUrl AI gateway base for the Anthropic Messages API, the value one would set as ANTHROPIC_BASE_URL. Claude Code bots can bind the endpoint when it is set (ADR-0064).
+	AnthropicBaseUrl *string `json:"anthropicBaseUrl,omitempty"`
+
+	// AnthropicSubscriptionHeader Set when Claude Code bots with a Claude subscription send it through this gateway. The subscription token goes in Authorization and the gateway token in this header, so the gateway operator receives the subscription token. Never authorization.
+	AnthropicSubscriptionHeader *string `json:"anthropicSubscriptionHeader,omitempty"`
+
+	// AuthHeader Header that carries the token. "authorization" sends "Bearer <token>"; any other header carries the raw token.
+	AuthHeader string `json:"authHeader"`
+
 	// BaseUrl OpenAI-compatible base URL, such as http://localhost:1234/v1. Loopback hosts mean the machine that runs Docker.
 	BaseUrl string `json:"baseUrl"`
 
@@ -2714,12 +2761,24 @@ type LLMEndpoint struct {
 	BotCount  int32     `json:"botCount"`
 	CreatedAt time.Time `json:"createdAt"`
 
-	// HasApiKey Whether a write-only API key is stored. The key itself is never returned.
-	HasApiKey   bool               `json:"hasApiKey"`
-	Id          openapi_types.UUID `json:"id"`
-	Name        string             `json:"name"`
-	UpdatedAt   time.Time          `json:"updatedAt"`
-	WorkspaceId openapi_types.UUID `json:"workspaceId"`
+	// GeminiBaseUrl AI gateway base for the Gemini API, the value one would set as GOOGLE_GEMINI_BASE_URL. agy bots with a Gemini API key route can bind the endpoint when it is set.
+	GeminiBaseUrl *string `json:"geminiBaseUrl,omitempty"`
+
+	// HasApiKey Whether a write-only API key or gateway token is stored. The value itself is never returned.
+	HasApiKey bool               `json:"hasApiKey"`
+	Id        openapi_types.UUID `json:"id"`
+	Name      string             `json:"name"`
+
+	// OpenaiResponses Whether baseUrl also serves the OpenAI Responses API, which Codex bots need.
+	OpenaiResponses bool `json:"openaiResponses"`
+
+	// TokenExpiresAt When the stored token expires, if an admin entered it. Requests stop at this time until the token is replaced.
+	TokenExpiresAt *time.Time `json:"tokenExpiresAt,omitempty"`
+
+	// TokenStatus Lifetime of the stored token. none means no token, unknown means no expiry was entered, expiring means less than an hour is left.
+	TokenStatus LLMEndpointTokenStatus `json:"tokenStatus"`
+	UpdatedAt   time.Time              `json:"updatedAt"`
+	WorkspaceId openapi_types.UUID     `json:"workspaceId"`
 }
 
 // LLMEndpointList defines model for LLMEndpointList.
@@ -2731,6 +2790,9 @@ type LLMEndpointList struct {
 type LLMEndpointModelList struct {
 	Models []string `json:"models"`
 }
+
+// LLMEndpointTokenStatus Lifetime of the stored token. none means no token, unknown means no expiry was entered, expiring means less than an hour is left.
+type LLMEndpointTokenStatus string
 
 // LlmMode defines model for LlmMode.
 type LlmMode string
@@ -3180,10 +3242,13 @@ type UpdateBotMemoryRequest struct {
 
 // UpdateBotRequest defines model for UpdateBotRequest.
 type UpdateBotRequest struct {
-	AskBefore   *[]AskBeforeRule `json:"askBefore,omitempty"`
-	AvatarSeed  *string          `json:"avatarSeed,omitempty"`
-	Description *string          `json:"description,omitempty"`
-	DriverType  *DriverType      `json:"driverType,omitempty"`
+	AskBefore  *[]AskBeforeRule `json:"askBefore,omitempty"`
+	AvatarSeed *string          `json:"avatarSeed,omitempty"`
+
+	// ClearLlmEndpoint Stops routing a Claude Code, Codex or agy bot through its AI gateway. Cannot be combined with llmEndpointId; openai-compatible bots always need an endpoint.
+	ClearLlmEndpoint *bool       `json:"clearLlmEndpoint,omitempty"`
+	Description      *string     `json:"description,omitempty"`
+	DriverType       *DriverType `json:"driverType,omitempty"`
 
 	// GoogleCloudProject Google Cloud project ID used when llmProvider is google-cloud.
 	GoogleCloudProject *string `json:"googleCloudProject,omitempty"`
@@ -3191,7 +3256,7 @@ type UpdateBotRequest struct {
 	// LlmContextWindow Context window in tokens that Pi assumes for an openai-compatible model. Defaults to 32768 when unset.
 	LlmContextWindow *int32 `json:"llmContextWindow,omitempty"`
 
-	// LlmEndpointId Workspace LLM endpoint used when llmProvider is openai-compatible. Required for that provider and rejected for others.
+	// LlmEndpointId Workspace LLM endpoint. Required when llmProvider is openai-compatible. Claude Code, Codex and agy (Gemini API key) bots may route through an AI gateway that serves their protocol (ADR-0064); other providers reject it.
 	LlmEndpointId *openapi_types.UUID `json:"llmEndpointId,omitempty"`
 
 	// LlmImageInput Whether the openai-compatible model accepts images, such as desktop screenshots. Text-only models receive a note instead of the image.
@@ -3262,13 +3327,28 @@ type UpdateGuardrailRuleRequest struct {
 
 // UpdateLLMEndpointRequest defines model for UpdateLLMEndpointRequest.
 type UpdateLLMEndpointRequest struct {
-	// ApiKey Replaces the stored API key.
-	ApiKey  *string `json:"apiKey,omitempty"`
-	BaseUrl *string `json:"baseUrl,omitempty"`
+	// AnthropicBaseUrl An empty string removes the Anthropic base URL.
+	AnthropicBaseUrl *string `json:"anthropicBaseUrl,omitempty"`
+
+	// AnthropicSubscriptionHeader An empty string stops Claude subscriptions through the gateway.
+	AnthropicSubscriptionHeader *string `json:"anthropicSubscriptionHeader,omitempty"`
+
+	// ApiKey Replaces the stored API key or gateway token. Combine it with tokenExpiresAt when the new token expires.
+	ApiKey     *string `json:"apiKey,omitempty"`
+	AuthHeader *string `json:"authHeader,omitempty"`
+	BaseUrl    *string `json:"baseUrl,omitempty"`
 
 	// ClearApiKey Removes the stored API key. Cannot be combined with apiKey.
-	ClearApiKey *bool   `json:"clearApiKey,omitempty"`
-	Name        *string `json:"name,omitempty"`
+	ClearApiKey *bool `json:"clearApiKey,omitempty"`
+
+	// ClearTokenExpiresAt Removes the stored expiry. Cannot be combined with tokenExpiresAt.
+	ClearTokenExpiresAt *bool `json:"clearTokenExpiresAt,omitempty"`
+
+	// GeminiBaseUrl An empty string removes the Gemini base URL.
+	GeminiBaseUrl   *string    `json:"geminiBaseUrl,omitempty"`
+	Name            *string    `json:"name,omitempty"`
+	OpenaiResponses *bool      `json:"openaiResponses,omitempty"`
+	TokenExpiresAt  *time.Time `json:"tokenExpiresAt,omitempty"`
 }
 
 // UpdateMCPServerRequest defines model for UpdateMCPServerRequest.

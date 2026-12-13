@@ -255,6 +255,7 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 	} else {
 		cmd.Env = append(cmd.Env, "ANTHROPIC_API_KEY=botbox-placeholder")
 	}
+	cmd.Env = append(cmd.Env, claudeHelperModelEnv(req)...)
 	if req.Cli != "pi" {
 		cmd.Env = append(cmd.Env, "OPENAI_API_KEY=botbox-placeholder")
 	}
@@ -395,5 +396,21 @@ func validSummaryRequest(req *agentv1.RunCLIRequest) error {
 		return nil
 	default:
 		return status.Error(codes.InvalidArgument, "invalid summary effort")
+	}
+}
+
+// claudeHelperModelEnv points Claude Code's background, subagent and alias
+// models at the bot's model. Behind an AI gateway the defaults have other IDs
+// and usually no price, so the proxy would refuse them (ADR-0064).
+func claudeHelperModelEnv(req *agentv1.RunCLIRequest) []string {
+	if !req.PinHelperModels || req.Cli != "claude" || req.Model == "" {
+		return nil
+	}
+	return []string{
+		"ANTHROPIC_DEFAULT_OPUS_MODEL=" + req.Model,
+		"ANTHROPIC_DEFAULT_SONNET_MODEL=" + req.Model,
+		"ANTHROPIC_DEFAULT_HAIKU_MODEL=" + req.Model,
+		"ANTHROPIC_SMALL_FAST_MODEL=" + req.Model,
+		"CLAUDE_CODE_SUBAGENT_MODEL=" + req.Model,
 	}
 }

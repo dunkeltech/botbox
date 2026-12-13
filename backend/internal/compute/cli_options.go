@@ -4,7 +4,8 @@ package compute
 
 import "context"
 
-// CLIRunOptions selects a summary run of a sandbox CLI (ADR-0062). It travels
+// CLIRunOptions selects a summary run of a sandbox CLI (ADR-0062) and other
+// per-run settings that the turn preflight decides. It travels
 // in the context because every CLI variant of a driver ends in one request
 // builder; widening each RunCLI signature would add the same three fields
 // to five interfaces.
@@ -16,6 +17,10 @@ type CLIRunOptions struct {
 	SystemPrompt string
 	// Effort is low, medium, high or empty for the CLI's default.
 	Effort string
+	// PinHelperModels makes Claude Code use the bot's model for its
+	// background and subagent requests too. Behind an AI gateway, its default
+	// helper models have other IDs and usually no price (ADR-0064).
+	PinHelperModels bool
 }
 
 type cliRunOptionsKey struct{}

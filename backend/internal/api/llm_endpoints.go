@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dunkeltech/botbox/backend/internal/bots"
 	"github.com/dunkeltech/botbox/backend/internal/gen/api"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/llmendpoints"
@@ -17,6 +18,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const (
@@ -32,15 +34,133 @@ type llmEndpointRow struct {
 }
 
 func toAPILLMEndpoint(row llmEndpointRow) api.LLMEndpoint {
-	return api.LLMEndpoint{
-		Id:          fromPGUUID(row.ID),
-		WorkspaceId: fromPGUUID(row.WorkspaceID),
-		Name:        row.Name,
-		BaseUrl:     row.BaseUrl,
-		HasApiKey:   len(row.EncryptedValue) > 0,
-		BotCount:    row.BotCount,
-		CreatedAt:   row.CreatedAt.Time,
-		UpdatedAt:   row.UpdatedAt.Time,
+	hasKey := len(row.EncryptedValue) > 0
+	out := api.LLMEndpoint{
+		Id:              fromPGUUID(row.ID),
+		WorkspaceId:     fromPGUUID(row.WorkspaceID),
+		Name:            row.Name,
+		BaseUrl:         row.BaseUrl,
+		HasApiKey:       hasKey,
+		OpenaiResponses: row.OpenaiResponses,
+		AuthHeader:      row.AuthHeader,
+		BotCount:        row.BotCount,
+		CreatedAt:       row.CreatedAt.Time,
+		UpdatedAt:       row.UpdatedAt.Time,
+	}
+	if row.AnthropicBaseUrl.Valid {
+		out.AnthropicBaseUrl = &row.AnthropicBaseUrl.String
+	}
+	if row.GeminiBaseUrl.Valid {
+		out.GeminiBaseUrl = &row.GeminiBaseUrl.String
+	}
+	if row.AnthropicSubscriptionHeader.Valid {
+		out.AnthropicSubscriptionHeader = &row.AnthropicSubscriptionHeader.String
+	}
+	var expires time.Time
+	if row.TokenExpiresAt.Valid {
+		expires = row.TokenExpiresAt.Time
+		out.TokenExpiresAt = &expires
+	}
+	out.TokenStatus = api.LLMEndpointTokenStatus(llmendpoints.TokenStatus(hasKey, expires, time.Now()))
+	return out
+}
+
+// llmEndpointGateway holds the AI gateway columns of an endpoint (ADR-0064).
+type llmEndpointGateway struct {
+	anthropicBaseURL pgtype.Text
+	geminiBaseURL    pgtype.Text
+	openaiResponses  bool
+	authHeader       string
+	tokenExpiresAt   pgtype.Timestamptz
+	// subscriptionHeader carries the gateway token next to a Claude
+	// subscription; unset means subscriptions do not use this gateway.
+	subscriptionHeader pgtype.Text
+}
+
+// gatewayInput is the optional gateway part of a create or update request.
+// A nil field keeps the current value; an empty base URL removes it.
+type gatewayInput struct {
+	anthropicBaseURL *string
+	geminiBaseURL    *string
+	openaiResponses  *bool
+	authHeader       *string
+	tokenExpiresAt   *time.Time
+	clearExpiry      bool
+	// subscriptionHeader is empty to stop subscriptions through the gateway.
+	subscriptionHeader *string
+}
+
+// applyGatewayInput validates in and merges it into current. The returned
+// message is safe to show; it never contains a token.
+func applyGatewayInput(current llmEndpointGateway, in gatewayInput) (llmEndpointGateway, string) {
+	next := current
+	optionalURL := func(raw *string, field string, dst *pgtype.Text) string {
+		if raw == nil {
+			return ""
+		}
+		if strings.TrimSpace(*raw) == "" {
+			*dst = pgtype.Text{}
+			return ""
+		}
+		normalized, err := llmendpoints.NormalizeBaseURL(*raw)
+		if err != nil {
+			return field + " must be an http or https URL without credentials, query, or fragment"
+		}
+		*dst = pgtype.Text{String: normalized, Valid: true}
+		return ""
+	}
+	if msg := optionalURL(in.anthropicBaseURL, "anthropicBaseUrl", &next.anthropicBaseURL); msg != "" {
+		return next, msg
+	}
+	if msg := optionalURL(in.geminiBaseURL, "geminiBaseUrl", &next.geminiBaseURL); msg != "" {
+		return next, msg
+	}
+	if in.openaiResponses != nil {
+		next.openaiResponses = *in.openaiResponses
+	}
+	if in.authHeader != nil {
+		header, ok := llmendpoints.NormalizeAuthHeader(*in.authHeader)
+		if !ok {
+			return next, "authHeader must be a header name such as authorization or x-gateway-key; framing, proxy and provider protocol headers are not allowed"
+		}
+		next.authHeader = header
+	}
+	if in.clearExpiry && in.tokenExpiresAt != nil {
+		return next, "tokenExpiresAt and clearTokenExpiresAt cannot be combined"
+	}
+	if in.clearExpiry {
+		next.tokenExpiresAt = pgtype.Timestamptz{}
+	}
+	if in.tokenExpiresAt != nil {
+		next.tokenExpiresAt = pgtype.Timestamptz{Time: in.tokenExpiresAt.UTC(), Valid: true}
+	}
+	if next.authHeader == "" {
+		next.authHeader = llmendpoints.DefaultAuthHeader
+	}
+	if in.subscriptionHeader != nil {
+		if strings.TrimSpace(*in.subscriptionHeader) == "" {
+			next.subscriptionHeader = pgtype.Text{}
+		} else {
+			header, ok := llmendpoints.NormalizeAuthHeader(*in.subscriptionHeader)
+			// The subscription token needs Authorization for itself.
+			if !ok || header == llmendpoints.DefaultAuthHeader {
+				return next, "anthropicSubscriptionHeader must be a header name other than authorization, such as x-gateway-key"
+			}
+			next.subscriptionHeader = pgtype.Text{String: header, Valid: true}
+		}
+	}
+	if next.subscriptionHeader.Valid && !next.anthropicBaseURL.Valid {
+		return next, "anthropicSubscriptionHeader requires anthropicBaseUrl"
+	}
+	return next, ""
+}
+
+func (g llmEndpointGateway) protocols(baseURL string) llmendpoints.Protocols {
+	return llmendpoints.Protocols{
+		ChatBaseURL:      baseURL,
+		AnthropicBaseURL: g.anthropicBaseURL.String,
+		GeminiBaseURL:    g.geminiBaseURL.String,
+		Responses:        g.openaiResponses,
 	}
 }
 
@@ -86,6 +206,8 @@ func (s *server) handleListLLMEndpoints(w http.ResponseWriter, r *http.Request) 
 			LlmEndpoint: db.LlmEndpoint{
 				ID: row.ID, WorkspaceID: row.WorkspaceID, Name: row.Name, BaseUrl: row.BaseUrl,
 				EncryptedValue: row.EncryptedValue, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+				AnthropicBaseUrl: row.AnthropicBaseUrl, GeminiBaseUrl: row.GeminiBaseUrl, OpenaiResponses: row.OpenaiResponses,
+				AuthHeader: row.AuthHeader, TokenExpiresAt: row.TokenExpiresAt, AnthropicSubscriptionHeader: row.AnthropicSubscriptionHeader,
 			},
 			BotCount: row.BotCount,
 		}))
@@ -110,6 +232,14 @@ func (s *server) handleCreateLLMEndpoint(w http.ResponseWriter, r *http.Request)
 	baseURL, err := llmendpoints.NormalizeBaseURL(req.BaseUrl)
 	if err != nil {
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", err.Error())
+		return
+	}
+	gateway, msg := applyGatewayInput(llmEndpointGateway{authHeader: llmendpoints.DefaultAuthHeader}, gatewayInput{
+		anthropicBaseURL: req.AnthropicBaseUrl, geminiBaseURL: req.GeminiBaseUrl, openaiResponses: req.OpenaiResponses,
+		authHeader: req.AuthHeader, tokenExpiresAt: req.TokenExpiresAt, subscriptionHeader: req.AnthropicSubscriptionHeader,
+	})
+	if msg != "" {
+		writeError(w, s.logger, http.StatusBadRequest, "validation_error", msg)
 		return
 	}
 	wsID := fromPGUUID(ws.ID)
@@ -138,6 +268,8 @@ func (s *server) handleCreateLLMEndpoint(w http.ResponseWriter, r *http.Request)
 	row, err := q.CreateLLMEndpoint(r.Context(), db.CreateLLMEndpointParams{
 		ID: toPGUUID(endpointID), WorkspaceID: ws.ID, Name: name, BaseUrl: baseURL,
 		KekID: envelope.KeyID, WrappedDek: envelope.WrappedDEK, EncryptedValue: envelope.Ciphertext,
+		AnthropicBaseUrl: gateway.anthropicBaseURL, GeminiBaseUrl: gateway.geminiBaseURL, OpenaiResponses: gateway.openaiResponses,
+		AuthHeader: gateway.authHeader, TokenExpiresAt: gateway.tokenExpiresAt, AnthropicSubscriptionHeader: gateway.subscriptionHeader,
 	})
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -150,6 +282,8 @@ func (s *server) handleCreateLLMEndpoint(w http.ResponseWriter, r *http.Request)
 	}
 	if err := recordAudit(r.Context(), q, &wsID, &claims.Subject, "llm_endpoint.created", "llm_endpoint", &endpointID, map[string]any{
 		"name": name, "base_url": baseURL, "has_api_key": req.ApiKey != nil,
+		"anthropic_base_url": gateway.anthropicBaseURL.String, "gemini_base_url": gateway.geminiBaseURL.String,
+		"openai_responses": gateway.openaiResponses, "auth_header": gateway.authHeader, "anthropic_subscription_header": gateway.subscriptionHeader.String,
 	}); err != nil {
 		s.logger.Error("audit llm endpoint creation", "err", err)
 		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to record audit log")
@@ -217,6 +351,25 @@ func (s *server) handleUpdateLLMEndpoint(w http.ResponseWriter, r *http.Request)
 		WorkspaceID: ws.ID, ID: existing.ID, Name: existing.Name, BaseUrl: existing.BaseUrl,
 		KekID: existing.KekID, WrappedDek: existing.WrappedDek, EncryptedValue: existing.EncryptedValue,
 	}
+	gateway, msg := applyGatewayInput(llmEndpointGateway{
+		anthropicBaseURL: existing.AnthropicBaseUrl, geminiBaseURL: existing.GeminiBaseUrl, openaiResponses: existing.OpenaiResponses,
+		authHeader: existing.AuthHeader, tokenExpiresAt: existing.TokenExpiresAt, subscriptionHeader: existing.AnthropicSubscriptionHeader,
+	}, gatewayInput{
+		anthropicBaseURL: req.AnthropicBaseUrl, geminiBaseURL: req.GeminiBaseUrl, openaiResponses: req.OpenaiResponses,
+		authHeader: req.AuthHeader, tokenExpiresAt: req.TokenExpiresAt, clearExpiry: req.ClearTokenExpiresAt != nil && *req.ClearTokenExpiresAt,
+		subscriptionHeader: req.AnthropicSubscriptionHeader,
+	})
+	// The old expiry belongs to the old token. A replaced token without a
+	// new expiry, or a removed token, must not inherit it.
+	if msg == "" && req.TokenExpiresAt == nil && (clearKey || req.ApiKey != nil) {
+		gateway.tokenExpiresAt = pgtype.Timestamptz{}
+	}
+	if msg != "" {
+		writeError(w, s.logger, http.StatusBadRequest, "validation_error", msg)
+		return
+	}
+	params.AnthropicBaseUrl, params.GeminiBaseUrl, params.OpenaiResponses = gateway.anthropicBaseURL, gateway.geminiBaseURL, gateway.openaiResponses
+	params.AuthHeader, params.TokenExpiresAt, params.AnthropicSubscriptionHeader = gateway.authHeader, gateway.tokenExpiresAt, gateway.subscriptionHeader
 	if req.Name != nil {
 		name, nameOK := validLLMEndpointName(*req.Name)
 		if !nameOK {
@@ -232,6 +385,20 @@ func (s *server) handleUpdateLLMEndpoint(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		params.BaseUrl = baseURL
+	}
+	// Bound bots would fail closed on their next request, so the endpoint
+	// must keep serving their protocols until they are moved.
+	providers, err := q.ListBotProvidersUsingLLMEndpoint(r.Context(), db.ListBotProvidersUsingLLMEndpointParams{WorkspaceID: ws.ID, LlmEndpointID: existing.ID})
+	if err != nil {
+		s.logger.Error("list llm endpoint bot providers", "err", err)
+		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to update LLM endpoint")
+		return
+	}
+	for _, provider := range providers {
+		if _, served := gateway.protocols(params.BaseUrl).BaseURL(bots.GatewayProtocolFor(provider)); !served {
+			writeError(w, s.logger, http.StatusConflict, "llm_endpoint.in_use", "bots still use a protocol that this change removes")
+			return
+		}
 	}
 	wsID := fromPGUUID(ws.ID)
 	switch {
@@ -270,6 +437,8 @@ func (s *server) handleUpdateLLMEndpoint(w http.ResponseWriter, r *http.Request)
 	}
 	if err := recordAudit(r.Context(), q, &wsID, &claims.Subject, "llm_endpoint.updated", "llm_endpoint", &endpointID, map[string]any{
 		"name": row.Name, "base_url": row.BaseUrl, "api_key": keyChange,
+		"anthropic_base_url": row.AnthropicBaseUrl.String, "gemini_base_url": row.GeminiBaseUrl.String,
+		"openai_responses": row.OpenaiResponses, "auth_header": row.AuthHeader, "anthropic_subscription_header": row.AnthropicSubscriptionHeader.String,
 	}); err != nil {
 		s.logger.Error("audit llm endpoint update", "err", err)
 		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to record audit log")
@@ -381,7 +550,7 @@ func (s *server) handleListLLMEndpointModels(w http.ResponseWriter, r *http.Requ
 	ctx, cancel := context.WithTimeout(r.Context(), llmEndpointModelsTimeout)
 	defer cancel()
 	baseURL := llmendpoints.TranslateLoopback(row.BaseUrl, s.llmEndpointLoopbackAlias)
-	models, err := llmendpoints.ListModels(ctx, s.llmEndpointClient, baseURL, key)
+	models, err := llmendpoints.ListModels(ctx, s.llmEndpointClient, baseURL, key, row.AuthHeader)
 	if err != nil {
 		// Upstream bodies and transport errors can echo the key or internal
 		// addresses, so only the endpoint ID is logged.

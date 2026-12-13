@@ -41,6 +41,7 @@ import type {
   AvatarMood,
   Bot,
   DriverType,
+  LLMEndpoint,
   SummaryEffort,
   WorkspaceSummary,
 } from '@/types/api';
@@ -62,6 +63,24 @@ const AGENT_ALIASES: Record<string, string> = {
 };
 const GOOGLE_CLOUD_PROJECT_RE = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
 const OPENAI_COMPATIBLE = 'openai-compatible';
+
+/**
+ * Whether endpoint serves the protocol that provider's CLI speaks, so the bot
+ * can route through it as an AI gateway (ADR-0064). Other agents never do.
+ */
+function gatewayServes(endpoint: LLMEndpoint, provider: string): boolean {
+  switch (provider) {
+    case 'anthropic':
+      return !!endpoint.anthropicBaseUrl;
+    case 'openai':
+      return endpoint.openaiResponses;
+    case 'google':
+      return !!endpoint.geminiBaseUrl;
+    default:
+      return false;
+  }
+}
+const GATEWAY_AGENTS = new Set(['anthropic', 'openai', 'google']);
 const MIN_CONTEXT_WINDOW = 2048;
 const MAX_CONTEXT_WINDOW = 2000000;
 const STANDARD_LANGUAGES = ['en', 'de', 'fr'] as const;
@@ -168,16 +187,20 @@ export function BotBuilderForm({
   const nativeACP = llmProvider === 'google-acp';
   const googleCloud = llmProvider === 'google-cloud';
   const endpointBot = llmProvider === OPENAI_COMPATIBLE;
+  const gatewayAgent = GATEWAY_AGENTS.has(llmProvider);
+  const gatewayBound = gatewayAgent && llmEndpointId !== '';
+  // Pi needs an endpoint; a gateway-bound agent picks models from its gateway.
+  const usesEndpointModels = endpointBot || gatewayBound;
   const endpointsQuery = useQuery({
     queryKey: ['bot-builder-llm-endpoints', workspace.id],
     queryFn: () => listLLMEndpoints(workspace.id),
-    enabled: canEdit && endpointBot,
+    enabled: canEdit && (endpointBot || gatewayAgent),
     retry: false,
   });
   const endpointModelsQuery = useQuery({
     queryKey: ['bot-builder-llm-endpoint-models', workspace.id, llmEndpointId],
     queryFn: () => listLLMEndpointModels(workspace.id, llmEndpointId),
-    enabled: canEdit && endpointBot && llmEndpointId !== '',
+    enabled: canEdit && usesEndpointModels && llmEndpointId !== '',
     retry: false,
   });
   const priceProvider = nativeACP || googleCloud ? 'google' : llmProvider;
@@ -190,7 +213,7 @@ export function BotBuilderForm({
     .sort((a, b) => a.localeCompare(b));
   // Endpoint bots may only save priced models, but the endpoint's own list
   // shows which models still need a price.
-  const endpointModels = endpointBot
+  const endpointModels = usesEndpointModels
     ? Array.from(
         new Set([...(endpointModelsQuery.data?.models ?? []), ...pricedModels]),
       ).sort((a, b) => a.localeCompare(b))
@@ -199,6 +222,12 @@ export function BotBuilderForm({
     (model) => !pricedModels.includes(model),
   );
   const endpointList = endpointsQuery.data?.endpoints ?? [];
+  const gatewayList = endpointList.filter((endpoint) =>
+    gatewayServes(endpoint, llmProvider),
+  );
+  // Keep a saved binding selectable even if the list has not loaded yet.
+  const showGatewaySelect =
+    gatewayAgent && (gatewayList.length > 0 || llmEndpointId !== '');
   const trimmedContextWindow = contextWindow.trim();
   const contextWindowValid =
     !endpointBot ||
@@ -207,10 +236,11 @@ export function BotBuilderForm({
       Number(trimmedContextWindow) >= MIN_CONTEXT_WINDOW &&
       Number(trimmedContextWindow) <= MAX_CONTEXT_WINDOW);
   const endpointSettingsChanged =
-    endpointBot &&
-    (llmEndpointId !== savedEndpoint.endpointId ||
-      trimmedContextWindow !== savedEndpoint.contextWindow ||
-      imageInput !== savedEndpoint.imageInput);
+    (endpointBot &&
+      (llmEndpointId !== savedEndpoint.endpointId ||
+        trimmedContextWindow !== savedEndpoint.contextWindow ||
+        imageInput !== savedEndpoint.imageInput)) ||
+    (gatewayAgent && llmEndpointId !== savedEndpoint.endpointId);
   const keepsSavedModel =
     mode === 'edit' &&
     llmProvider === savedModel.provider &&
@@ -250,14 +280,16 @@ export function BotBuilderForm({
       : endpointModelsQuery.isError
         ? t('endpointModelsError')
         : endpointModelsUnpriced.length > 0
-          ? t('endpointModelNeedsPrice')
+          ? gatewayBound
+            ? t('gatewayModelNeedsPrice', { provider: priceProvider })
+            : t('endpointModelNeedsPrice')
           : modelHelp;
   // agy over ACP has no effort setting, and endpoints do not advertise
   // reasoning support (ADR-0062).
   const summaryEffortAvailable = !endpointBot && !nativeACP;
   // Summary models come from the same priced list as the bot's own model,
   // because the bot's CLI runs the summary with the bot's credential.
-  const summaryModels = endpointBot
+  const summaryModels = usesEndpointModels
     ? endpointModels.filter((model) => pricedModels.includes(model))
     : pricedModels;
   const keepsSavedSummary =
@@ -280,7 +312,14 @@ export function BotBuilderForm({
           ? { llmContextWindow: Number(trimmedContextWindow) }
           : {}),
       }
-    : {};
+    : gatewayBound
+      ? { llmEndpointId }
+      : {};
+  // Only an update can drop a saved gateway; a new bot simply has none.
+  const clearGateway =
+    gatewayAgent && llmEndpointId === '' && savedEndpoint.endpointId !== ''
+      ? { clearLlmEndpoint: true }
+      : {};
 
   const hasCustomLanguage = !STANDARD_LANGUAGES.includes(
     replyLanguage as (typeof STANDARD_LANGUAGES)[number],
@@ -334,6 +373,7 @@ export function BotBuilderForm({
                   ? { googleCloudProject: trimmedGoogleCloudProject }
                   : {}),
                 ...endpointFields,
+                ...clearGateway,
               }
             : {}),
           ...summaryFields,
@@ -631,7 +671,40 @@ export function BotBuilderForm({
             </Select>
           ) : null}
 
-          {endpointBot ? (
+          {showGatewaySelect ? (
+            <Select
+              label={t('gatewayLabel')}
+              helperText={t('gatewayHelp')}
+              value={llmEndpointId}
+              disabled={!canEdit}
+              onChange={(event) => {
+                setLlmEndpointId(event.target.value);
+                setLlmModel(
+                  event.target.value === savedEndpoint.endpointId &&
+                    llmProvider === savedModel.provider
+                    ? savedModel.model
+                    : '',
+                );
+              }}
+            >
+              <option value="">{t('gatewayDirect')}</option>
+              {llmEndpointId !== '' &&
+              !gatewayList.some((endpoint) => endpoint.id === llmEndpointId) ? (
+                <option value={llmEndpointId} disabled>
+                  {endpointList.find(
+                    (endpoint) => endpoint.id === llmEndpointId,
+                  )?.name ?? llmEndpointId}
+                </option>
+              ) : null}
+              {gatewayList.map((endpoint) => (
+                <option key={endpoint.id} value={endpoint.id}>
+                  {endpoint.name}
+                </option>
+              ))}
+            </Select>
+          ) : null}
+
+          {usesEndpointModels ? (
             <Select
               label={t('modelLabel')}
               helperText={endpointModelHelp}

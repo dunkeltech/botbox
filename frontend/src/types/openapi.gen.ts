@@ -2773,7 +2773,7 @@ export interface components {
       googleCloudProject?: string;
       /**
        * Format: uuid
-       * @description Workspace LLM endpoint used when llmProvider is openai-compatible. Required for that provider and rejected for others.
+       * @description Workspace LLM endpoint. Required when llmProvider is openai-compatible. Claude Code, Codex and agy (Gemini API key) bots may route through an AI gateway that serves their protocol (ADR-0064); other providers reject it.
        */
       llmEndpointId?: string;
       /**
@@ -2818,8 +2818,24 @@ export interface components {
       name: string;
       /** @description OpenAI-compatible base URL, such as http://localhost:1234/v1. Loopback hosts mean the machine that runs Docker. */
       baseUrl: string;
-      /** @description Whether a write-only API key is stored. The key itself is never returned. */
+      /** @description Whether a write-only API key or gateway token is stored. The value itself is never returned. */
       hasApiKey: boolean;
+      /** @description AI gateway base for the Anthropic Messages API, the value one would set as ANTHROPIC_BASE_URL. Claude Code bots can bind the endpoint when it is set (ADR-0064). */
+      anthropicBaseUrl?: string;
+      /** @description AI gateway base for the Gemini API, the value one would set as GOOGLE_GEMINI_BASE_URL. agy bots with a Gemini API key route can bind the endpoint when it is set. */
+      geminiBaseUrl?: string;
+      /** @description Whether baseUrl also serves the OpenAI Responses API, which Codex bots need. */
+      openaiResponses: boolean;
+      /** @description Header that carries the token. "authorization" sends "Bearer <token>"; any other header carries the raw token. */
+      authHeader: string;
+      /**
+       * Format: date-time
+       * @description When the stored token expires, if an admin entered it. Requests stop at this time until the token is replaced.
+       */
+      tokenExpiresAt?: string;
+      tokenStatus: components['schemas']['LLMEndpointTokenStatus'];
+      /** @description Set when Claude Code bots with a Claude subscription send it through this gateway. The subscription token goes in Authorization and the gateway token in this header, so the gateway operator receives the subscription token. Never authorization. */
+      anthropicSubscriptionHeader?: string;
       /**
        * Format: int32
        * @description Number of bots that use this endpoint.
@@ -2830,22 +2846,49 @@ export interface components {
       /** Format: date-time */
       updatedAt: string;
     };
+    /**
+     * @description Lifetime of the stored token. none means no token, unknown means no expiry was entered, expiring means less than an hour is left.
+     * @enum {string}
+     */
+    LLMEndpointTokenStatus:
+      'none' | 'unknown' | 'valid' | 'expiring' | 'expired';
     LLMEndpointList: {
       endpoints: components['schemas']['LLMEndpoint'][];
     };
     CreateLLMEndpointRequest: {
       name: string;
       baseUrl: string;
-      /** @description Optional write-only API key, sent upstream as a bearer token. */
+      /** @description Optional write-only API key or gateway token, sent upstream in authHeader. */
       apiKey?: string;
+      anthropicBaseUrl?: string;
+      geminiBaseUrl?: string;
+      openaiResponses?: boolean;
+      /** @description Header for the token. Defaults to authorization (bearer). Hop-by-hop, framing and provider protocol headers are rejected. */
+      authHeader?: string;
+      /** Format: date-time */
+      tokenExpiresAt?: string;
+      /** @description Allows Claude subscriptions through the gateway; the gateway token then travels in this header. Requires anthropicBaseUrl and must not be authorization. */
+      anthropicSubscriptionHeader?: string;
     };
     UpdateLLMEndpointRequest: {
       name?: string;
       baseUrl?: string;
-      /** @description Replaces the stored API key. */
+      /** @description Replaces the stored API key or gateway token. Combine it with tokenExpiresAt when the new token expires. */
       apiKey?: string;
       /** @description Removes the stored API key. Cannot be combined with apiKey. */
       clearApiKey?: boolean;
+      /** @description An empty string removes the Anthropic base URL. */
+      anthropicBaseUrl?: string;
+      /** @description An empty string removes the Gemini base URL. */
+      geminiBaseUrl?: string;
+      openaiResponses?: boolean;
+      authHeader?: string;
+      /** Format: date-time */
+      tokenExpiresAt?: string;
+      /** @description Removes the stored expiry. Cannot be combined with tokenExpiresAt. */
+      clearTokenExpiresAt?: boolean;
+      /** @description An empty string stops Claude subscriptions through the gateway. */
+      anthropicSubscriptionHeader?: string;
     };
     LLMEndpointModelList: {
       models: string[];
@@ -2862,7 +2905,7 @@ export interface components {
       googleCloudProject?: string;
       /**
        * Format: uuid
-       * @description Workspace LLM endpoint used when llmProvider is openai-compatible. Required for that provider and rejected for others.
+       * @description Workspace LLM endpoint. Required when llmProvider is openai-compatible. Claude Code, Codex and agy (Gemini API key) bots may route through an AI gateway that serves their protocol (ADR-0064); other providers reject it.
        */
       llmEndpointId?: string;
       /**
@@ -2892,9 +2935,11 @@ export interface components {
       googleCloudProject?: string;
       /**
        * Format: uuid
-       * @description Workspace LLM endpoint used when llmProvider is openai-compatible. Required for that provider and rejected for others.
+       * @description Workspace LLM endpoint. Required when llmProvider is openai-compatible. Claude Code, Codex and agy (Gemini API key) bots may route through an AI gateway that serves their protocol (ADR-0064); other providers reject it.
        */
       llmEndpointId?: string;
+      /** @description Stops routing a Claude Code, Codex or agy bot through its AI gateway. Cannot be combined with llmEndpointId; openai-compatible bots always need an endpoint. */
+      clearLlmEndpoint?: boolean;
       /**
        * Format: int32
        * @description Context window in tokens that Pi assumes for an openai-compatible model. Defaults to 32768 when unset.
@@ -9485,7 +9530,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Registered OpenAI-compatible model endpoints. API keys are never returned. */
+      /** @description Registered model endpoints and AI gateways. Tokens are never returned. */
       200: {
         headers: {
           [name: string]: unknown;
@@ -9658,7 +9703,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description LLM endpoint updated. Bots use the new URL and key on their next model request. */
+      /** @description LLM endpoint updated. Bots use the new URLs and token on their next model request. */
       200: {
         headers: {
           [name: string]: unknown;

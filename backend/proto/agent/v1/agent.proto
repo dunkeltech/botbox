@@ -196,6 +196,12 @@ message RunCLIRequest {
  // effort is low, medium or high in summary mode, or empty for the CLI's
  // default.
  string effort = 13;
+ // pin_helper_models makes Claude Code use model for its background and
+ // subagent requests too. Behind an AI gateway its default helper models
+ // have other IDs and usually no price, so the proxy would refuse them
+ // (ADR-0064). An older agent ignores the field and those requests fail
+ // closed at admission.
+ bool pin_helper_models = 14;
 }
 message RunCLIResponse {
  bytes data = 1;

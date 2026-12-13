@@ -29,16 +29,29 @@ func (h *proxyHandler) resolveUpstream(w http.ResponseWriter, r *http.Request, r
 		writeError(w, logger, http.StatusServiceUnavailable, "plan_unavailable", "ChatGPT plan is temporarily unavailable")
 		return nil, nil
 	}
-	keyless := provider == ProviderOpenAICompatible && cfg != nil && cfg.AuthKind == AuthKindNone
+	keyless := cfg != nil && cfg.Gateway && cfg.AuthKind == AuthKindNone
 	if err != nil || cfg == nil || (cfg.SecretValue == "" && !keyless) || (cfg.AuthKind == AuthKindNone && !keyless) {
 		h.audit(route, "blocked")
 		writeError(w, logger, http.StatusForbidden, "forbidden", "provider credential not configured")
 		return nil, nil
 	}
-	if provider == ProviderOpenAICompatible && (h.options.EndpointClient == nil || (cfg.AuthKind != AuthKindNone && cfg.AuthKind != AuthKindBearer)) {
+	if (provider == ProviderOpenAICompatible || cfg.Gateway) && !h.gatewayConfigAllowed(provider, cfg) {
 		h.audit(route, "blocked")
 		writeError(w, logger, http.StatusForbidden, "forbidden", "LLM endpoint is unavailable")
 		return nil, nil
+	}
+	if cfg.Gateway {
+		if !cfg.TokenExpiresAt.IsZero() && !h.options.Now().Before(cfg.TokenExpiresAt) {
+			h.audit(route, "blocked")
+			writeError(w, logger, http.StatusUnauthorized, "llm_endpoint.token_expired", "the AI gateway token has expired; a workspace admin must replace it")
+			return nil, nil
+		}
+		if r.Method != http.MethodPost || !meteredPath(provider, upstreamPath) {
+			// Model listing and vendor admin APIs stay closed to the sandbox.
+			h.audit(route, "blocked")
+			writeError(w, logger, http.StatusForbidden, "forbidden", "unsupported AI gateway request")
+			return nil, nil
+		}
 	}
 	if planRoute && cfg.AuthKind != AuthKindOpenAIPlan {
 		h.audit(route, "blocked")
@@ -66,14 +79,14 @@ func (h *proxyHandler) resolveUpstream(w http.ResponseWriter, r *http.Request, r
 	}
 	// Workspace LLM endpoints may use plain HTTP on a private network; their
 	// dialer, not the scheme, keeps them away from metadata and control-plane hosts.
-	if h.usingSafeClient && provider != ProviderOpenAICompatible && !strings.EqualFold(targetBase.Scheme, "https") {
+	if h.usingSafeClient && !cfg.Gateway && !strings.EqualFold(targetBase.Scheme, "https") {
 		h.audit(route, "blocked")
 		writeError(w, logger, http.StatusForbidden, "forbidden", "upstream URL must use HTTPS")
 		return nil, nil
 	}
 
 	targetURL := *targetBase
-	targetURL.Path = strings.TrimRight(targetBase.Path, "/") + upstreamPath
+	targetURL.Path = strings.TrimRight(targetBase.Path, "/") + gatewayPath(cfg, provider, upstreamPath)
 	targetURL.RawQuery = r.URL.RawQuery
 	if provider == ProviderGoogle && r.URL.Query().Has("key") {
 		// Google also accepts the API key as a query parameter. Only the
@@ -218,4 +231,34 @@ func (h *proxyHandler) admitRequest(ctx context.Context, w http.ResponseWriter, 
 		return nil, false
 	}
 	return settle, true
+}
+
+// gatewayConfigAllowed checks that a workspace endpoint config can only use
+// the credential kinds the endpoint resolver produces. A Claude subscription
+// token may only reach a gateway on the Anthropic route, next to the
+// gateway's own token.
+func (h *proxyHandler) gatewayConfigAllowed(provider string, cfg *SecretConfig) bool {
+	if !cfg.Gateway || h.options.EndpointClient == nil {
+		return false
+	}
+	switch cfg.AuthKind {
+	case AuthKindNone, AuthKindGatewayToken:
+		return true
+	case AuthKindClaudeOAuth:
+		return provider == ProviderAnthropic && cfg.GatewayToken != "" && cfg.AuthHeader != "" && !strings.EqualFold(cfg.AuthHeader, "authorization")
+	default:
+		return false
+	}
+}
+
+// gatewayPath maps a proxy path to the gateway. The OpenAI route keeps the
+// /v1 of OPENAI_BASE_URL in its path, while a gateway's base URL already
+// ends where OPENAI_BASE_URL would, so /v1/responses becomes /responses. The
+// Anthropic and Gemini routes append like ANTHROPIC_BASE_URL and
+// GOOGLE_GEMINI_BASE_URL do.
+func gatewayPath(cfg *SecretConfig, provider, path string) string {
+	if cfg.Gateway && provider == ProviderOpenAI {
+		return strings.TrimPrefix(path, "/v1")
+	}
+	return path
 }

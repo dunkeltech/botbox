@@ -137,7 +137,7 @@ func TestListModelsReturnsSortedValidIDsAndSendsKeyAsBearer(t *testing.T) {
 			{"id":"qwen2.5-coder:7b"},{"id":"bad model"},{"id":""},{"object":"model"}]}`)
 	}))
 	defer srv.Close()
-	models, err := ListModels(context.Background(), testClient(), srv.URL+"/v1", "sk-local-secret")
+	models, err := ListModels(context.Background(), testClient(), srv.URL+"/v1", "sk-local-secret", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestListModelsWithoutKeySendsNoAuthorization(t *testing.T) {
 		_, _ = fmt.Fprint(w, `{"data":[{"id":"llama-3.3-70b"}]}`)
 	}))
 	defer srv.Close()
-	if models, err := ListModels(context.Background(), testClient(), srv.URL+"/v1", ""); err != nil || len(models) != 1 {
+	if models, err := ListModels(context.Background(), testClient(), srv.URL+"/v1", "", ""); err != nil || len(models) != 1 {
 		t.Fatalf("models=%v err=%v", models, err)
 	}
 }
@@ -171,7 +171,7 @@ func TestListModelsCapsTheList(t *testing.T) {
 		_, _ = fmt.Fprintf(w, `{"data":[%s]}`, strings.Join(ids, ","))
 	}))
 	defer srv.Close()
-	models, err := ListModels(context.Background(), testClient(), srv.URL, "")
+	models, err := ListModels(context.Background(), testClient(), srv.URL, "", "")
 	if err != nil || len(models) != MaxModels {
 		t.Fatalf("len=%d err=%v", len(models), err)
 	}
@@ -202,7 +202,7 @@ func TestListModelsFailuresHideUpstreamDetails(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			srv := httptest.NewServer(tt.handler)
 			defer srv.Close()
-			models, err := ListModels(context.Background(), testClient(), srv.URL, secret)
+			models, err := ListModels(context.Background(), testClient(), srv.URL, secret, "")
 			if !errors.Is(err, ErrUnreachable) || models != nil {
 				t.Fatalf("models=%v err=%v", models, err)
 			}
@@ -225,12 +225,12 @@ func TestListModelsHonorsTimeoutAndCancellation(t *testing.T) {
 	defer close(release)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := ListModels(ctx, testClient(), srv.URL, ""); !errors.Is(err, context.Canceled) {
+	if _, err := ListModels(ctx, testClient(), srv.URL, "", ""); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled: err=%v", err)
 	}
 	ctx, cancel = context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancel()
-	if _, err := ListModels(ctx, testClient(), srv.URL, ""); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := ListModels(ctx, testClient(), srv.URL, "", ""); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("deadline: err=%v", err)
 	}
 }
@@ -241,10 +241,10 @@ func TestListModelsRefusesControlPlaneAndMetadataTargets(t *testing.T) {
 	}))
 	defer srv.Close()
 	_, port, _ := strings.Cut(strings.TrimPrefix(srv.URL, "http://127.0.0.1"), ":")
-	if _, err := ListModels(context.Background(), testClient(netguard.HostPort{Host: "localhost", Port: port}), srv.URL, ""); !errors.Is(err, ErrUnreachable) {
+	if _, err := ListModels(context.Background(), testClient(netguard.HostPort{Host: "localhost", Port: port}), srv.URL, "", ""); !errors.Is(err, ErrUnreachable) {
 		t.Fatalf("control plane: err=%v", err)
 	}
-	if _, err := ListModels(context.Background(), testClient(), "http://169.254.169.254", ""); !errors.Is(err, ErrUnreachable) {
+	if _, err := ListModels(context.Background(), testClient(), "http://169.254.169.254", "", ""); !errors.Is(err, ErrUnreachable) {
 		t.Fatalf("metadata: err=%v", err)
 	}
 }

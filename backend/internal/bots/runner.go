@@ -30,6 +30,34 @@ const (
 	MaxEndpointContextWindow = 2000000
 )
 
+// Protocols that a workspace LLM endpoint can serve. Pi always speaks
+// OpenAI Chat Completions; the other runners keep their native protocol when
+// they route through an AI gateway, so the CLI does not notice (ADR-0064).
+const (
+	GatewayProtocolOpenAIChat      = "openai-chat"
+	GatewayProtocolAnthropic       = "anthropic"
+	GatewayProtocolOpenAIResponses = "openai-responses"
+	GatewayProtocolGemini          = "gemini"
+)
+
+// GatewayProtocolFor returns the protocol that provider's runner needs from a
+// bound LLM endpoint, or "" when the provider cannot use one. agy over ACP and
+// with Google Cloud authentication talk to Google directly and stay excluded.
+func GatewayProtocolFor(provider string) string {
+	switch provider {
+	case OpenAICompatibleProvider:
+		return GatewayProtocolOpenAIChat
+	case "anthropic", "claude":
+		return GatewayProtocolAnthropic
+	case "openai", "codex":
+		return GatewayProtocolOpenAIResponses
+	case "google", "agy":
+		return GatewayProtocolGemini
+	default:
+		return ""
+	}
+}
+
 // RunnerForProvider maps saved provider names and existing CLI aliases to a
 // sandbox executable and the canonical provider identifier used for pricing and metering.
 func RunnerForProvider(provider string) (cli, upstream string) {

@@ -429,15 +429,21 @@ type Invitation struct {
 }
 
 type LlmEndpoint struct {
-	ID             pgtype.UUID        `json:"id"`
-	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
-	Name           string             `json:"name"`
-	BaseUrl        string             `json:"base_url"`
-	KekID          string             `json:"kek_id"`
-	WrappedDek     []byte             `json:"wrapped_dek"`
-	EncryptedValue []byte             `json:"encrypted_value"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	ID                          pgtype.UUID        `json:"id"`
+	WorkspaceID                 pgtype.UUID        `json:"workspace_id"`
+	Name                        string             `json:"name"`
+	BaseUrl                     string             `json:"base_url"`
+	KekID                       string             `json:"kek_id"`
+	WrappedDek                  []byte             `json:"wrapped_dek"`
+	EncryptedValue              []byte             `json:"encrypted_value"`
+	CreatedAt                   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                   pgtype.Timestamptz `json:"updated_at"`
+	AnthropicBaseUrl            pgtype.Text        `json:"anthropic_base_url"`
+	GeminiBaseUrl               pgtype.Text        `json:"gemini_base_url"`
+	OpenaiResponses             bool               `json:"openai_responses"`
+	AuthHeader                  string             `json:"auth_header"`
+	TokenExpiresAt              pgtype.Timestamptz `json:"token_expires_at"`
+	AnthropicSubscriptionHeader pgtype.Text        `json:"anthropic_subscription_header"`
 }
 
 type LlmGuardrailEvent struct {

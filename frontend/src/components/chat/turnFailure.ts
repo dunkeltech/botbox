@@ -24,6 +24,7 @@ const turnFailureKeys: Record<string, string> = {
   'engine.output_limit_exceeded': 'outputLimitExceeded',
   'engine.guardrail_blocked': 'guardrailBlocked',
   'engine.usage_reconciliation_required': 'usageReconciliationRequired',
+  'engine.gateway_token_expired': 'gatewayTokenExpired',
   'engine.interrupted': 'turnInterrupted',
   budget_exceeded: 'budgetExceeded',
   'engine.control_held': 'computerControlled',

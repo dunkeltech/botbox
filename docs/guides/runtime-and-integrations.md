@@ -296,6 +296,70 @@ out of memory ends the turn with a provider error. Rebuild
 `make sandbox-image proxy-image` after updating. Existing egress workers are
 replaced when their bot computer starts.
 
+### Company AI gateways
+
+Many companies offer one AI gateway for all models, authenticated with a token
+that their own tool hands out. Register the gateway once and route Claude
+Code, Codex, Pi, and agy (Gemini API key) bots through it. The CLIs keep
+talking to the bot's egress proxy; the proxy sends their requests to the
+gateway and adds the token. See
+[ADR-0064](../adr/0064-ai-gateways-with-token-authentication.md).
+
+1. **Get a token** with your company's tool. Note when it expires.
+2. **Register the gateway.** Under **Workspace settings → Integrations → LLM
+   endpoints and AI gateways**, an owner or admin adds:
+   - **Base URL**: the OpenAI-compatible base, for example
+     `https://gateway.example.com/v1`. Pi uses it for Chat Completions.
+   - **API key or gateway token**: the token. It is write-only.
+   - **Token header**: empty for `Authorization: Bearer <token>`, or the
+     header your gateway expects, for example `x-gateway-key`.
+   - **Token expires at**: optional. Bots stop sending requests at this time
+     and show that the token must be replaced.
+   - **Anthropic base URL**: the value you would set as `ANTHROPIC_BASE_URL`
+     for Claude Code. Often the same as the base URL.
+   - **Gemini base URL**: the value you would set as `GOOGLE_GEMINI_BASE_URL`
+     for agy, if the gateway serves the Gemini API.
+   - **The base URL also serves the OpenAI Responses API**: turn it on if
+     Codex works against the gateway.
+   - **Test connection** lists the gateway's models with the token.
+3. **Price the models.** Under **Workspace settings → Budgets & model
+   prices**, add the gateway's model IDs under the provider of the bot's
+   agent: `anthropic` for Claude Code, `openai` for Codex, `google` for agy,
+   `openai-compatible` for Pi. Bot computers need a price before they start,
+   and a monetary budget needs a price for every requested model.
+4. **Configure the bot.** Under **Bot settings → General**, pick the agent,
+   then the gateway under **AI gateway**, then a priced model from the
+   gateway's list. Choose **Direct to the provider** to remove the gateway.
+5. **Replace the token** when it expires: **Edit** the gateway, paste the new
+   token under **New API key or gateway token**, and set the new expiry. A new
+   token without an expiry forgets the old one.
+
+**Claude subscriptions through the gateway.** Some gateways accept Claude Code
+with a Pro/Max login when the gateway token travels in its own header. Fill in
+the **Anthropic base URL** and enter that header, for example `x-gateway-key`,
+under **Token header for Claude subscriptions**. The normal **Token header**
+can stay empty for bearer API traffic. Bots with a Claude subscription secret
+(`llm-anthropic-oauth`) then send the login in `Authorization` and the gateway
+token in the subscription header. The gateway
+operator receives the subscription token, so only allow this for gateways you
+trust. Subscription usage keeps Claude's own model IDs and needs no price
+unless you count subscription usage toward budgets.
+
+**What changes for a bot.**
+
+- A bot bound to a gateway never uses the workspace's or its own vendor keys.
+  A request on a protocol the gateway does not serve fails instead of going
+  to the vendor.
+- The worker forwards only model requests. Model listing and admin APIs of
+  the gateway stay closed to the bot.
+- Claude Code in API key mode uses the bot's model for its background and
+  subagent requests too, so it does not call unpriced helper models.
+- A rejected token shows as `llm_endpoint.token_rejected` in the CLI output; an
+  expired token ends the turn with a hint to replace it.
+
+Rebuild `make sandbox-image proxy-image` after updating and restart bot
+computers.
+
 ### Deterministic engine doubles
 
 `backend/internal/engine/enginetest` provides a scripted HTTP provider and a fake

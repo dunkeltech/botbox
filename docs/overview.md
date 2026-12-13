@@ -49,7 +49,7 @@ Roles apply within a single workspace. This table covers common operations.
 | Stop or force-stop a running turn in an accessible chat or thread | Own DMs / own groups | Own DMs / own groups | Own DMs / own groups | No |
 | Manage bots, pause/resume, force-stop runtime turns, and manage credentials | Any bot | Any bot | Own bots | No |
 | Reset a bot's CLI session in an accessible chat | Any bot in the chat | Any bot in the chat | Own bots in the chat | No |
-| Manage workspace secrets, budgets, GitLab and Gitea instances, MCP servers, LLM endpoints, and guardrails | Yes | Yes | No | No |
+| Manage workspace secrets, budgets, GitLab and Gitea instances, MCP servers, LLM endpoints and AI gateways, and guardrails | Yes | Yes | No | No |
 | Manage inter-sandbox HTTP grants and decide sandbox access requests | Yes | Yes | No | No |
 | View workspace audit logs | Yes | Yes | No | No |
 | Reconcile unresolved usage (subscription or metered) | Yes | Yes | No | No |
@@ -61,6 +61,13 @@ Roles apply within a single workspace. This table covers common operations.
   Owners, admins, and members can list an endpoint's models to configure a
   bot. Endpoints may point at private addresses, so only owners and admins
   register them. See [ADR-0059](adr/0059-openai-compatible-llm-endpoints.md).
+- An LLM endpoint can also be a company AI gateway. Claude Code, Codex, and
+  agy bots with a Gemini API key can route through it; the egress proxy adds
+  the gateway token, and the CLI keeps its usual proxy route. A bound bot
+  never falls back to vendor credentials. Only owners and admins can store
+  gateway tokens or allow Claude subscriptions through a gateway, which then
+  receives the subscription token. Bot managers choose the gateway for their
+  bots. See [ADR-0064](adr/0064-ai-gateways-with-token-authentication.md).
 - Bot managers can set a token for each authenticated MCP server under the
   bot's MCP proxy settings. The bot uses its own token when set and inherits the
   workspace token when the override is cleared.

@@ -623,3 +623,47 @@ func TestAgyGoogleCloudUsesADCEndpointsAndRejectsInvalidInputs(t *testing.T) {
 		t.Fatalf("agy google-cloud started without HTTP_PROXY: %v", err)
 	}
 }
+
+func TestClaudeHelperModelsArePinnedOnlyWhenRequested(t *testing.T) {
+	home := t.TempDir()
+	binary := filepath.Join(home, "fake-claude")
+	script := `#!/bin/sh
+cat >/dev/null
+printf '{"type":"assistant","message":{"content":[{"type":"text","text":"haiku=%s sonnet=%s opus=%s fast=%s sub=%s"}]}}\n' \
+  "${ANTHROPIC_DEFAULT_HAIKU_MODEL:-unset}" "${ANTHROPIC_DEFAULT_SONNET_MODEL:-unset}" "${ANTHROPIC_DEFAULT_OPUS_MODEL:-unset}" \
+  "${ANTHROPIC_SMALL_FAST_MODEL:-unset}" "${CLAUDE_CODE_SUBAGENT_MODEL:-unset}"
+`
+	//nolint:gosec // executable fixture owned by this test
+	if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	// A host value must not leak into an unpinned run either.
+	t.Setenv("ANTHROPIC_DEFAULT_HAIKU_MODEL", "host-model-must-not-enter-sandbox")
+	server := agent.NewServerWithOptions(agent.ServerOptions{HomeDir: home, CLIBinaries: map[string]string{"claude": binary}})
+	output := func(req *agentv1.RunCLIRequest) string {
+		t.Helper()
+		stream := &fakeCLIStream{ctx: context.Background()}
+		if err := server.RunCLI(req, stream); err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		for _, frame := range stream.frames {
+			out.Write(frame.Data)
+		}
+		return out.String()
+	}
+	model := "anthropic/claude-opus-5-5"
+	pinned := output(&agentv1.RunCLIRequest{Cli: "claude", Prompt: "fixture", Model: model, PinHelperModels: true})
+	want := "haiku=" + model + " sonnet=" + model + " opus=" + model + " fast=" + model + " sub=" + model
+	if !strings.Contains(pinned, want) {
+		t.Fatalf("pinned run output %q, want %q", pinned, want)
+	}
+	for name, req := range map[string]*agentv1.RunCLIRequest{
+		"not requested": {Cli: "claude", Prompt: "fixture", Model: model},
+		"no model":      {Cli: "claude", Prompt: "fixture", PinHelperModels: true},
+	} {
+		if out := output(req); !strings.Contains(out, "haiku=unset sonnet=unset opus=unset fast=unset sub=unset") {
+			t.Fatalf("%s: output %q", name, out)
+		}
+	}
+}
