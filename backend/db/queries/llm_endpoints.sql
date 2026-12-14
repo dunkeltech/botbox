@@ -1,6 +1,13 @@
 -- name: CreateLLMEndpoint :one
-INSERT INTO llm_endpoints (id, workspace_id, name, base_url, kek_id, wrapped_dek, encrypted_value)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO llm_endpoints (
+    id, workspace_id, name, base_url, kek_id, wrapped_dek, encrypted_value,
+    anthropic_base_url, gemini_base_url, openai_responses, auth_header, token_expires_at, anthropic_subscription_header
+)
+VALUES (
+    $1, $2, $3, $4, $5, $6, $7,
+    sqlc.narg(anthropic_base_url), sqlc.narg(gemini_base_url), sqlc.arg(openai_responses), sqlc.arg(auth_header),
+    sqlc.narg(token_expires_at), sqlc.narg(anthropic_subscription_header)
+)
 RETURNING *;
 
 -- name: ListLLMEndpoints :many
@@ -28,6 +35,12 @@ SET name = $3,
     kek_id = $5,
     wrapped_dek = $6,
     encrypted_value = $7,
+    anthropic_base_url = sqlc.narg(anthropic_base_url),
+    gemini_base_url = sqlc.narg(gemini_base_url),
+    openai_responses = sqlc.arg(openai_responses),
+    auth_header = sqlc.arg(auth_header),
+    token_expires_at = sqlc.narg(token_expires_at),
+    anthropic_subscription_header = sqlc.narg(anthropic_subscription_header),
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2
 RETURNING *;
@@ -44,10 +57,12 @@ WHERE workspace_id = $1 AND id = $2;
 -- name: GetBotLLMEndpoint :one
 -- The egress worker resolves the upstream for each request, so a changed
 -- endpoint URL or key takes effect without restarting the bot computer.
-SELECT e.*
+-- Any provider may be bound: Pi uses the endpoint as its model server, other
+-- runners route through it as an AI gateway (ADR-0064).
+SELECT e.*, b.llm_provider AS bot_provider
 FROM bots b
 JOIN llm_endpoints e ON e.workspace_id = b.workspace_id AND e.id = b.llm_endpoint_id
-WHERE b.workspace_id = $1 AND b.id = $2 AND b.llm_provider = 'openai-compatible';
+WHERE b.workspace_id = $1 AND b.id = $2;
 
 -- name: ListLLMEndpointsForKEKRotation :many
 SELECT id, workspace_id, kek_id, wrapped_dek, encrypted_value
@@ -66,3 +81,10 @@ SET kek_id = $3,
 WHERE workspace_id = $1 AND id = $2;
 
 -- SPDX-License-Identifier: AGPL-3.0-only
+
+-- name: ListBotProvidersUsingLLMEndpoint :many
+-- An endpoint must keep serving the protocols of its bound bots, so an
+-- update that drops one is refused (ADR-0064).
+SELECT DISTINCT llm_provider
+FROM bots
+WHERE workspace_id = $1 AND llm_endpoint_id = $2;

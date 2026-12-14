@@ -58,6 +58,7 @@ export type ErrorTranslationKey =
   | 'secretPolicyUnavailable'
   | 'chatQueueFull'
   | 'chatSessionBusy'
+  | 'llmEndpointProtocolUnsupported'
   | 'chatSessionNotSupported'
   | 'chatUnavailable'
   | 'chatNotFound'
@@ -154,6 +155,7 @@ const ERROR_CODE_TO_KEY: Record<string, ErrorTranslationKey> = {
   'guardrail.invalid_pattern': 'guardrailInvalidPattern',
   'sandbox_grant.duplicate': 'sandboxGrantDuplicate',
   'sandbox_grant.not_found': 'sandboxGrantNotFound',
+  'llm_endpoint.protocol_unsupported': 'llmEndpointProtocolUnsupported',
 };
 
 /**

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Package llmendpoints validates workspace-registered OpenAI-compatible model
-// servers (LM Studio, Ollama, vLLM, ...) and reaches them with the restricted
-// endpoint dialer (ADR-0059).
+// servers (LM Studio, Ollama, vLLM, ...) and company AI gateways, and reaches
+// them with the restricted endpoint dialer (ADR-0059, ADR-0064).
 package llmendpoints
 
 import (
@@ -219,16 +219,17 @@ func NewHTTPClient(resolver netguard.Resolver, deny []netguard.HostPort, timeout
 }
 
 // ListModels reads GET {baseURL}/models and returns the sorted, unique model
-// IDs that a bot may save. apiKey, when set, is sent only as a bearer token.
-// Errors never include upstream bodies, headers or the key.
-func ListModels(ctx context.Context, client *http.Client, baseURL, apiKey string) ([]string, error) {
+// IDs that a bot may save. apiKey, when set, is sent in authHeader the same
+// way the proxy sends it (see SetToken). Errors never include upstream bodies,
+// headers or the key.
+func ListModels(ctx context.Context, client *http.Client, baseURL, apiKey, authHeader string) ([]string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(baseURL, "/")+"/models", nil)
 	if err != nil {
 		return nil, ErrUnreachable
 	}
 	req.Header.Set("Accept", "application/json")
 	if apiKey != "" {
-		req.Header.Set("Authorization", "Bearer "+apiKey)
+		SetToken(req.Header, authHeader, apiKey)
 	}
 	resp, err := client.Do(req) //nolint:gosec // baseURL comes from an admin-registered endpoint and the dialer enforces ADR-0059
 	if err != nil {

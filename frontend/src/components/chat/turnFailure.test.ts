@@ -22,3 +22,9 @@ it('uses public recovery copy for failures and never returns unknown dependency 
     expect(turnFailureKey(code)).toBe('turnFailed');
   }
 });
+
+it('maps an expired AI gateway token to its own recovery copy', () => {
+  expect(turnFailureKey('engine.gateway_token_expired')).toBe(
+    'gatewayTokenExpired',
+  );
+});

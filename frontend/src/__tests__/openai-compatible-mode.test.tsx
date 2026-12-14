@@ -85,6 +85,9 @@ const lmStudio: LLMEndpoint = {
   name: 'LM Studio',
   baseUrl: 'http://localhost:1234/v1',
   hasApiKey: false,
+  openaiResponses: false,
+  authHeader: 'authorization',
+  tokenStatus: 'none',
   botCount: 0,
   createdAt: '2026-12-08T00:00:00Z',
   updatedAt: '2026-12-08T00:00:00Z',
@@ -390,6 +393,7 @@ describe('LLM endpoints settings panel', () => {
         name: 'vLLM',
         baseUrl: 'https://vllm.example.org/v1',
         apiKey: 'sk-vllm-secret',
+        openaiResponses: false,
       }),
     );
     expect(await screen.findByText('vLLM')).toBeInTheDocument();
@@ -415,6 +419,11 @@ describe('LLM endpoints settings panel', () => {
       expect(updateLLMEndpoint).toHaveBeenCalledWith('ws-1', 'ep-1', {
         name: 'LM Studio Mac',
         baseUrl: 'http://localhost:1234/v1',
+        anthropicBaseUrl: '',
+        geminiBaseUrl: '',
+        openaiResponses: false,
+        authHeader: 'authorization',
+        anthropicSubscriptionHeader: '',
       }),
     );
   });

@@ -100,7 +100,8 @@
     "guardrailRuleNotFound": "That guardrail rule no longer exists.",
     "guardrailInvalidPattern": "Invalid guardrail pattern. Check your RE2 regular expression or keyword syntax.",
     "sandboxGrantDuplicate": "An identical sandbox HTTP grant already exists for this route and port.",
-    "sandboxGrantNotFound": "That sandbox HTTP grant no longer exists."
+    "sandboxGrantNotFound": "That sandbox HTTP grant no longer exists.",
+    "llmEndpointProtocolUnsupported": "This LLM endpoint does not serve the protocol the selected agent needs. Pick another gateway or enable the protocol in Workspace settings → Integrations."
   },
   "setup": {
     "eyebrow": "First-run setup wizard",
@@ -419,7 +420,11 @@
       "low": "Low",
       "medium": "Medium",
       "high": "High"
-    }
+    },
+    "gatewayLabel": "AI gateway",
+    "gatewayDirect": "Direct to the provider",
+    "gatewayHelp": "Route this bot’s model requests through a workspace AI gateway. The CLI does not notice; the egress proxy adds the gateway token.",
+    "gatewayModelNeedsPrice": "Add a price for this model under provider {provider} before you can select it."
   },
   "secrets": {
     "eyebrow": "Secrets & egress network",
@@ -1723,7 +1728,8 @@
       "open": "Context usage",
       "openFor": "Show context usage of {name}",
       "closeDrawer": "Close context usage"
-    }
+    },
+    "gatewayTokenExpired": "The AI gateway token for this bot has expired. A workspace owner or admin must replace it under Workspace settings → Integrations → LLM endpoints and AI gateways."
   },
   "codexPlan": {
     "title": "ChatGPT plan for Codex",
@@ -2334,8 +2340,8 @@
     "renamedFrom": "Renamed from {oldPath}"
   },
   "llmEndpoints": {
-    "title": "LLM endpoints",
-    "description": "Connect OpenAI-compatible model servers such as LM Studio, Ollama, llama.cpp or vLLM. Bots with the agent “Pi · OpenAI-compatible endpoint” use them through their egress proxy, so the address and key never enter a bot computer.",
+    "title": "LLM endpoints and AI gateways",
+    "description": "Connect OpenAI-compatible model servers such as LM Studio, Ollama, llama.cpp or vLLM, or your company’s AI gateway. Pi bots use an endpoint as their model server; Claude Code, Codex and agy bots can route through a gateway. Requests go through the bot’s egress proxy, so the address and token never enter a bot computer.",
     "loading": "Loading LLM endpoints…",
     "empty": "No LLM endpoints yet.",
     "addTitle": "Add LLM endpoint",
@@ -2343,10 +2349,10 @@
     "namePlaceholder": "LM Studio on my Mac",
     "baseUrl": "Base URL",
     "baseUrlHint": "The OpenAI-compatible base URL, for example http://localhost:1234/v1 for LM Studio or http://localhost:11434/v1 for Ollama. localhost means the machine that runs Docker.",
-    "apiKey": "API key (optional)",
-    "apiKeyHint": "Only needed if the server requires one. The key is write-only and sent as a bearer token.",
-    "replaceKey": "New API key",
-    "replaceKeyHint": "Leave empty to keep the stored key.",
+    "apiKey": "API key or gateway token (optional)",
+    "apiKeyHint": "Only needed if the server requires one. The token is write-only and sent in the header set below.",
+    "replaceKey": "New API key or gateway token",
+    "replaceKeyHint": "Leave empty to keep the stored token. A new token forgets the old expiry unless you enter a new one.",
     "clearKey": "Remove the stored API key",
     "keyStored": "API key stored",
     "noKey": "No API key",
@@ -2366,8 +2372,35 @@
     "testFailed": "The endpoint did not answer with a model list. Check that the server runs, listens on the network Docker can reach, and accepts the key.",
     "error": "Could not load or update LLM endpoints.",
     "errorConflict": "An endpoint with this name already exists.",
-    "errorInUse": "Bots still use this endpoint.",
-    "errorValidation": "Check the name, the base URL and the key. Link-local, metadata and multicast addresses are not allowed.",
-    "networkNotice": "Endpoints may point at your own machine or private network. Only owners and admins can add them, and bots can only send chat completion requests to them."
+    "errorInUse": "Bots still use this endpoint or a protocol that this change removes.",
+    "errorValidation": "Check the name, the URLs, the token header and the key. Link-local, metadata and multicast addresses are not allowed.",
+    "networkNotice": "Endpoints may point at your own machine or private network. Only owners and admins can add them, and bots can only send model requests to them, never list models or call admin APIs.",
+    "gatewayTitle": "AI gateway options",
+    "gatewayHint": "Fill these in when the endpoint is an AI gateway that serves more than OpenAI Chat Completions. Bots keep using their own CLI; the egress proxy sends their requests to the gateway with the token.",
+    "authHeader": "Token header",
+    "authHeaderHint": "Leave empty to send the token as “Authorization: Bearer …”. Enter another header name, such as x-gateway-key, if the gateway expects the raw token there.",
+    "tokenExpiresAt": "Token expires at (optional)",
+    "tokenExpiresAtHint": "Gateway tokens often expire after a few hours. Bots stop sending requests at this time and show that the token must be replaced.",
+    "anthropicBaseUrl": "Anthropic base URL for Claude Code (optional)",
+    "anthropicBaseUrlHint": "The value you would set as ANTHROPIC_BASE_URL when you run Claude Code against the gateway.",
+    "geminiBaseUrl": "Gemini base URL for agy (optional)",
+    "geminiBaseUrlHint": "The value you would set as GOOGLE_GEMINI_BASE_URL. Only agy with a Gemini API key can use it.",
+    "openaiResponses": "The base URL also serves the OpenAI Responses API (needed for Codex)",
+    "anthropicSubscriptionNeedsHeader": "Claude subscriptions need the Anthropic base URL and a header other than authorization, because the Claude login uses Authorization itself.",
+    "protocols": "Serves: {list}",
+    "protocolChat": "OpenAI Chat",
+    "protocolResponses": "OpenAI Responses",
+    "protocolAnthropic": "Anthropic",
+    "protocolGemini": "Gemini",
+    "tokenHeader": "Token in {header}",
+    "subscriptionAllowed": "Claude subscriptions allowed (token in {header})",
+    "tokenNone": "No token",
+    "tokenUnknown": "Token stored, no expiry set",
+    "tokenValid": "Token valid",
+    "tokenExpiring": "Token expires soon",
+    "tokenExpired": "Token expired",
+    "tokenExpiresOn": "Expires {date, date, medium} at {date, time, short}",
+    "anthropicSubscriptionHeader": "Token header for Claude subscriptions (optional)",
+    "anthropicSubscriptionHeaderHint": "Fill in to let Claude Code bots with a Claude login use this gateway. The login stays in Authorization and the gateway token goes in this header, for example x-gateway-key. The gateway operator then receives the subscription token. Leave empty to keep subscriptions off the gateway."
   }
 }

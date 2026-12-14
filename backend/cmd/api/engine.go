@@ -92,7 +92,7 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 	if googleCloud && !bots.ValidGoogleCloudProject(s.Bot.GoogleCloudProject) {
 		return engine.WithFailureCode(engine.FailureCLIUnavailable, nil)
 	}
-	subscription := false
+	subscription, pinHelperModels := false, false
 	if !nativeACP {
 		secretProvider := bots.SecretProviderFor(s.Bot.LlmProvider)
 		credential, credentialErr := secrets.CLIProviderResolver(q, ring, s.WorkspaceID, s.BotID)(ctx, s.BotID.String(), secretProvider)
@@ -106,6 +106,13 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 			return engine.WithFailureCode(engine.FailureCredentialsUnavailable, credentialErr)
 		}
 		subscription = credential.AuthKind == llmproxy.AuthKindClaudeOAuth
+		if credential.Gateway {
+			if !credential.TokenExpiresAt.IsZero() && !time.Now().Before(credential.TokenExpiresAt) {
+				return engine.WithFailureCode(engine.FailureGatewayTokenExpired, nil)
+			}
+			// A subscription keeps Claude's own model IDs and needs no price.
+			pinHelperModels = cli == "claude" && !subscription
+		}
 	}
 	summary := s.Summary
 	external := ""
@@ -204,9 +211,12 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 			// ACP has no system prompt option and no effort setting.
 			prompt = summary.SystemPrompt + "\n\n" + summary.Prompt
 		} else {
-			ctx = compute.WithCLIRunOptions(ctx, compute.CLIRunOptions{Summary: true, SystemPrompt: summary.SystemPrompt, Effort: summary.Effort})
+			ctx = compute.WithCLIRunOptions(ctx, compute.CLIRunOptions{Summary: true, SystemPrompt: summary.SystemPrompt, Effort: summary.Effort, PinHelperModels: pinHelperModels})
 		}
 	} else {
+		if pinHelperModels {
+			ctx = compute.WithCLIRunOptions(ctx, compute.CLIRunOptions{PinHelperModels: true})
+		}
 		parts := cliTurnPromptParts(s, external, guidance...)
 		prompt = joinPromptParts(parts)
 		// The context usage view is diagnostic; a failed write must not stop the turn.

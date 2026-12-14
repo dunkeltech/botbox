@@ -5,7 +5,14 @@
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
-import { Alert, Button, Card, Input } from '@/components/ui';
+import {
+  Alert,
+  Button,
+  Card,
+  type ChipStatus,
+  Input,
+  StatusChip,
+} from '@/components/ui';
 import {
   ApiClientError,
   createLLMEndpoint,
@@ -14,7 +21,12 @@ import {
   listLLMEndpoints,
   updateLLMEndpoint,
 } from '@/lib/api-client';
-import type { LLMEndpoint, WorkspaceRole } from '@/types/api';
+import type {
+  CreateLLMEndpointRequest,
+  LLMEndpoint,
+  UpdateLLMEndpointRequest,
+  WorkspaceRole,
+} from '@/types/api';
 
 type ErrorMessageKey =
   'error' | 'errorConflict' | 'errorInUse' | 'errorValidation' | 'testFailed';
@@ -35,6 +47,215 @@ function errorMessageKey(err: unknown): ErrorMessageKey {
   }
 }
 
+/** AI gateway settings of an endpoint as the form edits them (ADR-0064). */
+interface GatewayDraft {
+  anthropicBaseUrl: string;
+  geminiBaseUrl: string;
+  openaiResponses: boolean;
+  authHeader: string;
+  /** Value of a datetime-local input in the browser's time zone. */
+  tokenExpiresAt: string;
+  /** Header for the gateway token next to a Claude subscription; empty means off. */
+  anthropicSubscriptionHeader: string;
+}
+
+const EMPTY_GATEWAY: GatewayDraft = {
+  anthropicBaseUrl: '',
+  geminiBaseUrl: '',
+  openaiResponses: false,
+  authHeader: '',
+  tokenExpiresAt: '',
+  anthropicSubscriptionHeader: '',
+};
+
+const DEFAULT_AUTH_HEADER = 'authorization';
+
+const TOKEN_CHIP: Record<LLMEndpoint['tokenStatus'], ChipStatus> = {
+  none: 'stopped',
+  unknown: 'idle',
+  valid: 'budgetOk',
+  expiring: 'budgetWarning',
+  expired: 'budgetExceeded',
+};
+
+const TOKEN_LABEL = {
+  none: 'tokenNone',
+  unknown: 'tokenUnknown',
+  valid: 'tokenValid',
+  expiring: 'tokenExpiring',
+  expired: 'tokenExpired',
+} as const;
+
+function toLocalInput(iso: string | undefined): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function fromLocalInput(value: string): string | undefined {
+  if (!value) return undefined;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
+function draftFrom(endpoint: LLMEndpoint): GatewayDraft {
+  return {
+    anthropicBaseUrl: endpoint.anthropicBaseUrl ?? '',
+    geminiBaseUrl: endpoint.geminiBaseUrl ?? '',
+    openaiResponses: endpoint.openaiResponses,
+    authHeader:
+      endpoint.authHeader === DEFAULT_AUTH_HEADER ? '' : endpoint.authHeader,
+    tokenExpiresAt: toLocalInput(endpoint.tokenExpiresAt),
+    anthropicSubscriptionHeader: endpoint.anthropicSubscriptionHeader ?? '',
+  };
+}
+
+function createGatewayFields(
+  draft: GatewayDraft,
+): Partial<CreateLLMEndpointRequest> {
+  const expires = fromLocalInput(draft.tokenExpiresAt);
+  return {
+    ...(draft.anthropicBaseUrl.trim()
+      ? { anthropicBaseUrl: draft.anthropicBaseUrl.trim() }
+      : {}),
+    ...(draft.geminiBaseUrl.trim()
+      ? { geminiBaseUrl: draft.geminiBaseUrl.trim() }
+      : {}),
+    openaiResponses: draft.openaiResponses,
+    ...(draft.authHeader.trim() ? { authHeader: draft.authHeader.trim() } : {}),
+    ...(expires ? { tokenExpiresAt: expires } : {}),
+    ...(draft.anthropicSubscriptionHeader.trim()
+      ? {
+          anthropicSubscriptionHeader: draft.anthropicSubscriptionHeader.trim(),
+        }
+      : {}),
+  };
+}
+
+/**
+ * Update fields for the gateway part. The expiry is only sent when it was
+ * edited: the server drops the old expiry when a new token arrives without one.
+ */
+function updateGatewayFields(
+  draft: GatewayDraft,
+  saved: GatewayDraft,
+): Partial<UpdateLLMEndpointRequest> {
+  const expiryChanged = draft.tokenExpiresAt !== saved.tokenExpiresAt;
+  const expires = fromLocalInput(draft.tokenExpiresAt);
+  return {
+    anthropicBaseUrl: draft.anthropicBaseUrl.trim(),
+    geminiBaseUrl: draft.geminiBaseUrl.trim(),
+    openaiResponses: draft.openaiResponses,
+    authHeader: draft.authHeader.trim() || DEFAULT_AUTH_HEADER,
+    anthropicSubscriptionHeader: draft.anthropicSubscriptionHeader.trim(),
+    ...(expiryChanged && expires ? { tokenExpiresAt: expires } : {}),
+    ...(expiryChanged && !expires ? { clearTokenExpiresAt: true } : {}),
+  };
+}
+
+function protocolLabels(endpoint: LLMEndpoint): string[] {
+  return [
+    'protocolChat',
+    ...(endpoint.openaiResponses ? ['protocolResponses'] : []),
+    ...(endpoint.anthropicBaseUrl ? ['protocolAnthropic'] : []),
+    ...(endpoint.geminiBaseUrl ? ['protocolGemini'] : []),
+  ];
+}
+
+interface GatewayFieldsProps {
+  draft: GatewayDraft;
+  onChange: (next: GatewayDraft) => void;
+  disabled: boolean;
+}
+
+/** Optional AI gateway settings shared by the add and edit forms. */
+function GatewayFields({ draft, onChange, disabled }: GatewayFieldsProps) {
+  const t = useTranslations('llmEndpoints');
+  const set = <K extends keyof GatewayDraft>(key: K, value: GatewayDraft[K]) =>
+    onChange({ ...draft, [key]: value });
+  const subscriptionHeader = draft.anthropicSubscriptionHeader
+    .trim()
+    .toLowerCase();
+  const subscriptionInvalid =
+    subscriptionHeader !== '' &&
+    (draft.anthropicBaseUrl.trim() === '' ||
+      subscriptionHeader === DEFAULT_AUTH_HEADER);
+  const checkboxClass =
+    'h-5 w-5 accent-green-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green';
+  return (
+    <fieldset className="grid gap-3 rounded-sm border border-line p-3">
+      <legend className="px-1 font-bold text-ink">{t('gatewayTitle')}</legend>
+      <p className="text-[13px] text-muted">{t('gatewayHint')}</p>
+      <Input
+        label={t('authHeader')}
+        value={draft.authHeader}
+        placeholder={DEFAULT_AUTH_HEADER}
+        onChange={(event) => set('authHeader', event.target.value)}
+        maxLength={64}
+        mono
+        disabled={disabled}
+        helperText={t('authHeaderHint')}
+      />
+      <Input
+        label={t('tokenExpiresAt')}
+        type="datetime-local"
+        value={draft.tokenExpiresAt}
+        onChange={(event) => set('tokenExpiresAt', event.target.value)}
+        disabled={disabled}
+        helperText={t('tokenExpiresAtHint')}
+      />
+      <Input
+        label={t('anthropicBaseUrl')}
+        value={draft.anthropicBaseUrl}
+        placeholder="https://gateway.example.com/v1"
+        onChange={(event) => set('anthropicBaseUrl', event.target.value)}
+        maxLength={512}
+        mono
+        disabled={disabled}
+        helperText={t('anthropicBaseUrlHint')}
+      />
+      <Input
+        label={t('geminiBaseUrl')}
+        value={draft.geminiBaseUrl}
+        onChange={(event) => set('geminiBaseUrl', event.target.value)}
+        maxLength={512}
+        mono
+        disabled={disabled}
+        helperText={t('geminiBaseUrlHint')}
+      />
+      <label className="flex min-h-[44px] items-center gap-3 rounded-sm border border-line p-3">
+        <input
+          type="checkbox"
+          className={checkboxClass}
+          checked={draft.openaiResponses}
+          disabled={disabled}
+          onChange={(event) => set('openaiResponses', event.target.checked)}
+        />
+        <span className="font-bold text-ink">{t('openaiResponses')}</span>
+      </label>
+      <Input
+        label={t('anthropicSubscriptionHeader')}
+        value={draft.anthropicSubscriptionHeader}
+        placeholder="x-gateway-key"
+        onChange={(event) =>
+          set('anthropicSubscriptionHeader', event.target.value)
+        }
+        maxLength={64}
+        mono
+        disabled={disabled}
+        helperText={t('anthropicSubscriptionHeaderHint')}
+        warning={
+          subscriptionInvalid
+            ? t('anthropicSubscriptionNeedsHeader')
+            : undefined
+        }
+      />
+    </fieldset>
+  );
+}
+
 export interface LLMEndpointsPanelProps {
   workspaceId: string;
   role: WorkspaceRole;
@@ -44,8 +265,9 @@ export interface LLMEndpointsPanelProps {
 
 /**
  * Workspace registry for OpenAI-compatible model servers such as LM Studio or
- * Ollama. Owners and admins manage endpoints and their write-only API keys;
- * everyone else sees which endpoints exist for their bots.
+ * Ollama and for AI gateways that Claude Code, Codex and agy bots route
+ * through (ADR-0064). Owners and admins manage endpoints and their
+ * write-only tokens; everyone else sees which endpoints exist for their bots.
  */
 export function LLMEndpointsPanel({
   workspaceId,
@@ -66,12 +288,14 @@ export function LLMEndpointsPanel({
   const [name, setName] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
   const [apiKey, setApiKey] = useState('');
+  const [gateway, setGateway] = useState<GatewayDraft>(EMPTY_GATEWAY);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editBaseUrl, setEditBaseUrl] = useState('');
   const [editApiKey, setEditApiKey] = useState('');
   const [clearKey, setClearKey] = useState(false);
+  const [editGateway, setEditGateway] = useState<GatewayDraft>(EMPTY_GATEWAY);
 
   useEffect(() => {
     let active = true;
@@ -117,11 +341,13 @@ export function LLMEndpointsPanel({
         name: name.trim(),
         baseUrl: baseUrl.trim(),
         ...(apiKey ? { apiKey } : {}),
+        ...createGatewayFields(gateway),
       });
       setEndpoints((previous) => [...previous, created]);
       setName('');
       setBaseUrl('');
       setApiKey('');
+      setGateway(EMPTY_GATEWAY);
     } catch (err) {
       setErrorKey(errorMessageKey(err));
     } finally {
@@ -135,6 +361,7 @@ export function LLMEndpointsPanel({
     setEditBaseUrl(endpoint.baseUrl);
     setEditApiKey('');
     setClearKey(false);
+    setEditGateway(draftFrom(endpoint));
     setErrorKey(null);
   }
 
@@ -149,6 +376,7 @@ export function LLMEndpointsPanel({
         baseUrl: editBaseUrl.trim(),
         ...(clearKey ? { clearApiKey: true } : {}),
         ...(!clearKey && editApiKey ? { apiKey: editApiKey } : {}),
+        ...updateGatewayFields(editGateway, draftFrom(endpoint)),
       });
       replace(updated);
       setEditingId(null);
@@ -228,6 +456,42 @@ export function LLMEndpointsPanel({
                       {' · '}
                       {t('botCount', { count: endpoint.botCount })}
                     </p>
+                    <p className="text-[13px] text-muted">
+                      {t('protocols', {
+                        list: protocolLabels(endpoint)
+                          .map((key) => t(key))
+                          .join(' · '),
+                      })}
+                      {endpoint.authHeader !== DEFAULT_AUTH_HEADER && (
+                        <>
+                          {' · '}
+                          {t('tokenHeader', { header: endpoint.authHeader })}
+                        </>
+                      )}
+                      {endpoint.anthropicSubscriptionHeader && (
+                        <>
+                          {' · '}
+                          {t('subscriptionAllowed', {
+                            header: endpoint.anthropicSubscriptionHeader,
+                          })}
+                        </>
+                      )}
+                    </p>
+                    {endpoint.hasApiKey && (
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                        <StatusChip
+                          status={TOKEN_CHIP[endpoint.tokenStatus]}
+                          label={t(TOKEN_LABEL[endpoint.tokenStatus])}
+                        />
+                        {endpoint.tokenExpiresAt && (
+                          <span className="text-[13px] text-muted">
+                            {t('tokenExpiresOn', {
+                              date: new Date(endpoint.tokenExpiresAt),
+                            })}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                   {canManage && editingId !== endpoint.id && (
                     <div className="flex flex-wrap gap-2">
@@ -314,6 +578,11 @@ export function LLMEndpointsPanel({
                       disabled={busy || clearKey}
                       helperText={t('replaceKeyHint')}
                     />
+                    <GatewayFields
+                      draft={editGateway}
+                      onChange={setEditGateway}
+                      disabled={busy}
+                    />
                     {endpoint.hasApiKey && (
                       <label className="flex min-h-[44px] items-center gap-3 rounded-sm border border-line p-3">
                         <input
@@ -389,6 +658,11 @@ export function LLMEndpointsPanel({
             maxLength={4096}
             disabled={busyId !== null}
             helperText={t('apiKeyHint')}
+          />
+          <GatewayFields
+            draft={gateway}
+            onChange={setGateway}
+            disabled={busyId !== null}
           />
           <div>
             <Button type="submit" disabled={busyId !== null || loading}>

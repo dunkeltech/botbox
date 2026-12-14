@@ -12,7 +12,6 @@ import (
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/secrets/llmproxy"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -25,8 +24,13 @@ func CLIProviderResolver(q *db.Queries, ring *KeyRing, workspaceID, botID uuid.U
 		if q == nil || ring == nil || requestedBot != botID.String() {
 			return nil, llmproxy.ErrSecretNotFound
 		}
+		// A bot bound to an AI gateway sends every model request through it
+		// and never reads vendor credentials (ADR-0064).
+		if cfg, bound, err := GatewayConfig(ctx, q, ring, workspaceID, botID, provider); bound || err != nil {
+			return cfg, err
+		}
 		if provider == llmproxy.ProviderOpenAICompatible {
-			return LLMEndpointConfig(ctx, q, ring, workspaceID, botID)
+			return nil, llmproxy.ErrSecretNotFound
 		}
 		target, auth := "", llmproxy.AuthKindBearer
 		switch provider {
@@ -120,32 +124,4 @@ func CLIProviderResolver(q *db.Queries, ring *KeyRing, workspaceID, botID uuid.U
 		}
 		return nil, llmproxy.ErrSecretNotFound
 	}
-}
-
-// LLMEndpointConfig resolves the workspace LLM endpoint bound to an
-// openai-compatible bot (ADR-0059). The base URL is returned as registered;
-// callers inside containers translate loopback hosts. A missing binding is
-// ErrSecretNotFound, and an endpoint without an API key uses AuthKindNone.
-func LLMEndpointConfig(ctx context.Context, q *db.Queries, ring *KeyRing, workspaceID, botID uuid.UUID) (*llmproxy.SecretConfig, error) {
-	row, err := q.GetBotLLMEndpoint(ctx, db.GetBotLLMEndpointParams{
-		WorkspaceID: pgtype.UUID{Bytes: workspaceID, Valid: true},
-		ID:          pgtype.UUID{Bytes: botID, Valid: true},
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, llmproxy.ErrSecretNotFound
-	}
-	if err != nil {
-		return nil, errors.New("LLM endpoint unavailable")
-	}
-	cfg := &llmproxy.SecretConfig{UpstreamURL: row.BaseUrl, AuthKind: llmproxy.AuthKindNone}
-	if len(row.EncryptedValue) == 0 {
-		return cfg, nil
-	}
-	plaintext, err := ring.Decrypt(EnvelopeCiphertext{KeyID: row.KekID, WrappedDEK: row.WrappedDek, Ciphertext: row.EncryptedValue},
-		SecretAAD(workspaceID, LLMEndpointAADScope, uuid.UUID(row.ID.Bytes)))
-	if err != nil {
-		return nil, errors.New("LLM endpoint credential cannot be decrypted")
-	}
-	cfg.AuthKind, cfg.SecretValue = llmproxy.AuthKindBearer, string(plaintext)
-	return cfg, nil
 }

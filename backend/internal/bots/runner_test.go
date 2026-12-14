@@ -127,3 +127,25 @@ func TestValidSummaryModel(t *testing.T) {
 		}
 	}
 }
+
+func TestGatewayProtocolFor(t *testing.T) {
+	for provider, want := range map[string]string{
+		OpenAICompatibleProvider: GatewayProtocolOpenAIChat,
+		"anthropic":              GatewayProtocolAnthropic,
+		"claude":                 GatewayProtocolAnthropic,
+		"openai":                 GatewayProtocolOpenAIResponses,
+		"codex":                  GatewayProtocolOpenAIResponses,
+		"google":                 GatewayProtocolGemini,
+		"agy":                    GatewayProtocolGemini,
+		// These runners talk to their provider directly and never use an endpoint.
+		AgyACPProvider:   "",
+		AgyCloudProvider: "",
+		"openrouter":     "",
+		"":               "",
+		"unknown":        "",
+	} {
+		if got := GatewayProtocolFor(provider); got != want {
+			t.Errorf("GatewayProtocolFor(%q) = %q, want %q", provider, got, want)
+		}
+	}
+}

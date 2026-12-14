@@ -179,6 +179,20 @@ func databaseHandlerWithLifecycle(
 	resolveCLI := secrets.CLIProviderResolver(q, ring, workspace, bot)
 	plan := codexplan.NewService(pool, ring, nil, time.Now)
 	resolve := func(ctx context.Context, botID, provider string) (*llmproxy.SecretConfig, error) {
+		// A bot bound to an AI gateway sends every model route through it,
+		// before the ChatGPT plan and native Google resolvers below can pick
+		// a vendor credential (ADR-0064). The ChatGPT plan route itself is a
+		// connected subscription and stays direct.
+		if provider != llmproxy.ProviderOpenAIPlan && botID == bot.String() {
+			cfg, bound, err := secrets.GatewayConfig(ctx, q, ring, workspace, bot, provider)
+			if bound || err != nil {
+				if cfg != nil {
+					// This worker runs in a container, where loopback is the worker itself.
+					cfg.UpstreamURL = llmendpoints.TranslateLoopback(cfg.UpstreamURL, endpointLoopbackHost())
+				}
+				return cfg, err
+			}
+		}
 		switch provider {
 		case llmproxy.ProviderOpenAIPlan:
 			if botID != bot.String() {
@@ -206,13 +220,8 @@ func databaseHandlerWithLifecycle(
 			}
 			return plan.ResolveOpenAISecret(ctx, workspace, bot)
 		case llmproxy.ProviderOpenAICompatible:
-			cfg, err := resolveCLI(ctx, botID, provider)
-			if err != nil {
-				return nil, err
-			}
-			// This worker runs in a container, where loopback is the worker itself.
-			cfg.UpstreamURL = llmendpoints.TranslateLoopback(cfg.UpstreamURL, endpointLoopbackHost())
-			return cfg, nil
+			// Without a bound endpoint there is no upstream for this route.
+			return nil, llmproxy.ErrSecretNotFound
 		case llmproxy.ProviderGoogle:
 			if enabled, err := nativeGoogleEnabled(ctx); enabled || err != nil {
 				return nil, llmproxy.ErrSecretNotFound

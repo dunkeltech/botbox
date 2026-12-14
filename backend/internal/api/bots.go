@@ -39,8 +39,10 @@ func validateBotGoogleCloudProject(provider string, requested *string, current s
 	return "", ""
 }
 
-// botEndpointSettings holds the bot columns that only apply to the
-// openai-compatible provider (ADR-0059).
+// botEndpointSettings holds the bot columns for a workspace LLM endpoint.
+// Pi bots use it as their model server (ADR-0059); Claude Code, Codex and
+// agy bots may route through it as an AI gateway (ADR-0064). The context
+// window and image flag only describe Pi models.
 type botEndpointSettings struct {
 	endpointID    pgtype.UUID
 	contextWindow pgtype.Int4
@@ -48,24 +50,44 @@ type botEndpointSettings struct {
 }
 
 // resolveBotEndpointSettings merges requested endpoint fields into current.
-// Other providers must not carry them, so a provider change clears them and
-// an explicit value for another provider is a validation error. The endpoint
-// must belong to the workspace; any other endpoint is reported as not found.
-func (s *server) resolveBotEndpointSettings(w http.ResponseWriter, r *http.Request, q *db.Queries, workspaceID pgtype.UUID, provider string, endpointID *uuid.UUID, contextWindow *int32, imageInput *bool, current botEndpointSettings) (botEndpointSettings, bool) {
-	if provider != bots.OpenAICompatibleProvider {
-		if endpointID != nil || contextWindow != nil || imageInput != nil {
-			writeError(w, s.logger, http.StatusBadRequest, "validation_error", "llmEndpointId, llmContextWindow and llmImageInput are only allowed when llmProvider is openai-compatible")
+// Providers that cannot use an endpoint must not carry one, so a provider
+// change clears it and an explicit value is a validation error. The endpoint
+// must belong to the workspace, or it is reported as not found, and it must
+// serve the protocol of the provider's runner.
+func (s *server) resolveBotEndpointSettings(w http.ResponseWriter, r *http.Request, q *db.Queries, workspaceID pgtype.UUID, provider string, endpointID *uuid.UUID, clearEndpoint bool, contextWindow *int32, imageInput *bool, current botEndpointSettings) (botEndpointSettings, bool) {
+	protocol := bots.GatewayProtocolFor(provider)
+	if protocol == "" {
+		if endpointID != nil || clearEndpoint || contextWindow != nil || imageInput != nil {
+			writeError(w, s.logger, http.StatusBadRequest, "validation_error", "llmEndpointId is only allowed for openai-compatible, Claude Code, Codex and agy (Gemini API key) bots")
 			return botEndpointSettings{}, false
 		}
 		return botEndpointSettings{}, true
 	}
+	piEndpoint := provider == bots.OpenAICompatibleProvider
+	if !piEndpoint && (contextWindow != nil || imageInput != nil) {
+		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "llmContextWindow and llmImageInput are only allowed when llmProvider is openai-compatible")
+		return botEndpointSettings{}, false
+	}
+	if clearEndpoint && endpointID != nil {
+		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "llmEndpointId and clearLlmEndpoint cannot be combined")
+		return botEndpointSettings{}, false
+	}
 	next := current
+	if !piEndpoint {
+		next.contextWindow, next.imageInput = pgtype.Int4{}, false
+	}
+	if clearEndpoint {
+		next.endpointID = pgtype.UUID{}
+	}
 	if endpointID != nil {
 		next.endpointID = toPGUUID(*endpointID)
 	}
 	if !next.endpointID.Valid {
-		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "llmEndpointId is required when llmProvider is openai-compatible")
-		return botEndpointSettings{}, false
+		if piEndpoint {
+			writeError(w, s.logger, http.StatusBadRequest, "validation_error", "llmEndpointId is required when llmProvider is openai-compatible")
+			return botEndpointSettings{}, false
+		}
+		return botEndpointSettings{}, true
 	}
 	if contextWindow != nil {
 		if !bots.ValidEndpointContextWindow(int(*contextWindow)) {
@@ -77,13 +99,19 @@ func (s *server) resolveBotEndpointSettings(w http.ResponseWriter, r *http.Reque
 	if imageInput != nil {
 		next.imageInput = *imageInput
 	}
-	if _, err := q.GetLLMEndpoint(r.Context(), db.GetLLMEndpointParams{WorkspaceID: workspaceID, ID: next.endpointID}); err != nil {
+	row, err := q.GetLLMEndpoint(r.Context(), db.GetLLMEndpointParams{WorkspaceID: workspaceID, ID: next.endpointID})
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, s.logger, http.StatusNotFound, "llm_endpoint.not_found", "LLM endpoint not found")
 			return botEndpointSettings{}, false
 		}
 		s.logger.Error("load llm endpoint for bot", "err", err)
 		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to load LLM endpoint")
+		return botEndpointSettings{}, false
+	}
+	protocols := llmEndpointGateway{anthropicBaseURL: row.AnthropicBaseUrl, geminiBaseURL: row.GeminiBaseUrl, openaiResponses: row.OpenaiResponses}.protocols(row.BaseUrl)
+	if _, served := protocols.BaseURL(protocol); !served {
+		writeError(w, s.logger, http.StatusBadRequest, "llm_endpoint.protocol_unsupported", "this LLM endpoint does not serve the protocol that the selected provider needs")
 		return botEndpointSettings{}, false
 	}
 	return next, true
@@ -203,7 +231,7 @@ func (s *server) handleCreateBot(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", projErr)
 		return
 	}
-	endpoint, ok := s.resolveBotEndpointSettings(w, r, s.queries, wsRow.ID, provider, req.LlmEndpointId, req.LlmContextWindow, req.LlmImageInput, botEndpointSettings{})
+	endpoint, ok := s.resolveBotEndpointSettings(w, r, s.queries, wsRow.ID, provider, req.LlmEndpointId, false, req.LlmContextWindow, req.LlmImageInput, botEndpointSettings{})
 	if !ok {
 		return
 	}
@@ -499,11 +527,11 @@ func (s *server) handleUpdateBot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	params.GoogleCloudProject = nextProject
-	currentEndpoint := botEndpointSettings{}
-	if existing.LlmProvider == bots.OpenAICompatibleProvider {
-		currentEndpoint = botEndpointSettings{endpointID: existing.LlmEndpointID, contextWindow: existing.LlmContextWindow, imageInput: existing.LlmImageInput}
-	}
-	endpoint, ok := s.resolveBotEndpointSettings(w, r, txq, wsRow.ID, params.LlmProvider, req.LlmEndpointId, req.LlmContextWindow, req.LlmImageInput, currentEndpoint)
+	// A provider change keeps the binding only if the new runner can use the
+	// endpoint; the protocol check below refuses one it cannot.
+	currentEndpoint := botEndpointSettings{endpointID: existing.LlmEndpointID, contextWindow: existing.LlmContextWindow, imageInput: existing.LlmImageInput}
+	clearEndpoint := req.ClearLlmEndpoint != nil && *req.ClearLlmEndpoint
+	endpoint, ok := s.resolveBotEndpointSettings(w, r, txq, wsRow.ID, params.LlmProvider, req.LlmEndpointId, clearEndpoint, req.LlmContextWindow, req.LlmImageInput, currentEndpoint)
 	if !ok {
 		return
 	}

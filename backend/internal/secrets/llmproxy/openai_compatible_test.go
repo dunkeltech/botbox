@@ -45,7 +45,9 @@ func endpointHandler(t *testing.T, cfg *llmproxy.SecretConfig, client *http.Clie
 		if cfg == nil {
 			return nil, llmproxy.ErrSecretNotFound
 		}
+		// The endpoint resolver always marks endpoint configs as gateways.
 		copied := *cfg
+		copied.Gateway = true
 		return &copied, nil
 	}, &llmproxy.Options{
 		Admit: func(_ context.Context, provider, model, path string) (func(llmproxy.Usage) error, error) {
@@ -94,7 +96,7 @@ func TestOpenAICompatibleRouteForwardsToEndpointAndSettlesUsage(t *testing.T) {
 		auth                string
 	}{
 		{"keyless LM Studio", "", "", llmproxy.AuthKindNone},
-		{"vLLM with key", "sk-endpoint-key", "Bearer sk-endpoint-key", llmproxy.AuthKindBearer},
+		{"vLLM with key", "sk-endpoint-key", "Bearer sk-endpoint-key", llmproxy.AuthKindGatewayToken},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var seen []*http.Request
@@ -162,7 +164,8 @@ func TestOpenAICompatibleRouteFailsClosed(t *testing.T) {
 	}{
 		{"no endpoint bound", nil, endpointClient(), http.StatusForbidden},
 		{"no endpoint client", &llmproxy.SecretConfig{UpstreamURL: srv.URL + "/v1", AuthKind: llmproxy.AuthKindNone}, nil, http.StatusForbidden},
-		{"bearer without key", &llmproxy.SecretConfig{UpstreamURL: srv.URL + "/v1", AuthKind: llmproxy.AuthKindBearer}, endpointClient(), http.StatusForbidden},
+		{"token kind without key", &llmproxy.SecretConfig{UpstreamURL: srv.URL + "/v1", AuthKind: llmproxy.AuthKindGatewayToken}, endpointClient(), http.StatusForbidden},
+		{"plain bearer kind", &llmproxy.SecretConfig{UpstreamURL: srv.URL + "/v1", AuthKind: llmproxy.AuthKindBearer, SecretValue: "k"}, endpointClient(), http.StatusForbidden},
 		{"unexpected auth kind", &llmproxy.SecretConfig{UpstreamURL: srv.URL + "/v1", AuthKind: llmproxy.AuthKindAnthropicKey, SecretValue: "k"}, endpointClient(), http.StatusForbidden},
 		{"control plane address", &llmproxy.SecretConfig{UpstreamURL: srv.URL + "/v1", AuthKind: llmproxy.AuthKindNone}, endpointClient(netguard.HostPort{Host: "127.0.0.1", Port: port}), http.StatusBadGateway},
 		{"metadata address", &llmproxy.SecretConfig{UpstreamURL: "http://169.254.169.254/latest", AuthKind: llmproxy.AuthKindNone}, endpointClient(), http.StatusBadGateway},

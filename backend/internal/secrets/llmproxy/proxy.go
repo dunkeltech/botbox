@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dunkeltech/botbox/backend/internal/llmendpoints"
 	"github.com/dunkeltech/botbox/backend/internal/netguard"
 )
 
@@ -46,7 +47,7 @@ func AuthMode(ctx context.Context, resolve SecretResolver, botID, provider strin
 	switch cfg.AuthKind {
 	case AuthKindClaudeOAuth, AuthKindOpenAIPlan:
 		return "oauth", nil
-	case AuthKindAnthropicKey, AuthKindBearer, AuthKindGoogleAPIKey, AuthKindGoogleCloudSA:
+	case AuthKindAnthropicKey, AuthKindBearer, AuthKindGoogleAPIKey, AuthKindGoogleCloudSA, AuthKindGatewayToken:
 		return "api_key", nil
 	default:
 		return "none", nil
@@ -73,9 +74,12 @@ const (
 	AuthKindOAuthRefresh  = "oauth_refresh"
 	AuthKindGoogleAPIKey  = "google_api_key"
 	AuthKindGoogleCloudSA = "google_cloud_sa"
-	// AuthKindNone forwards without a credential. Only an OpenAI-compatible
-	// endpoint without an API key may use it.
+	// AuthKindNone forwards without a credential. Only a workspace LLM
+	// endpoint without a token may use it.
 	AuthKindNone = "none"
+	// AuthKindGatewayToken sends a workspace LLM endpoint token in the
+	// endpoint's AuthHeader (ADR-0064).
+	AuthKindGatewayToken = "gateway_token"
 )
 
 // SecretConfig holds the upstream base URL and credential material stored outside the sandbox.
@@ -86,6 +90,20 @@ type SecretConfig struct {
 	AuthKind     string
 	SecretValue  string
 	PlanRevision string
+
+	// Gateway marks a workspace LLM endpoint or AI gateway (ADR-0059,
+	// ADR-0064). Such upstreams may be private, so they are reached only
+	// through Options.EndpointClient and only on model request paths.
+	Gateway bool
+	// AuthHeader names the header for the gateway token; "authorization"
+	// or empty sends it as a bearer token.
+	AuthHeader string
+	// GatewayToken travels in AuthHeader next to a Claude subscription
+	// token, which keeps Authorization for itself.
+	GatewayToken string
+	// TokenExpiresAt, when set, stops requests once the gateway token has
+	// expired, so a turn fails with a clear reason instead of a 401.
+	TokenExpiresAt time.Time
 }
 
 // SecretResolver fetches a bot's credential for a specific LLM provider.
@@ -317,7 +335,7 @@ func (h *proxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		outReq.Header.Set("anthropic-beta", beta+"oauth-2025-04-20")
 	}
 	upstreamClient := opts.Client
-	if provider == ProviderOpenAICompatible {
+	if cfg.Gateway {
 		upstreamClient = opts.EndpointClient
 	}
 	if planProtocol {
@@ -403,6 +421,7 @@ func stripSandboxAuthHeaders(h http.Header) {
 	h.Del("X-Api-Key")
 	h.Del("X-Goog-Api-Key")
 	h.Del("X-Goog-User-Project")
+	h.Del("Api-Key")
 }
 
 func injectCredential(ctx context.Context, h http.Header, cfg *SecretConfig, exchange OAuthExchanger) error {
@@ -413,8 +432,23 @@ func injectCredential(ctx context.Context, h http.Header, cfg *SecretConfig, exc
 	case AuthKindGoogleAPIKey:
 		h.Set("x-goog-api-key", cfg.SecretValue)
 		return nil
-	case AuthKindBearer, AuthKindClaudeOAuth, AuthKindOpenAIPlan:
+	case AuthKindBearer, AuthKindOpenAIPlan:
 		h.Set("Authorization", "Bearer "+cfg.SecretValue)
+		return nil
+	case AuthKindClaudeOAuth:
+		h.Set("Authorization", "Bearer "+cfg.SecretValue)
+		if cfg.Gateway {
+			if cfg.GatewayToken == "" || cfg.AuthHeader == "" || strings.EqualFold(cfg.AuthHeader, "authorization") {
+				return errors.New("subscription gateway token not configured")
+			}
+			h.Set(cfg.AuthHeader, cfg.GatewayToken)
+		}
+		return nil
+	case AuthKindGatewayToken:
+		if !cfg.Gateway {
+			return errors.New("gateway token outside a gateway route")
+		}
+		llmendpoints.SetToken(h, cfg.AuthHeader, cfg.SecretValue)
 		return nil
 	case AuthKindNone:
 		// The placeholder headers are already stripped; the endpoint takes no key.

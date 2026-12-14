@@ -29,6 +29,15 @@ func (h *proxyHandler) forwardResponse(
 		writePlanError(w, h.options.Logger, resp, cfg.SecretValue)
 		return Usage{Known: resp.StatusCode >= 300 && resp.StatusCode < 500}
 	}
+	if cfg.Gateway && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {
+		// Gateway tokens expire often. The proxy cannot tell from the body
+		// whether the gateway token or a passed-through Claude login failed,
+		// and the body may echo either, so one fixed message names both.
+		h.audit(route, "token_rejected")
+		writeError(w, h.options.Logger, resp.StatusCode, "llm_endpoint.token_rejected",
+			"the AI gateway rejected the request credentials; a workspace admin must replace the gateway token or renew the Claude login")
+		return Usage{Known: true}
+	}
 	if metered && resp.StatusCode >= 400 {
 		// Provider error bodies may echo credentials or request headers.
 		writeError(w, h.options.Logger, resp.StatusCode, "upstream_error", "model provider rejected request")

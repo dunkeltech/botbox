@@ -1290,9 +1290,15 @@ type RunCLIRequest struct {
 	SystemPrompt string `protobuf:"bytes,12,opt,name=system_prompt,json=systemPrompt,proto3" json:"system_prompt,omitempty"`
 	// effort is low, medium or high in summary mode, or empty for the CLI's
 	// default.
-	Effort        string `protobuf:"bytes,13,opt,name=effort,proto3" json:"effort,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Effort string `protobuf:"bytes,13,opt,name=effort,proto3" json:"effort,omitempty"`
+	// pin_helper_models makes Claude Code use model for its background and
+	// subagent requests too. Behind an AI gateway its default helper models
+	// have other IDs and usually no price, so the proxy would refuse them
+	// (ADR-0064). An older agent ignores the field and those requests fail
+	// closed at admission.
+	PinHelperModels bool `protobuf:"varint,14,opt,name=pin_helper_models,json=pinHelperModels,proto3" json:"pin_helper_models,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *RunCLIRequest) Reset() {
@@ -1414,6 +1420,13 @@ func (x *RunCLIRequest) GetEffort() string {
 		return x.Effort
 	}
 	return ""
+}
+
+func (x *RunCLIRequest) GetPinHelperModels() bool {
+	if x != nil {
+		return x.PinHelperModels
+	}
+	return false
 }
 
 type RunCLIResponse struct {
@@ -2101,7 +2114,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x11WriteFileResponse\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\"\xbb\x03\n" +
+	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\"\xe7\x03\n" +
 	"\rRunCLIRequest\x12\x10\n" +
 	"\x03cli\x18\x01 \x01(\tR\x03cli\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x1d\n" +
@@ -2119,7 +2132,8 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"imageInput\x12\x18\n" +
 	"\asummary\x18\v \x01(\bR\asummary\x12#\n" +
 	"\rsystem_prompt\x18\f \x01(\tR\fsystemPrompt\x12\x16\n" +
-	"\x06effort\x18\r \x01(\tR\x06effort\"\x94\x01\n" +
+	"\x06effort\x18\r \x01(\tR\x06effort\x12*\n" +
+	"\x11pin_helper_models\x18\x0e \x01(\bR\x0fpinHelperModels\"\x94\x01\n" +
 	"\x0eRunCLIResponse\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x16\n" +
 	"\x06stderr\x18\x02 \x01(\bR\x06stderr\x12\x16\n" +

@@ -2868,7 +2868,7 @@ paths:
       security: [{bearerAuth: []}]
       responses:
         '200':
-          description: Registered OpenAI-compatible model endpoints. API keys are never returned.
+          description: Registered model endpoints and AI gateways. Tokens are never returned.
           content:
             application/json:
               schema:
@@ -2912,7 +2912,7 @@ paths:
               $ref: '#/components/schemas/UpdateLLMEndpointRequest'
       responses:
         '200':
-          description: LLM endpoint updated. Bots use the new URL and key on their next model request.
+          description: LLM endpoint updated. Bots use the new URLs and token on their next model request.
           content:
             application/json:
               schema:
@@ -4792,7 +4792,7 @@ components:
           maxLength: 30
           pattern: '^[a-z][a-z0-9-]{4,28}[a-z0-9]$'
         llmEndpointId:
-          description: Workspace LLM endpoint used when llmProvider is openai-compatible. Required for that provider and rejected for others.
+          description: Workspace LLM endpoint. Required when llmProvider is openai-compatible. Claude Code, Codex and agy (Gemini API key) bots may route through an AI gateway that serves their protocol (ADR-0064); other providers reject it.
           type: string
           format: uuid
         llmContextWindow:
@@ -4854,7 +4854,7 @@ components:
 
     LLMEndpoint:
       type: object
-      required: [id, workspaceId, name, baseUrl, hasApiKey, botCount, createdAt, updatedAt]
+      required: [id, workspaceId, name, baseUrl, hasApiKey, openaiResponses, authHeader, tokenStatus, botCount, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -4871,8 +4871,33 @@ components:
           type: string
           maxLength: 512
         hasApiKey:
-          description: Whether a write-only API key is stored. The key itself is never returned.
+          description: Whether a write-only API key or gateway token is stored. The value itself is never returned.
           type: boolean
+        anthropicBaseUrl:
+          description: AI gateway base for the Anthropic Messages API, the value one would set as ANTHROPIC_BASE_URL. Claude Code bots can bind the endpoint when it is set (ADR-0064).
+          type: string
+          maxLength: 512
+        geminiBaseUrl:
+          description: AI gateway base for the Gemini API, the value one would set as GOOGLE_GEMINI_BASE_URL. agy bots with a Gemini API key route can bind the endpoint when it is set.
+          type: string
+          maxLength: 512
+        openaiResponses:
+          description: Whether baseUrl also serves the OpenAI Responses API, which Codex bots need.
+          type: boolean
+        authHeader:
+          description: Header that carries the token. "authorization" sends "Bearer <token>"; any other header carries the raw token.
+          type: string
+          maxLength: 64
+        tokenExpiresAt:
+          description: When the stored token expires, if an admin entered it. Requests stop at this time until the token is replaced.
+          type: string
+          format: date-time
+        tokenStatus:
+          $ref: '#/components/schemas/LLMEndpointTokenStatus'
+        anthropicSubscriptionHeader:
+          description: Set when Claude Code bots with a Claude subscription send it through this gateway. The subscription token goes in Authorization and the gateway token in this header, so the gateway operator receives the subscription token. Never authorization.
+          type: string
+          maxLength: 64
         botCount:
           description: Number of bots that use this endpoint.
           type: integer
@@ -4883,6 +4908,11 @@ components:
         updatedAt:
           type: string
           format: date-time
+
+    LLMEndpointTokenStatus:
+      description: Lifetime of the stored token. none means no token, unknown means no expiry was entered, expiring means less than an hour is left.
+      type: string
+      enum: [none, unknown, valid, expiring, expired]
 
     LLMEndpointList:
       type: object
@@ -4905,9 +4935,28 @@ components:
           type: string
           maxLength: 512
         apiKey:
-          description: Optional write-only API key, sent upstream as a bearer token.
+          description: Optional write-only API key or gateway token, sent upstream in authHeader.
           type: string
           maxLength: 4096
+        anthropicBaseUrl:
+          type: string
+          maxLength: 512
+        geminiBaseUrl:
+          type: string
+          maxLength: 512
+        openaiResponses:
+          type: boolean
+        authHeader:
+          description: Header for the token. Defaults to authorization (bearer). Hop-by-hop, framing and provider protocol headers are rejected.
+          type: string
+          maxLength: 64
+        tokenExpiresAt:
+          type: string
+          format: date-time
+        anthropicSubscriptionHeader:
+          description: Allows Claude subscriptions through the gateway; the gateway token then travels in this header. Requires anthropicBaseUrl and must not be authorization.
+          type: string
+          maxLength: 64
 
     UpdateLLMEndpointRequest:
       type: object
@@ -4920,12 +4969,35 @@ components:
           type: string
           maxLength: 512
         apiKey:
-          description: Replaces the stored API key.
+          description: Replaces the stored API key or gateway token. Combine it with tokenExpiresAt when the new token expires.
           type: string
           maxLength: 4096
         clearApiKey:
           description: Removes the stored API key. Cannot be combined with apiKey.
           type: boolean
+        anthropicBaseUrl:
+          description: An empty string removes the Anthropic base URL.
+          type: string
+          maxLength: 512
+        geminiBaseUrl:
+          description: An empty string removes the Gemini base URL.
+          type: string
+          maxLength: 512
+        openaiResponses:
+          type: boolean
+        authHeader:
+          type: string
+          maxLength: 64
+        tokenExpiresAt:
+          type: string
+          format: date-time
+        clearTokenExpiresAt:
+          description: Removes the stored expiry. Cannot be combined with tokenExpiresAt.
+          type: boolean
+        anthropicSubscriptionHeader:
+          description: An empty string stops Claude subscriptions through the gateway.
+          type: string
+          maxLength: 64
 
     LLMEndpointModelList:
       type: object
@@ -4966,7 +5038,7 @@ components:
           maxLength: 30
           pattern: '^[a-z][a-z0-9-]{4,28}[a-z0-9]$'
         llmEndpointId:
-          description: Workspace LLM endpoint used when llmProvider is openai-compatible. Required for that provider and rejected for others.
+          description: Workspace LLM endpoint. Required when llmProvider is openai-compatible. Claude Code, Codex and agy (Gemini API key) bots may route through an AI gateway that serves their protocol (ADR-0064); other providers reject it.
           type: string
           format: uuid
         llmContextWindow:
@@ -5018,9 +5090,12 @@ components:
           maxLength: 30
           pattern: '^[a-z][a-z0-9-]{4,28}[a-z0-9]$'
         llmEndpointId:
-          description: Workspace LLM endpoint used when llmProvider is openai-compatible. Required for that provider and rejected for others.
+          description: Workspace LLM endpoint. Required when llmProvider is openai-compatible. Claude Code, Codex and agy (Gemini API key) bots may route through an AI gateway that serves their protocol (ADR-0064); other providers reject it.
           type: string
           format: uuid
+        clearLlmEndpoint:
+          description: Stops routing a Claude Code, Codex or agy bot through its AI gateway. Cannot be combined with llmEndpointId; openai-compatible bots always need an endpoint.
+          type: boolean
         llmContextWindow:
           description: Context window in tokens that Pi assumes for an openai-compatible model. Defaults to 32768 when unset.
           type: integer

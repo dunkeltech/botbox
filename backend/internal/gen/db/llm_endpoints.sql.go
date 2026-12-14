@@ -30,19 +30,32 @@ func (q *Queries) CountBotsUsingLLMEndpoint(ctx context.Context, arg CountBotsUs
 }
 
 const createLLMEndpoint = `-- name: CreateLLMEndpoint :one
-INSERT INTO llm_endpoints (id, workspace_id, name, base_url, kek_id, wrapped_dek, encrypted_value)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, workspace_id, name, base_url, kek_id, wrapped_dek, encrypted_value, created_at, updated_at
+INSERT INTO llm_endpoints (
+    id, workspace_id, name, base_url, kek_id, wrapped_dek, encrypted_value,
+    anthropic_base_url, gemini_base_url, openai_responses, auth_header, token_expires_at, anthropic_subscription_header
+)
+VALUES (
+    $1, $2, $3, $4, $5, $6, $7,
+    $8, $9, $10, $11,
+    $12, $13
+)
+RETURNING id, workspace_id, name, base_url, kek_id, wrapped_dek, encrypted_value, created_at, updated_at, anthropic_base_url, gemini_base_url, openai_responses, auth_header, token_expires_at, anthropic_subscription_header
 `
 
 type CreateLLMEndpointParams struct {
-	ID             pgtype.UUID `json:"id"`
-	WorkspaceID    pgtype.UUID `json:"workspace_id"`
-	Name           string      `json:"name"`
-	BaseUrl        string      `json:"base_url"`
-	KekID          string      `json:"kek_id"`
-	WrappedDek     []byte      `json:"wrapped_dek"`
-	EncryptedValue []byte      `json:"encrypted_value"`
+	ID                          pgtype.UUID        `json:"id"`
+	WorkspaceID                 pgtype.UUID        `json:"workspace_id"`
+	Name                        string             `json:"name"`
+	BaseUrl                     string             `json:"base_url"`
+	KekID                       string             `json:"kek_id"`
+	WrappedDek                  []byte             `json:"wrapped_dek"`
+	EncryptedValue              []byte             `json:"encrypted_value"`
+	AnthropicBaseUrl            pgtype.Text        `json:"anthropic_base_url"`
+	GeminiBaseUrl               pgtype.Text        `json:"gemini_base_url"`
+	OpenaiResponses             bool               `json:"openai_responses"`
+	AuthHeader                  string             `json:"auth_header"`
+	TokenExpiresAt              pgtype.Timestamptz `json:"token_expires_at"`
+	AnthropicSubscriptionHeader pgtype.Text        `json:"anthropic_subscription_header"`
 }
 
 func (q *Queries) CreateLLMEndpoint(ctx context.Context, arg CreateLLMEndpointParams) (LlmEndpoint, error) {
@@ -54,6 +67,12 @@ func (q *Queries) CreateLLMEndpoint(ctx context.Context, arg CreateLLMEndpointPa
 		arg.KekID,
 		arg.WrappedDek,
 		arg.EncryptedValue,
+		arg.AnthropicBaseUrl,
+		arg.GeminiBaseUrl,
+		arg.OpenaiResponses,
+		arg.AuthHeader,
+		arg.TokenExpiresAt,
+		arg.AnthropicSubscriptionHeader,
 	)
 	var i LlmEndpoint
 	err := row.Scan(
@@ -66,6 +85,12 @@ func (q *Queries) CreateLLMEndpoint(ctx context.Context, arg CreateLLMEndpointPa
 		&i.EncryptedValue,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AnthropicBaseUrl,
+		&i.GeminiBaseUrl,
+		&i.OpenaiResponses,
+		&i.AuthHeader,
+		&i.TokenExpiresAt,
+		&i.AnthropicSubscriptionHeader,
 	)
 	return i, err
 }
@@ -89,10 +114,10 @@ func (q *Queries) DeleteLLMEndpoint(ctx context.Context, arg DeleteLLMEndpointPa
 }
 
 const getBotLLMEndpoint = `-- name: GetBotLLMEndpoint :one
-SELECT e.id, e.workspace_id, e.name, e.base_url, e.kek_id, e.wrapped_dek, e.encrypted_value, e.created_at, e.updated_at
+SELECT e.id, e.workspace_id, e.name, e.base_url, e.kek_id, e.wrapped_dek, e.encrypted_value, e.created_at, e.updated_at, e.anthropic_base_url, e.gemini_base_url, e.openai_responses, e.auth_header, e.token_expires_at, e.anthropic_subscription_header, b.llm_provider AS bot_provider
 FROM bots b
 JOIN llm_endpoints e ON e.workspace_id = b.workspace_id AND e.id = b.llm_endpoint_id
-WHERE b.workspace_id = $1 AND b.id = $2 AND b.llm_provider = 'openai-compatible'
+WHERE b.workspace_id = $1 AND b.id = $2
 `
 
 type GetBotLLMEndpointParams struct {
@@ -100,11 +125,32 @@ type GetBotLLMEndpointParams struct {
 	ID          pgtype.UUID `json:"id"`
 }
 
+type GetBotLLMEndpointRow struct {
+	ID                          pgtype.UUID        `json:"id"`
+	WorkspaceID                 pgtype.UUID        `json:"workspace_id"`
+	Name                        string             `json:"name"`
+	BaseUrl                     string             `json:"base_url"`
+	KekID                       string             `json:"kek_id"`
+	WrappedDek                  []byte             `json:"wrapped_dek"`
+	EncryptedValue              []byte             `json:"encrypted_value"`
+	CreatedAt                   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                   pgtype.Timestamptz `json:"updated_at"`
+	AnthropicBaseUrl            pgtype.Text        `json:"anthropic_base_url"`
+	GeminiBaseUrl               pgtype.Text        `json:"gemini_base_url"`
+	OpenaiResponses             bool               `json:"openai_responses"`
+	AuthHeader                  string             `json:"auth_header"`
+	TokenExpiresAt              pgtype.Timestamptz `json:"token_expires_at"`
+	AnthropicSubscriptionHeader pgtype.Text        `json:"anthropic_subscription_header"`
+	BotProvider                 string             `json:"bot_provider"`
+}
+
 // The egress worker resolves the upstream for each request, so a changed
 // endpoint URL or key takes effect without restarting the bot computer.
-func (q *Queries) GetBotLLMEndpoint(ctx context.Context, arg GetBotLLMEndpointParams) (LlmEndpoint, error) {
+// Any provider may be bound: Pi uses the endpoint as its model server, other
+// runners route through it as an AI gateway (ADR-0064).
+func (q *Queries) GetBotLLMEndpoint(ctx context.Context, arg GetBotLLMEndpointParams) (GetBotLLMEndpointRow, error) {
 	row := q.db.QueryRow(ctx, getBotLLMEndpoint, arg.WorkspaceID, arg.ID)
-	var i LlmEndpoint
+	var i GetBotLLMEndpointRow
 	err := row.Scan(
 		&i.ID,
 		&i.WorkspaceID,
@@ -115,12 +161,19 @@ func (q *Queries) GetBotLLMEndpoint(ctx context.Context, arg GetBotLLMEndpointPa
 		&i.EncryptedValue,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AnthropicBaseUrl,
+		&i.GeminiBaseUrl,
+		&i.OpenaiResponses,
+		&i.AuthHeader,
+		&i.TokenExpiresAt,
+		&i.AnthropicSubscriptionHeader,
+		&i.BotProvider,
 	)
 	return i, err
 }
 
 const getLLMEndpoint = `-- name: GetLLMEndpoint :one
-SELECT id, workspace_id, name, base_url, kek_id, wrapped_dek, encrypted_value, created_at, updated_at
+SELECT id, workspace_id, name, base_url, kek_id, wrapped_dek, encrypted_value, created_at, updated_at, anthropic_base_url, gemini_base_url, openai_responses, auth_header, token_expires_at, anthropic_subscription_header
 FROM llm_endpoints
 WHERE workspace_id = $1 AND id = $2
 `
@@ -143,12 +196,18 @@ func (q *Queries) GetLLMEndpoint(ctx context.Context, arg GetLLMEndpointParams) 
 		&i.EncryptedValue,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AnthropicBaseUrl,
+		&i.GeminiBaseUrl,
+		&i.OpenaiResponses,
+		&i.AuthHeader,
+		&i.TokenExpiresAt,
+		&i.AnthropicSubscriptionHeader,
 	)
 	return i, err
 }
 
 const getLLMEndpointForUpdate = `-- name: GetLLMEndpointForUpdate :one
-SELECT id, workspace_id, name, base_url, kek_id, wrapped_dek, encrypted_value, created_at, updated_at
+SELECT id, workspace_id, name, base_url, kek_id, wrapped_dek, encrypted_value, created_at, updated_at, anthropic_base_url, gemini_base_url, openai_responses, auth_header, token_expires_at, anthropic_subscription_header
 FROM llm_endpoints
 WHERE workspace_id = $1 AND id = $2
 FOR UPDATE
@@ -172,12 +231,53 @@ func (q *Queries) GetLLMEndpointForUpdate(ctx context.Context, arg GetLLMEndpoin
 		&i.EncryptedValue,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AnthropicBaseUrl,
+		&i.GeminiBaseUrl,
+		&i.OpenaiResponses,
+		&i.AuthHeader,
+		&i.TokenExpiresAt,
+		&i.AnthropicSubscriptionHeader,
 	)
 	return i, err
 }
 
+const listBotProvidersUsingLLMEndpoint = `-- name: ListBotProvidersUsingLLMEndpoint :many
+
+SELECT DISTINCT llm_provider
+FROM bots
+WHERE workspace_id = $1 AND llm_endpoint_id = $2
+`
+
+type ListBotProvidersUsingLLMEndpointParams struct {
+	WorkspaceID   pgtype.UUID `json:"workspace_id"`
+	LlmEndpointID pgtype.UUID `json:"llm_endpoint_id"`
+}
+
+// SPDX-License-Identifier: AGPL-3.0-only
+// An endpoint must keep serving the protocols of its bound bots, so an
+// update that drops one is refused (ADR-0064).
+func (q *Queries) ListBotProvidersUsingLLMEndpoint(ctx context.Context, arg ListBotProvidersUsingLLMEndpointParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listBotProvidersUsingLLMEndpoint, arg.WorkspaceID, arg.LlmEndpointID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var llm_provider string
+		if err := rows.Scan(&llm_provider); err != nil {
+			return nil, err
+		}
+		items = append(items, llm_provider)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLLMEndpoints = `-- name: ListLLMEndpoints :many
-SELECT e.id, e.workspace_id, e.name, e.base_url, e.kek_id, e.wrapped_dek, e.encrypted_value, e.created_at, e.updated_at,
+SELECT e.id, e.workspace_id, e.name, e.base_url, e.kek_id, e.wrapped_dek, e.encrypted_value, e.created_at, e.updated_at, e.anthropic_base_url, e.gemini_base_url, e.openai_responses, e.auth_header, e.token_expires_at, e.anthropic_subscription_header,
        (SELECT count(*) FROM bots b WHERE b.workspace_id = e.workspace_id AND b.llm_endpoint_id = e.id)::integer AS bot_count
 FROM llm_endpoints e
 WHERE e.workspace_id = $1
@@ -185,16 +285,22 @@ ORDER BY lower(e.name) ASC, e.id ASC
 `
 
 type ListLLMEndpointsRow struct {
-	ID             pgtype.UUID        `json:"id"`
-	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
-	Name           string             `json:"name"`
-	BaseUrl        string             `json:"base_url"`
-	KekID          string             `json:"kek_id"`
-	WrappedDek     []byte             `json:"wrapped_dek"`
-	EncryptedValue []byte             `json:"encrypted_value"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
-	BotCount       int32              `json:"bot_count"`
+	ID                          pgtype.UUID        `json:"id"`
+	WorkspaceID                 pgtype.UUID        `json:"workspace_id"`
+	Name                        string             `json:"name"`
+	BaseUrl                     string             `json:"base_url"`
+	KekID                       string             `json:"kek_id"`
+	WrappedDek                  []byte             `json:"wrapped_dek"`
+	EncryptedValue              []byte             `json:"encrypted_value"`
+	CreatedAt                   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                   pgtype.Timestamptz `json:"updated_at"`
+	AnthropicBaseUrl            pgtype.Text        `json:"anthropic_base_url"`
+	GeminiBaseUrl               pgtype.Text        `json:"gemini_base_url"`
+	OpenaiResponses             bool               `json:"openai_responses"`
+	AuthHeader                  string             `json:"auth_header"`
+	TokenExpiresAt              pgtype.Timestamptz `json:"token_expires_at"`
+	AnthropicSubscriptionHeader pgtype.Text        `json:"anthropic_subscription_header"`
+	BotCount                    int32              `json:"bot_count"`
 }
 
 func (q *Queries) ListLLMEndpoints(ctx context.Context, workspaceID pgtype.UUID) ([]ListLLMEndpointsRow, error) {
@@ -216,6 +322,12 @@ func (q *Queries) ListLLMEndpoints(ctx context.Context, workspaceID pgtype.UUID)
 			&i.EncryptedValue,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.AnthropicBaseUrl,
+			&i.GeminiBaseUrl,
+			&i.OpenaiResponses,
+			&i.AuthHeader,
+			&i.TokenExpiresAt,
+			&i.AnthropicSubscriptionHeader,
 			&i.BotCount,
 		); err != nil {
 			return nil, err
@@ -279,19 +391,31 @@ SET name = $3,
     kek_id = $5,
     wrapped_dek = $6,
     encrypted_value = $7,
+    anthropic_base_url = $8,
+    gemini_base_url = $9,
+    openai_responses = $10,
+    auth_header = $11,
+    token_expires_at = $12,
+    anthropic_subscription_header = $13,
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2
-RETURNING id, workspace_id, name, base_url, kek_id, wrapped_dek, encrypted_value, created_at, updated_at
+RETURNING id, workspace_id, name, base_url, kek_id, wrapped_dek, encrypted_value, created_at, updated_at, anthropic_base_url, gemini_base_url, openai_responses, auth_header, token_expires_at, anthropic_subscription_header
 `
 
 type UpdateLLMEndpointParams struct {
-	WorkspaceID    pgtype.UUID `json:"workspace_id"`
-	ID             pgtype.UUID `json:"id"`
-	Name           string      `json:"name"`
-	BaseUrl        string      `json:"base_url"`
-	KekID          string      `json:"kek_id"`
-	WrappedDek     []byte      `json:"wrapped_dek"`
-	EncryptedValue []byte      `json:"encrypted_value"`
+	WorkspaceID                 pgtype.UUID        `json:"workspace_id"`
+	ID                          pgtype.UUID        `json:"id"`
+	Name                        string             `json:"name"`
+	BaseUrl                     string             `json:"base_url"`
+	KekID                       string             `json:"kek_id"`
+	WrappedDek                  []byte             `json:"wrapped_dek"`
+	EncryptedValue              []byte             `json:"encrypted_value"`
+	AnthropicBaseUrl            pgtype.Text        `json:"anthropic_base_url"`
+	GeminiBaseUrl               pgtype.Text        `json:"gemini_base_url"`
+	OpenaiResponses             bool               `json:"openai_responses"`
+	AuthHeader                  string             `json:"auth_header"`
+	TokenExpiresAt              pgtype.Timestamptz `json:"token_expires_at"`
+	AnthropicSubscriptionHeader pgtype.Text        `json:"anthropic_subscription_header"`
 }
 
 func (q *Queries) UpdateLLMEndpoint(ctx context.Context, arg UpdateLLMEndpointParams) (LlmEndpoint, error) {
@@ -303,6 +427,12 @@ func (q *Queries) UpdateLLMEndpoint(ctx context.Context, arg UpdateLLMEndpointPa
 		arg.KekID,
 		arg.WrappedDek,
 		arg.EncryptedValue,
+		arg.AnthropicBaseUrl,
+		arg.GeminiBaseUrl,
+		arg.OpenaiResponses,
+		arg.AuthHeader,
+		arg.TokenExpiresAt,
+		arg.AnthropicSubscriptionHeader,
 	)
 	var i LlmEndpoint
 	err := row.Scan(
@@ -315,6 +445,12 @@ func (q *Queries) UpdateLLMEndpoint(ctx context.Context, arg UpdateLLMEndpointPa
 		&i.EncryptedValue,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AnthropicBaseUrl,
+		&i.GeminiBaseUrl,
+		&i.OpenaiResponses,
+		&i.AuthHeader,
+		&i.TokenExpiresAt,
+		&i.AnthropicSubscriptionHeader,
 	)
 	return i, err
 }
