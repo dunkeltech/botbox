@@ -147,6 +147,7 @@ func (d *Driver) dialAgentGRPC(ctx context.Context, id compute.EnvID, addr strin
 		return d.dialAgentExec(ctx, string(id))
 	}
 	return grpc.NewClient(target,
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(8<<20), grpc.MaxCallSendMsgSize(8<<20)),
 		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithContextDialer(dialer),

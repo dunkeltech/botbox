@@ -233,6 +233,25 @@ type Budget struct {
 	LimitMicros int64       `json:"limit_micros"`
 }
 
+type ChatAttachment struct {
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	ConversationID   pgtype.UUID        `json:"conversation_id"`
+	MessageID        pgtype.UUID        `json:"message_id"`
+	TurnID           pgtype.UUID        `json:"turn_id"`
+	UploadedByUserID pgtype.UUID        `json:"uploaded_by_user_id"`
+	UploadedByBotID  pgtype.UUID        `json:"uploaded_by_bot_id"`
+	Filename         string             `json:"filename"`
+	MimeType         string             `json:"mime_type"`
+	SizeBytes        int32              `json:"size_bytes"`
+	Width            int32              `json:"width"`
+	Height           int32              `json:"height"`
+	Sha256           []byte             `json:"sha256"`
+	Data             []byte             `json:"data"`
+	Position         int16              `json:"position"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
 type CodexPlanConnection struct {
 	WorkspaceID       pgtype.UUID `json:"workspace_id"`
 	BotID             pgtype.UUID `json:"bot_id"`

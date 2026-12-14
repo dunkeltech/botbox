@@ -342,13 +342,14 @@ func (s *server) handleSendGroupMessage(w http.ResponseWriter, r *http.Request) 
 	if !decodeJSON(w, r, s.logger, &req) {
 		return
 	}
-	if req.Id == uuid.Nil || strings.TrimSpace(req.Content) == "" || len(req.Content) > 8192 {
-		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "message id and 1..8192 bytes of content are required")
+	attachmentIDs, errMsg, valid := validateSendChatMessageRequest(req)
+	if !valid {
+		writeError(w, s.logger, http.StatusBadRequest, "validation_error", errMsg)
 		return
 	}
 	sender := toPGUUID(claims.Subject)
 	if req.ThreadRootId != nil {
-		s.sendThreadReply(w, r, row.WorkspaceID, row.ID, sender, pgtype.UUID{}, req)
+		s.sendThreadReply(w, r, row.WorkspaceID, row.ID, sender, pgtype.UUID{}, req, attachmentIDs)
 		return
 	}
 	if previous, found, ok := s.existingChatMessage(w, r, row.WorkspaceID, toPGUUID(req.Id)); found {
@@ -359,7 +360,20 @@ func (s *server) handleSendGroupMessage(w http.ResponseWriter, r *http.Request) 
 			writeError(w, s.logger, http.StatusConflict, "chat.id_conflict", "message id already used")
 			return
 		}
-		writeJSON(w, s.logger, http.StatusAccepted, chatMessage(previous))
+		atts, matched, attErr := attachmentsMatchIDs(r.Context(), s.queries, row.WorkspaceID, row.ID, previous.ID, attachmentIDs)
+		if attErr != nil {
+			s.chatFailure(w)
+			return
+		}
+		if !matched {
+			writeError(w, s.logger, http.StatusConflict, "chat.id_conflict", "message id already used")
+			return
+		}
+		out := chatMessage(previous)
+		if len(atts) > 0 {
+			out.Attachments = &atts
+		}
+		writeJSON(w, s.logger, http.StatusAccepted, out)
 		return
 	}
 	if !s.chatRL.Allow(fromPGUUID(row.WorkspaceID).String() + "/" + claims.Subject.String()) {
@@ -397,11 +411,34 @@ func (s *server) handleSendGroupMessage(w http.ResponseWriter, r *http.Request) 
 			writeError(w, s.logger, http.StatusConflict, "chat.id_conflict", "message id already used")
 			return
 		}
-		writeJSON(w, s.logger, http.StatusAccepted, chatMessage(previous))
+		atts, matched, attErr := attachmentsMatchIDs(r.Context(), s.queries, row.WorkspaceID, row.ID, previous.ID, attachmentIDs)
+		if attErr != nil {
+			s.chatFailure(w)
+			return
+		}
+		if !matched {
+			writeError(w, s.logger, http.StatusConflict, "chat.id_conflict", "message id already used")
+			return
+		}
+		out := chatMessage(previous)
+		if len(atts) > 0 {
+			out.Attachments = &atts
+		}
+		writeJSON(w, s.logger, http.StatusAccepted, out)
 		return
 	}
 	if err != nil {
 		s.logger.Error("store group message", "err", err)
+		s.chatFailure(w)
+		return
+	}
+	atts, err := bindUserMessageAttachments(r.Context(), q, row.WorkspaceID, row.ID, sender, msg.ID, attachmentIDs)
+	if errors.Is(err, errInvalidMessageAttachment) {
+		writeError(w, s.logger, http.StatusBadRequest, "attachment.invalid", err.Error())
+		return
+	}
+	if err != nil {
+		s.logger.Error("bind group message attachments", "err", err)
 		s.chatFailure(w)
 		return
 	}
@@ -438,7 +475,11 @@ func (s *server) handleSendGroupMessage(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.signalNotifications(r.Context(), fromPGUUID(row.WorkspaceID), fromPGUUID(row.ID), noteIDs)
-	writeJSON(w, s.logger, http.StatusAccepted, chatMessage(msg))
+	out := chatMessage(msg)
+	if len(atts) > 0 {
+		out.Attachments = &atts
+	}
+	writeJSON(w, s.logger, http.StatusAccepted, out)
 }
 
 func (s *server) handleMarkGroupRead(w http.ResponseWriter, r *http.Request) {

@@ -63,6 +63,8 @@ func main() {
 	}
 
 	grpcServer := grpc.NewServer(
+		grpc.MaxRecvMsgSize(8<<20),
+		grpc.MaxSendMsgSize(8<<20),
 		grpc.StatsHandler(otelgrpc.NewServerHandler()),
 		grpc.UnaryInterceptor(agent.TokenAuthInterceptor(agentToken)),
 		grpc.StreamInterceptor(agent.TokenStreamInterceptor(agentToken)),
@@ -74,6 +76,7 @@ func main() {
 
 	// MCP stays on loopback in this process so takeover cancels the live xdotool.
 	mcpHandler := agent.NewMCPHandler(desktop)
+	mcpHandler.HomeDir = homeDir
 	mcpHandler.BrokerEnabled = os.Getenv("BOTBOX_AUTH_BROKER_ENABLED") == "true"
 	if proxyURL := strings.TrimSpace(os.Getenv("HTTP_PROXY")); proxyURL != "" {
 		mcpHandler.BrokerProxyURL = strings.TrimRight(proxyURL, "/")

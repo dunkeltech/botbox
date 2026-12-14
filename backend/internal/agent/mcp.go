@@ -4,6 +4,7 @@ package agent
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -11,11 +12,15 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/dunkeltech/botbox/backend/internal/authbroker"
+	"github.com/dunkeltech/botbox/backend/internal/chatattachments"
 	"github.com/dunkeltech/botbox/backend/internal/desk"
 	"github.com/dunkeltech/botbox/backend/internal/secrets/mitmproxy"
 	"github.com/google/uuid"
@@ -29,6 +34,7 @@ type MCPHandler struct {
 	desktop         *DesktopService
 	scopedTools     []map[string]any
 	scopedCall      func(context.Context, string, json.RawMessage) (any, error)
+	HomeDir         string
 	BrokerEnabled   bool
 	MCPProxyEnabled bool
 	BrokerProxyURL  string
@@ -212,6 +218,9 @@ func (m *MCPHandler) callTool(ctx context.Context, rawParams json.RawMessage) (a
 	if params.Name == "request_secret" {
 		return m.handleRequestSecretMCP(params.Arguments)
 	}
+	if params.Name == "attach_chat_image" {
+		return m.handleAttachChatImageMCP(ctx, params.Arguments)
+	}
 	if isBrokerMCPTool(params.Name) {
 		return m.handleBrokerBridgeMCP(ctx, params.Name, params.Arguments)
 	}
@@ -293,6 +302,20 @@ func (m *MCPHandler) mcpToolsList(ctx context.Context) []map[string]any {
 				"username_hint":        map[string]any{"type": "string"},
 			},
 		}},
+		map[string]any{
+			"name":        "attach_chat_image",
+			"description": "Attach an image file from /home/bot to your current chat reply. Supports PNG, JPEG, WebP, and GIF up to 5 MiB (max 4 per turn).",
+			"inputSchema": map[string]any{
+				"type":                 "object",
+				"required":             []string{"path", "turn_id"},
+				"additionalProperties": false,
+				"properties": map[string]any{
+					"path":     map[string]any{"type": "string", "description": "Path to the image file under /home/bot."},
+					"turn_id":  map[string]any{"type": "string", "description": "The current turn ID from your instructions."},
+					"filename": map[string]any{"type": "string", "description": "Optional display filename shown in chat."},
+				},
+			},
+		},
 	)
 	if m.BrokerEnabled {
 		tools = append(tools,
@@ -648,6 +671,106 @@ func (m *MCPHandler) handleBrokerBridgeMCP(ctx context.Context, name string, raw
 				},
 			}, nil
 		}
+	}
+	return map[string]any{
+		"content": []map[string]any{{"type": "text", "text": strings.TrimSpace(string(body))}},
+	}, nil
+}
+
+func (m *MCPHandler) handleAttachChatImageMCP(ctx context.Context, raw json.RawMessage) (any, *rpcError) {
+	var in struct {
+		Path     string `json:"path"`
+		TurnID   string `json:"turn_id"`
+		Filename string `json:"filename"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil || strings.TrimSpace(in.Path) == "" {
+		return nil, &rpcError{Code: -32602, Message: "path and turn_id are required"}
+	}
+	turnID, err := uuid.Parse(strings.TrimSpace(in.TurnID))
+	if err != nil || turnID == uuid.Nil {
+		return nil, &rpcError{Code: -32602, Message: "valid turn_id is required"}
+	}
+	homeDir := strings.TrimSpace(m.HomeDir)
+	if homeDir == "" {
+		homeDir = DefaultHomeDir
+	}
+	resolvedPath, err := ResolveHomePath(homeDir, in.Path)
+	if err != nil {
+		return map[string]any{
+			"isError": true,
+			"content": []map[string]any{{"type": "text", "text": "invalid path: must stay within /home/bot"}},
+		}, nil
+	}
+	info, err := os.Stat(resolvedPath)
+	if err != nil || info.IsDir() {
+		return map[string]any{
+			"isError": true,
+			"content": []map[string]any{{"type": "text", "text": "image file not found"}},
+		}, nil
+	}
+	if info.Size() > chatattachments.MaxAttachmentBytes {
+		return map[string]any{
+			"isError": true,
+			"content": []map[string]any{{"type": "text", "text": "image exceeds 5 MiB limit"}},
+		}, nil
+	}
+	//nolint:gosec // resolvedPath is strictly confined under sandbox homeDir by ResolveHomePath
+	data, err := os.ReadFile(resolvedPath)
+	if err != nil {
+		return map[string]any{
+			"isError": true,
+			"content": []map[string]any{{"type": "text", "text": "failed to read image file"}},
+		}, nil
+	}
+	imgInfo, err := chatattachments.DetectAndInspect(data)
+	if err != nil {
+		return map[string]any{
+			"isError": true,
+			"content": []map[string]any{{"type": "text", "text": err.Error()}},
+		}, nil
+	}
+	rawName := strings.TrimSpace(in.Filename)
+	if rawName == "" {
+		rawName = filepath.Base(resolvedPath)
+	}
+	displayName := chatattachments.SanitizeFilename(rawName, imgInfo.Ext)
+
+	baseURL := strings.TrimRight(strings.TrimSpace(m.BrokerProxyURL), "/")
+	if baseURL == "" {
+		baseURL = "http://egress:8081"
+	}
+	client := m.BrokerClient
+	if client == nil {
+		client = &http.Client{
+			Timeout:   30 * time.Second,
+			Transport: &http.Transport{Proxy: nil},
+		}
+	}
+	endpoint := baseURL + "/chat-attachments?turn_id=" + url.QueryEscape(turnID.String()) + "&filename=" + url.QueryEscape(displayName)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(data)) //nolint:gosec // controlled per-bot egress proxy endpoint
+	if err != nil {
+		return nil, &rpcError{Code: -32603, Message: err.Error()}
+	}
+	req.Header.Set("Content-Type", "application/octet-stream")
+	resp, err := client.Do(req) //nolint:gosec // controlled per-bot egress proxy endpoint
+	if err != nil {
+		return map[string]any{
+			"isError": true,
+			"content": []map[string]any{{"type": "text", "text": "chat attachment proxy unavailable: " + err.Error()}},
+		}, nil
+	}
+	defer resp.Body.Close() //nolint:errcheck // best-effort close
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8192))
+	if err != nil {
+		return nil, &rpcError{Code: -32603, Message: err.Error()}
+	}
+	if resp.StatusCode >= 400 {
+		return map[string]any{
+			"isError": true,
+			"content": []map[string]any{{"type": "text", "text": strings.TrimSpace(string(body))}},
+		}, nil
 	}
 	return map[string]any{
 		"content": []map[string]any{{"type": "text", "text": strings.TrimSpace(string(body))}},

@@ -3,7 +3,11 @@
 package agent_test
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/color"
+	"image/png"
 	"net"
 	"os"
 	"path/filepath"
@@ -18,6 +22,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/dunkeltech/botbox/backend/internal/agent"
+	"github.com/dunkeltech/botbox/backend/internal/chatattachments"
 	agentv1 "github.com/dunkeltech/botbox/backend/internal/gen/proto/agent/v1"
 )
 
@@ -201,5 +206,88 @@ func TestTokenAuthInterceptor(t *testing.T) {
 	resp, err := client.Ping(validCtx, &agentv1.PingRequest{Caller: "test"})
 	if err != nil || resp.Hostname != "auth-box" {
 		t.Fatalf("valid token Ping failed: resp=%+v err=%v", resp, err)
+	}
+}
+
+func makeTestPNGBytes(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	img.Set(1, 1, color.RGBA{R: 20, G: 120, B: 200, A: 255})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("encode png: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func TestStageAttachmentAndReadImageFile(t *testing.T) {
+	t.Parallel()
+
+	homeDir := t.TempDir()
+	outsideFile := filepath.Join(t.TempDir(), "escape.png")
+	pngBytes := makeTestPNGBytes(t)
+	if err := os.WriteFile(outsideFile, pngBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsideFile, filepath.Join(homeDir, "escape-img.png")); err != nil {
+		t.Fatal(err)
+	}
+	srv := agent.NewServerWithOptions(agent.ServerOptions{HomeDir: homeDir})
+
+	staged, err := srv.StageAttachment(context.Background(), &agentv1.StageAttachmentRequest{
+		Filename: "att-123.png",
+		Content:  pngBytes,
+	})
+	if err != nil {
+		t.Fatalf("StageAttachment failed: %v", err)
+	}
+	if staged.Path != "/home/bot/.botbox/attachments/att-123.png" {
+		t.Fatalf("staged path = %q", staged.Path)
+	}
+
+	readResp, err := srv.ReadImageFile(context.Background(), &agentv1.ReadImageFileRequest{
+		Path: staged.Path,
+	})
+	if err != nil {
+		t.Fatalf("ReadImageFile failed: %v", err)
+	}
+	if readResp.MimeType != "image/png" || !bytes.Equal(readResp.Content, pngBytes) {
+		t.Fatalf("ReadImageFile mismatch mime=%q len=%d", readResp.MimeType, len(readResp.Content))
+	}
+
+	for _, badName := range []string{"", "../evil.png", "sub/evil.png", "bad.svg", "with space.png"} {
+		if _, err := srv.StageAttachment(context.Background(), &agentv1.StageAttachmentRequest{
+			Filename: badName,
+			Content:  pngBytes,
+		}); status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("StageAttachment(%q) code = %v, want InvalidArgument", badName, status.Code(err))
+		}
+	}
+	if _, err := srv.StageAttachment(context.Background(), &agentv1.StageAttachmentRequest{
+		Filename: "svg.png",
+		Content:  []byte("<svg></svg>"),
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("StageAttachment SVG code = %v, want InvalidArgument", status.Code(err))
+	}
+	if _, err := srv.StageAttachment(context.Background(), &agentv1.StageAttachmentRequest{
+		Filename: "big.png",
+		Content:  bytes.Repeat([]byte("a"), chatattachments.MaxAttachmentBytes+1),
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("StageAttachment oversize code = %v, want InvalidArgument", status.Code(err))
+	}
+
+	if err := os.WriteFile(filepath.Join(homeDir, "notes.txt"), []byte("plain text"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.ReadImageFile(context.Background(), &agentv1.ReadImageFileRequest{Path: "notes.txt"}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("ReadImageFile text code = %v, want InvalidArgument", status.Code(err))
+	}
+	if _, err := srv.ReadImageFile(context.Background(), &agentv1.ReadImageFileRequest{Path: "missing.png"}); status.Code(err) != codes.NotFound {
+		t.Fatalf("ReadImageFile missing code = %v, want NotFound", status.Code(err))
+	}
+	for _, escape := range []string{"../escape.png", "/etc/passwd", "escape-img.png"} {
+		if _, err := srv.ReadImageFile(context.Background(), &agentv1.ReadImageFileRequest{Path: escape}); status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("ReadImageFile(%q) code = %v, want PermissionDenied", escape, status.Code(err))
+		}
 	}
 }

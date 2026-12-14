@@ -76,7 +76,7 @@ func (r *FunctionRunner) Send(ctx context.Context, message db.Message) error {
 		r.mu.Unlock()
 		return errors.New("runner is not ready")
 	}
-	if message.Content == "" || !message.WorkspaceID.Valid || !message.ConversationID.Valid || message.WorkspaceID.Bytes != r.session.WorkspaceID || message.ConversationID.Bytes != r.session.ConversationID || !canTriggerTurn(message) {
+	if (message.Content == "" && len(r.session.TurnAttachments) == 0) || !message.WorkspaceID.Valid || !message.ConversationID.Valid || message.WorkspaceID.Bytes != r.session.WorkspaceID || message.ConversationID.Bytes != r.session.ConversationID || !canTriggerTurn(message) {
 		r.mu.Unlock()
 		return errors.New("invalid runner message")
 	}

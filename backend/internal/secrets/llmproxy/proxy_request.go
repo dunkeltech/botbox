@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-const maxModelBodyBytes = 8 << 20
+const maxModelBodyBytes = 32 << 20
 
 func (h *proxyHandler) resolveUpstream(w http.ResponseWriter, r *http.Request, route proxyRoute) (*SecretConfig, *url.URL) {
 	botID, provider, upstreamPath := route.botID, route.provider, route.path

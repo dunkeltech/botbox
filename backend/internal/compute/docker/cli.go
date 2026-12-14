@@ -64,6 +64,15 @@ func (d *Driver) runCLIRequest(ctx context.Context, id compute.EnvID, req *agent
 		req.Summary, req.SystemPrompt, req.Effort = true, opts.SystemPrompt, opts.Effort
 	}
 	req.PinHelperModels = opts.PinHelperModels
+	if len(opts.Images) > 0 {
+		req.Images = make([]*agentv1.CLIImage, 0, len(opts.Images))
+		for _, img := range opts.Images {
+			req.Images = append(req.Images, &agentv1.CLIImage{
+				Path:     img.Path,
+				MimeType: img.MIME,
+			})
+		}
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	client, rpcCtx, closeConn, err := d.agentClient(ctx, id)

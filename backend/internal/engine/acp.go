@@ -5,6 +5,7 @@ package engine
 import (
 	"bufio"
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,7 +13,15 @@ import (
 	"path"
 	"strconv"
 	"strings"
+
+	"github.com/dunkeltech/botbox/backend/internal/chatattachments"
 )
+
+// ACPImage is one validated image attachment sent in an ACP session/prompt.
+type ACPImage struct {
+	MIME string
+	Data []byte
+}
 
 // ACPTurn describes one prompt against a dedicated ACP stdio process.
 type ACPTurn struct {
@@ -20,6 +29,7 @@ type ACPTurn struct {
 	SessionID  string
 	Prompt     string
 	Model      string
+	Images     []ACPImage
 	MCPServers []ACPMCPServer
 	// ToolValidators are the model-facing names and argument contracts the
 	// client may approve once during the active prompt.
@@ -65,7 +75,10 @@ func RunACP(input io.Reader, output io.Writer, turn ACPTurn, emit func(Event) er
 	var init struct {
 		ProtocolVersion   int `json:"protocolVersion"`
 		AgentCapabilities struct {
-			LoadSession bool `json:"loadSession"`
+			LoadSession        bool `json:"loadSession"`
+			PromptCapabilities struct {
+				Image bool `json:"image"`
+			} `json:"promptCapabilities"`
 		} `json:"agentCapabilities"`
 	}
 	if err := client.call("initialize", map[string]any{
@@ -95,8 +108,26 @@ func RunACP(input io.Reader, output io.Writer, turn ACPTurn, emit func(Event) er
 			Thought int64 `json:"thoughtTokens"`
 		} `json:"usage"`
 	}
+	promptBlocks := make([]map[string]any, 0, 1+len(turn.Images))
+	promptBlocks = append(promptBlocks, map[string]any{"type": "text", "text": turn.Prompt})
+	if init.AgentCapabilities.PromptCapabilities.Image {
+		for _, img := range turn.Images {
+			if len(img.Data) == 0 {
+				continue
+			}
+			llmData, llmMIME, prepErr := chatattachments.PrepareForLLM(img.Data, img.MIME)
+			if prepErr != nil {
+				return acpFormatError("invalid image attachment")
+			}
+			promptBlocks = append(promptBlocks, map[string]any{
+				"type":     "image",
+				"mimeType": llmMIME,
+				"data":     base64.StdEncoding.EncodeToString(llmData),
+			})
+		}
+	}
 	if err := client.call("session/prompt", map[string]any{
-		"sessionId": sessionID, "prompt": []map[string]string{{"type": "text", "text": turn.Prompt}},
+		"sessionId": sessionID, "prompt": promptBlocks,
 	}, &result, func(params json.RawMessage) error { return acpUpdate(params, sessionID, emit) }); err != nil {
 		return err
 	}

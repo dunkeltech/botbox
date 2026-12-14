@@ -3,7 +3,14 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, MessagesSquare, Send, Users, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  MessagesSquare,
+  Paperclip,
+  Send,
+  Users,
+  X,
+} from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -13,10 +20,13 @@ import {
   ChatTranscriptRow,
   type ThreadOpener,
 } from '@/components/chat/ChatTranscriptRow';
+import { ComposerAttachmentsBar } from '@/components/chat/ComposerAttachmentsBar';
 import { MarkdownMessage } from '@/components/chat/MarkdownMessage';
+import { MessageAttachments } from '@/components/chat/MessageAttachments';
 import { StopTurnButton } from '@/components/chat/StopTurnButton';
 import { buildToolTrace } from '@/components/chat/toolTrace';
 import { turnFailureKey } from '@/components/chat/turnFailure';
+import { useAttachmentComposer } from '@/components/chat/useAttachmentComposer';
 import { useChatScroll } from '@/components/chat/useChatScroll';
 import { useConversationHistory } from '@/components/chat/useConversationHistory';
 import { initials } from '@/components/team/text';
@@ -140,10 +150,16 @@ export function ThreadPanel({
   const [sendError, setSendError] = useState(false);
   const [olderError, setOlderError] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const pending = useRef<{ id: string; content: string } | null>(null);
+  const pending = useRef<{
+    id: string;
+    content: string;
+    attachmentIds: string[];
+  } | null>(null);
   const preparePrepend = useRef<() => void>(() => {});
   const path = conversationPath + '/messages';
+  const attachmentsBasePath = conversationPath + '/attachments';
   const threadPath = path + '?thread=' + encodeURIComponent(root.id);
   const history = useQuery({
     queryKey: ['chat-thread', workspaceId, userId, conversationPath, root.id],
@@ -176,6 +192,10 @@ export function ThreadPanel({
   // tell them apart.
   const notFound =
     history.error instanceof ApiClientError && history.error.status === 404;
+  const attachments = useAttachmentComposer({
+    attachmentsBasePath,
+    canAttach: canPost && !notFound,
+  });
   const openTurns =
     history.data?.turns.filter(({ status }) => status !== 'completed') ?? [];
 
@@ -184,26 +204,46 @@ export function ThreadPanel({
   }, [canPost]);
 
   async function submit() {
-    if (!canPost || !history.isSuccess || !draft.trim() || sending) return;
+    const ids = attachments.attachmentIds;
+    if (
+      !canPost ||
+      !history.isSuccess ||
+      (!draft.trim() && ids.length === 0) ||
+      attachments.isUploading ||
+      sending
+    )
+      return;
     if (new TextEncoder().encode(draft).length > 8192) {
       setSendError(true);
       return;
     }
-    // Retrying the same text reuses its ID, so a lost response cannot post twice.
-    const request =
-      pending.current?.content === draft
-        ? pending.current
-        : { id: crypto.randomUUID(), content: draft };
+    // Retrying the same text + attachments reuses its ID, so a lost response cannot post twice.
+    const samePending =
+      pending.current &&
+      pending.current.content === draft &&
+      pending.current.attachmentIds.length === ids.length &&
+      pending.current.attachmentIds.every((id, i) => id === ids[i]);
+    const request = samePending
+      ? pending.current!
+      : { id: crypto.randomUUID(), content: draft, attachmentIds: ids };
     pending.current = request;
     setSending(true);
     setSendError(false);
     try {
       await requestJson(path, {
         method: 'POST',
-        body: { ...request, threadRootId: root.id },
+        body: {
+          id: request.id,
+          content: request.content,
+          ...(request.attachmentIds.length > 0
+            ? { attachmentIds: request.attachmentIds }
+            : {}),
+          threadRootId: root.id,
+        },
       });
       pending.current = null;
       setDraft('');
+      attachments.clearAfterSend();
       await Promise.all([history.refetch(), onChanged()]);
       scroll.scrollToBottom();
     } catch {
@@ -269,9 +309,16 @@ export function ThreadPanel({
               className="text-[12px] text-muted"
             />
           </p>
-          <MarkdownMessage
-            content={message.content}
-            className="mt-0.5 break-words text-[15px] leading-[1.55] text-ink"
+          {message.content ||
+          !(message.attachments && message.attachments.length > 0) ? (
+            <MarkdownMessage
+              content={message.content}
+              className="mt-0.5 break-words text-[15px] leading-[1.55] text-ink"
+            />
+          ) : null}
+          <MessageAttachments
+            attachments={message.attachments}
+            basePath={attachmentsBasePath}
           />
         </div>
       </article>
@@ -533,14 +580,26 @@ export function ThreadPanel({
               event.preventDefault();
               void submit();
             }}
-            className="rounded-md border-[1.5px] border-line-strong bg-paper focus-within:border-green-600"
+            {...attachments.dragHandlers}
+            className={`rounded-md border-[1.5px] bg-paper focus-within:border-green-600 ${
+              attachments.isDragging
+                ? 'border-green-600 bg-mint-soft/40'
+                : 'border-line-strong'
+            }`}
           >
+            <ComposerAttachmentsBar
+              items={attachments.items}
+              errorKey={attachments.errorKey}
+              onRemove={attachments.removeItem}
+              onDismissError={attachments.dismissError}
+            />
             <textarea
               ref={inputRef}
               aria-label={t('reply')}
               placeholder={t('placeholder')}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
+              onPaste={attachments.handlePaste}
               readOnly={sending}
               maxLength={8192}
               rows={2}
@@ -556,11 +615,42 @@ export function ThreadPanel({
               }}
               className="block min-h-11 w-full resize-none bg-transparent px-3.5 pb-1 pt-3 text-[15px] text-ink outline-none placeholder:text-muted"
             />
-            <div className="flex justify-end p-1.5">
+            <div className="flex items-center justify-between p-1.5">
+              <div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  multiple
+                  aria-hidden="true"
+                  tabIndex={-1}
+                  className="sr-only"
+                  onChange={(event) => {
+                    if (event.target.files) {
+                      void attachments.addFiles(event.target.files);
+                    }
+                    event.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={sending}
+                  aria-label={chat('attachments.attachButton')}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="grid h-11 w-11 place-items-center rounded-sm text-ink-2 transition-colors hover:bg-paper-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Paperclip className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
               <Button
                 type="submit"
                 className="h-10 w-11 shrink-0 !px-0"
-                disabled={sending || !history.isSuccess || !draft.trim()}
+                disabled={
+                  sending ||
+                  !history.isSuccess ||
+                  attachments.isUploading ||
+                  (!draft.trim() && attachments.attachmentIds.length === 0)
+                }
                 aria-label={chat(sending ? 'sending' : 'send')}
               >
                 <Send className="h-4 w-4 shrink-0" aria-hidden="true" />

@@ -76,6 +76,10 @@ test-sandbox-agy:
 	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user bot --entrypoint /usr/bin/timeout --mount "type=bind,src=$(CURDIR)/images/sandbox/tests/agy_acp_tools_contract.py,dst=/tmp/agy_acp_tools_contract.py,readonly" botbox/sandbox:dev 60s python3 /tmp/agy_acp_tools_contract.py
 	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user bot --entrypoint /usr/bin/timeout --mount "type=bind,src=$(CURDIR)/images/sandbox/tests/agy_google_cloud_contract.py,dst=/tmp/agy_google_cloud_contract.py,readonly" botbox/sandbox:dev 60s python3 /tmp/agy_google_cloud_contract.py
 
+.PHONY: test-sandbox-attachments
+test-sandbox-attachments:
+	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user bot --entrypoint /usr/bin/timeout --mount "type=bind,src=$(CURDIR)/images/sandbox/tests/chat_image_attachments_contract.py,dst=/tmp/chat_image_attachments_contract.py,readonly" botbox/sandbox:dev 90s python3 /tmp/chat_image_attachments_contract.py
+
 .PHONY: test-sandbox-chromium
 test-sandbox-chromium:
 	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user bot --entrypoint python3 -e BOTBOX_SANDBOX_DIR=/tmp/sandbox --mount "type=bind,src=$(CURDIR)/images/sandbox,dst=/tmp/sandbox,readonly" botbox/sandbox:dev /tmp/sandbox/tests/chromium_profile_contract.py

@@ -70,7 +70,13 @@ func modelSummary(ctx context.Context, q *db.Queries, req BriefRequest, roster [
 			pending = append(pending, row)
 		}
 	}
-	lines, skipped := summaryLines(roster, pending)
+	var notesByMsg map[pgtype.UUID][]string
+	if len(pending) > 0 {
+		if loaded, noteErr := transcriptAttachmentNotes(ctx, q, req.WorkspaceID, req.ConversationID, pending, false); noteErr == nil {
+			notesByMsg = loaded
+		}
+	}
+	lines, skipped := summaryLinesWithNotes(roster, pending, notesByMsg)
 	callCtx, cancel := context.WithTimeout(ctx, summaryTimeout)
 	defer cancel()
 	text, err := req.Summarize(callCtx, contextsummary.Request{
@@ -104,15 +110,16 @@ func modelSummary(ctx context.Context, q *db.Queries, req BriefRequest, roster [
 	return text, true
 }
 
-// summaryLines renders pending rows oldest first. When they exceed the input
-// budget, the newest rows win and the count of dropped older rows is
+// summaryLinesWithNotes renders pending rows oldest first. When they exceed
+// the input budget, the newest rows win and the count of dropped older rows is
 // returned, so the prompt can say that they are missing.
-func summaryLines(roster []orchestrator.Member, rows []db.ListGroupTranscriptRow) ([]contextsummary.Line, int) {
+func summaryLinesWithNotes(roster []orchestrator.Member, rows []db.ListGroupTranscriptRow, notesByMsg map[pgtype.UUID][]string) ([]contextsummary.Line, int) {
 	remaining := summaryInputBytes
 	start := len(rows)
 	for start > 0 {
 		row := rows[start-1]
-		size := len(speakerName(roster, row)) + min(len(row.Content), summaryLineBytes) + 3
+		body := appendAttachmentNotes(row.Content, notesByMsg[row.ID])
+		size := len(speakerName(roster, row)) + min(len(body), summaryLineBytes) + 3
 		if size > remaining {
 			break
 		}
@@ -121,7 +128,8 @@ func summaryLines(roster []orchestrator.Member, rows []db.ListGroupTranscriptRow
 	}
 	lines := make([]contextsummary.Line, 0, len(rows)-start)
 	for _, row := range rows[start:] {
-		lines = append(lines, contextsummary.Line{Speaker: speakerName(roster, row), Body: clipStart(row.Content, summaryLineBytes)})
+		body := appendAttachmentNotes(row.Content, notesByMsg[row.ID])
+		lines = append(lines, contextsummary.Line{Speaker: speakerName(roster, row), Body: clipStart(body, summaryLineBytes)})
 	}
 	return lines, start
 }

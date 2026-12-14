@@ -45,7 +45,7 @@ Roles apply within a single workspace. This table covers common operations.
 | Inspect bot sandbox files and Git diffs (`working_tree`, `branch`, and accessible `turn` snapshots) | Yes | Yes | Yes | Yes |
 | Read a group chat | In own groups | In own groups | In own groups | In own groups |
 | View a bot's context usage in a chat | Own DMs / own groups | Own DMs / own groups | Own DMs / own groups | Own groups |
-| Create bots or groups and send chat messages | Yes | Yes | Yes | No |
+| Create bots or groups, send chat messages, and attach images | Yes | Yes | Yes | No |
 | Stop or force-stop a running turn in an accessible chat or thread | Own DMs / own groups | Own DMs / own groups | Own DMs / own groups | No |
 | Manage bots, pause/resume, force-stop runtime turns, and manage credentials | Any bot | Any bot | Own bots | No |
 | Reset a bot's CLI session in an accessible chat | Any bot in the chat | Any bot in the chat | Own bots in the chat | No |
@@ -92,6 +92,15 @@ Roles apply within a single workspace. This table covers common operations.
   can discuss a human message among themselves. A thread on a bot's group
   message sends each human reply to that bot while it is a member. In a bot
   direct message, the bot participates in threads on either participant's messages.
+- Direct messages, group chats, and threads support up to 4 image attachments
+  per message (`image/png`, `image/jpeg`, `image/webp`, `image/gif`, max 5 MiB
+  each), including image-only messages. Members with write access can upload
+  drafts, delete their own unattached drafts (unattached drafts expire after
+  24 hours), and send them in messages; workspace viewers can only read
+  attachments already bound to accessible messages. Bots inspect incoming and
+  handed-off images natively across all runners and can attach workspace images
+  back to their reply via `attach_chat_image`. See
+  [ADR-0065](adr/0065-chat-image-attachments.md).
 - A CLI session reset takes effect on the bot's next turn in that chat. It
   preserves visible messages and is unavailable while that bot is running or
   waiting for a secret there. A resumed group session receives only group

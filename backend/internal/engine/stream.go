@@ -170,7 +170,19 @@ func ParseClaudeStream(ctx context.Context, r io.Reader) ([]Event, error) {
 var (
 	claudeImagePath       = []string{"message", "content", "[]", "source", "data"}
 	claudeResultImagePath = []string{"message", "content", "[]", "content", "[]", "source", "data"}
+	piMessageImagePath    = []string{"message", "content", "[]", "data"}
+	piResultImagePath     = []string{"result", "content", "[]", "data"}
+	piPartialImagePath    = []string{"partialResult", "content", "[]", "data"}
 )
+
+// piPayload drops base64 image data blocks echoed by Pi in message_start,
+// message_end, and tool_execution_end records so large images never hit
+// maxStreamLineBytes.
+func piPayload(path []string, deep bool) bool {
+	return !deep && (slices.Equal(path, piMessageImagePath) ||
+		slices.Equal(path, piResultImagePath) ||
+		slices.Equal(path, piPartialImagePath))
+}
 
 // claudePayload matches the strings in Claude records that decodeClaudeLine
 // never reads: base64 image and document data in message content, and all of

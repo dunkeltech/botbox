@@ -3,15 +3,22 @@
 package computermcp
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"strings"
 	"testing"
 
+	"github.com/dunkeltech/botbox/backend/internal/chatattachments"
 	"github.com/dunkeltech/botbox/backend/internal/compute"
 	"github.com/dunkeltech/botbox/backend/internal/desk"
+	"github.com/google/uuid"
 )
 
 type fixtureComputer struct {
@@ -117,5 +124,95 @@ func TestComputerSessionRoutesEachToolToExistingWorkSandbox(t *testing.T) {
 	}
 	if len(computer.calls) != before {
 		t.Fatal("a denied request reached the sandbox")
+	}
+}
+
+type imageReaderFixture struct {
+	fixtureComputer
+	readImageCalled bool
+}
+
+func (f *imageReaderFixture) ReadImageFile(_ context.Context, id compute.EnvID, path string) ([]byte, string, error) {
+	f.calls = append(f.calls, id)
+	f.readImageCalled = true
+	data, ok := f.files[path]
+	if !ok {
+		return nil, "", errors.New("not found")
+	}
+	return data, "image/png", nil
+}
+
+func TestComputerSessionReadAndAttachChatImage(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 6, 6))
+	img.Set(1, 1, color.RGBA{R: 10, G: 20, B: 30, A: 255})
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatal(err)
+	}
+	pngBytes := pngBuf.Bytes()
+
+	computer := &imageReaderFixture{fixtureComputer: fixtureComputer{files: map[string][]byte{
+		"chart.png": pngBytes,
+		"bad.txt":   []byte("not an image"),
+	}}}
+	s := NewSession(computer, "work-sandbox", func(context.Context) error { return nil })
+	defer s.Close()
+
+	// read_image succeeds via ImageFileReader and returns base64 image block.
+	res, err := s.Call(t.Context(), "read_image", json.RawMessage(`{"path":"chart.png"}`))
+	if err != nil {
+		t.Fatalf("read_image: %v", err)
+	}
+	if !computer.readImageCalled {
+		t.Fatal("expected ImageFileReader.ReadImageFile to be called")
+	}
+	encoded, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), base64.StdEncoding.EncodeToString(pngBytes)) {
+		t.Fatalf("read_image missing base64 payload: %s", encoded)
+	}
+
+	// read_image rejects non-image payload.
+	if _, err := s.Call(t.Context(), "read_image", json.RawMessage(`{"path":"bad.txt"}`)); err == nil {
+		t.Fatal("expected read_image to reject non-image")
+	}
+
+	// attach_chat_image fails when callback is nil.
+	if _, err := s.Call(t.Context(), "attach_chat_image", json.RawMessage(`{"path":"chart.png"}`)); err == nil {
+		t.Fatal("expected attach_chat_image without callback to fail")
+	}
+
+	var gotName string
+	var gotData []byte
+	attID := uuid.New()
+	s.SetAttachChatImage(func(_ context.Context, filename string, data []byte) (chatattachments.StagedAttachment, error) {
+		gotName = filename
+		gotData = data
+		return chatattachments.StagedAttachment{
+			AttachmentID: attID,
+			Filename:     filename,
+			MimeType:     "image/png",
+			Width:        6,
+			Height:       6,
+			SizeBytes:    int32(len(data)), // #nosec G115 -- small test PNG fixture
+		}, nil
+	})
+	attachRes, err := s.Call(t.Context(), "attach_chat_image", json.RawMessage(`{"path":"chart.png","filename":"output.png"}`))
+	if err != nil {
+		t.Fatalf("attach_chat_image: %v", err)
+	}
+	attachJSON, _ := json.Marshal(attachRes)
+	if gotName != "output.png" || !bytes.Equal(gotData, pngBytes) || !strings.Contains(string(attachJSON), attID.String()) {
+		t.Fatalf("attach_chat_image mismatch: name=%q json=%s", gotName, attachJSON)
+	}
+
+	// Callback error propagates.
+	s.SetAttachChatImage(func(context.Context, string, []byte) (chatattachments.StagedAttachment, error) {
+		return chatattachments.StagedAttachment{}, errors.New("turn limit exceeded")
+	})
+	if _, err := s.Call(t.Context(), "attach_chat_image", json.RawMessage(`{"path":"chart.png"}`)); err == nil {
+		t.Fatal("expected callback error to propagate")
 	}
 }

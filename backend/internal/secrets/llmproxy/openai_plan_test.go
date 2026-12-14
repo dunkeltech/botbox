@@ -27,7 +27,7 @@ func TestPlanRequiresScopedMeteredResponses(t *testing.T) {
 		{"POST", "/llm/openai-plan/v1/responses", `{"model":12,"input":[]}`, "Bearer botbox-placeholder", 400},
 		{"POST", "/llm/openai-plan/v1/responses", `{"model":"fixture","input":[],"max_output_tokens":5}`, "Bearer botbox-placeholder", 400},
 		{"POST", "/llm/openai-plan/v1/responses", `{"model":"fixture","input":"wrong type"}`, "Bearer botbox-placeholder", 400},
-		{"POST", "/llm/openai-plan/v1/responses", strings.Repeat("a", (8<<20)+1), "Bearer botbox-placeholder", 400},
+		{"POST", "/llm/openai-plan/v1/responses", strings.Repeat("a", (32<<20)+1), "Bearer botbox-placeholder", 400},
 	} {
 		h, err := NewScopedHandler("workspace", "bot", func(context.Context, string, string) (*SecretConfig, error) {
 			return &SecretConfig{UpstreamURL: "https://api.openai.com", AuthKind: AuthKindOpenAIPlan, SecretValue: "fixture"}, nil
@@ -261,5 +261,54 @@ func TestUnifiedOpenAIRouteSupportsPlanOAuthAndReconnectErrors(t *testing.T) {
 	reconnectHandler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "plan_reconnect") {
 		t.Fatalf("reconnect status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestProxyAllowsLargeImagePayloadAndRejectsOver32MiB(t *testing.T) {
+	var seenLen int
+	client := &http.Client{Transport: planRT(func(r *http.Request) (*http.Response, error) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return nil, err
+		}
+		seenLen = len(body)
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"id":"ok","usage":{"prompt_tokens":10,"completion_tokens":2}}`)),
+		}, nil
+	})}
+	h, err := NewScopedHandler("workspace", "bot", func(context.Context, string, string) (*SecretConfig, error) {
+		return &SecretConfig{UpstreamURL: "https://api.openai.com", AuthKind: AuthKindBearer, SecretValue: "upstream-secret"}, nil
+	}, &Options{
+		Client: client,
+		Admit: func(context.Context, string, string, string) (func(Usage) error, error) {
+			return func(Usage) error { return nil }, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Build a 9 MiB JSON request (above the previous 8 MiB limit) containing image data.
+	b64 := strings.Repeat("A", 9<<20)
+	payload := `{"model":"gpt-5","messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,` + b64 + `"}}]}]}`
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/llm/openai/v1/chat/completions", strings.NewReader(payload))
+	req.Header.Set("Authorization", "Bearer botbox-placeholder")
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || seenLen != len(payload) {
+		t.Fatalf("9 MiB image payload failed: code=%d seen=%d want=%d body=%s", rec.Code, seenLen, len(payload), rec.Body.String())
+	}
+
+	// Over 32 MiB is rejected with 400/413 rather than reaching upstream.
+	seenLen = 0
+	oversized := `{"model":"gpt-5","messages":[{"role":"user","content":"` + strings.Repeat("A", (32<<20)+1024) + `"}]}`
+	overRec := httptest.NewRecorder()
+	overReq := httptest.NewRequest(http.MethodPost, "/llm/openai/v1/chat/completions", strings.NewReader(oversized))
+	overReq.Header.Set("Authorization", "Bearer botbox-placeholder")
+	h.ServeHTTP(overRec, overReq)
+	if overRec.Code < 400 || seenLen != 0 {
+		t.Fatalf("over-32 MiB payload status=%d seenLen=%d", overRec.Code, seenLen)
 	}
 }

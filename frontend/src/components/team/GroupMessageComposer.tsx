@@ -5,6 +5,8 @@
 import { Paperclip, Send } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslations } from 'next-intl';
+import { ComposerAttachmentsBar } from '@/components/chat/ComposerAttachmentsBar';
+import { useAttachmentComposer } from '@/components/chat/useAttachmentComposer';
 import { Alert, Button } from '@/components/ui';
 import {
   activeMention,
@@ -18,22 +20,30 @@ export function GroupMessageComposer({
   canPost,
   targets,
   prefill,
+  attachmentsBasePath,
   postMessage,
   onSent,
 }: {
   canPost: boolean;
   targets: MentionTarget[];
   prefill?: { text: string; nonce: number } | null;
-  postMessage: (content: string) => Promise<unknown>;
+  attachmentsBasePath?: string;
+  postMessage: (content: string, attachmentIds?: string[]) => Promise<unknown>;
   onSent: () => Promise<void>;
 }) {
   const t = useTranslations('team');
+  const tChat = useTranslations('chat');
   const field = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState('');
   const [caret, setCaret] = useState(0);
   const [picked, setPicked] = useState(0);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(false);
+  const attachments = useAttachmentComposer({
+    attachmentsBasePath,
+    canAttach: canPost,
+  });
 
   useEffect(() => {
     if (!prefill?.text) return;
@@ -102,13 +112,24 @@ export function GroupMessageComposer({
   }
 
   async function submitDraft() {
-    if (!canPost || !draft.trim() || sending) return;
+    const hasAttachments = attachments.attachmentIds.length > 0;
+    if (
+      !canPost ||
+      (!draft.trim() && !hasAttachments) ||
+      attachments.isUploading ||
+      sending
+    )
+      return;
     setSending(true);
     setError(false);
     try {
-      await postMessage(draft);
+      await postMessage(
+        draft,
+        hasAttachments ? attachments.attachmentIds : undefined,
+      );
       setDraft('');
       setCaret(0);
+      attachments.clearAfterSend();
       await onSent();
     } catch {
       setError(true);
@@ -162,7 +183,20 @@ export function GroupMessageComposer({
           ))}
         </div>
       ) : null}
-      <div className="overflow-hidden rounded-md border-[1.5px] border-line-strong bg-paper focus-within:border-green-600">
+      <div
+        {...attachments.dragHandlers}
+        className={`overflow-hidden rounded-md border-[1.5px] bg-paper focus-within:border-green-600 ${
+          attachments.isDragging
+            ? 'border-green-600 bg-mint-soft/40'
+            : 'border-line-strong'
+        }`}
+      >
+        <ComposerAttachmentsBar
+          items={attachments.items}
+          errorKey={attachments.errorKey}
+          onRemove={attachments.removeItem}
+          onDismissError={attachments.dismissError}
+        />
         <label htmlFor="group-composer" className="sr-only">
           {t('composer')}
         </label>
@@ -181,6 +215,7 @@ export function GroupMessageComposer({
           onChange={(event) =>
             rememberCaret(event.target.value, event.target.selectionStart)
           }
+          onPaste={attachments.handlePaste}
           onKeyDown={onKeyDown}
           onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
         />
@@ -201,12 +236,34 @@ export function GroupMessageComposer({
           >
             @
           </button>
-          <span
-            aria-hidden="true"
-            className="grid h-9 w-9 place-items-center text-muted"
-          >
-            <Paperclip className="h-4 w-4" />
-          </span>
+          {attachmentsBasePath ? (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                multiple
+                aria-hidden="true"
+                tabIndex={-1}
+                className="sr-only"
+                onChange={(event) => {
+                  if (event.target.files) {
+                    void attachments.addFiles(event.target.files);
+                  }
+                  event.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                disabled={sending}
+                aria-label={tChat('attachments.attachButton')}
+                onClick={() => fileInputRef.current?.click()}
+                className="grid h-11 w-11 place-items-center rounded-sm text-ink-2 transition-colors hover:bg-paper-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Paperclip className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </>
+          ) : null}
           <span className="hidden flex-1 truncate text-[12px] text-muted sm:inline">
             {t('groupPrivacyHint')}
           </span>
@@ -214,7 +271,11 @@ export function GroupMessageComposer({
           <Button
             type="submit"
             aria-label={sending ? t('sending') : t('send')}
-            disabled={sending || !draft.trim()}
+            disabled={
+              sending ||
+              attachments.isUploading ||
+              (!draft.trim() && attachments.attachmentIds.length === 0)
+            }
             className="min-h-[40px] px-3.5"
           >
             <Send className="h-4 w-4" aria-hidden="true" />

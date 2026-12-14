@@ -8,12 +8,20 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/dunkeltech/botbox/backend/internal/agent"
+	"github.com/dunkeltech/botbox/backend/internal/chatattachments"
+	"github.com/google/uuid"
 )
 
 type rpcEnvelope struct {
@@ -61,8 +69,8 @@ func TestMCPHandlerInitializeToolsAndCall(t *testing.T) {
 			t.Fatalf("decode list: %v", err)
 		}
 		tools, ok := listEnv.Result["tools"].([]any)
-		if !ok || len(tools) != 15 {
-			t.Fatalf("tools count = %v, want 15", listEnv.Result["tools"])
+		if !ok || len(tools) != 16 {
+			t.Fatalf("tools count = %v, want 16", listEnv.Result["tools"])
 		}
 	})
 
@@ -199,5 +207,101 @@ func TestMCPHandlerNegativePaths(t *testing.T) {
 				t.Fatalf("error = %+v, want code %d", env.Error, tc.wantCode)
 			}
 		})
+	}
+}
+
+func TestMCPAttachChatImage(t *testing.T) {
+	t.Parallel()
+
+	homeDir := t.TempDir()
+	var buf bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	img.Set(0, 0, color.RGBA{R: 255, A: 255})
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	pngBytes := buf.Bytes()
+	if err := os.WriteFile(filepath.Join(homeDir, "chart.png"), pngBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(homeDir, "plain.txt"), []byte("not an image"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(homeDir, "huge.png"), bytes.Repeat([]byte("x"), chatattachments.MaxAttachmentBytes+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	turnID := uuid.New()
+	var gotTurnID, gotFilename string
+	var gotBody []byte
+	var returnStatus int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/chat-attachments" || r.Method != http.MethodPost {
+			http.Error(w, "wrong endpoint", http.StatusNotFound)
+			return
+		}
+		gotTurnID = r.URL.Query().Get("turn_id")
+		gotFilename = r.URL.Query().Get("filename")
+		gotBody, _ = io.ReadAll(r.Body)
+		if returnStatus >= 400 {
+			http.Error(w, "limit reached", returnStatus)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"attachment_id":"` + uuid.NewString() + `","filename":"` + gotFilename + `"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	h := agent.NewMCPHandler(agent.NewDesktopService(&fakeCmdRunner{}))
+	h.HomeDir = homeDir
+	h.BrokerProxyURL = srv.URL
+
+	callTool := func(args string) rpcEnvelope {
+		t.Helper()
+		payload := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"attach_chat_image","arguments":` + args + `}}`
+		raw, has := h.HandleMessage(context.Background(), []byte(payload))
+		if !has {
+			t.Fatal("expected response")
+		}
+		encoded, _ := json.Marshal(raw)
+		var env rpcEnvelope
+		if err := json.Unmarshal(encoded, &env); err != nil {
+			t.Fatal(err)
+		}
+		return env
+	}
+
+	// Valid call sends bytes to egress proxy and returns metadata.
+	okEnv := callTool(`{"path":"/home/bot/chart.png","turn_id":"` + turnID.String() + `","filename":"report.png"}`)
+	if okEnv.Error != nil || gotTurnID != turnID.String() || gotFilename != "report.png" || !bytes.Equal(gotBody, pngBytes) {
+		t.Fatalf("unexpected success env=%+v turn=%q file=%q len=%d", okEnv, gotTurnID, gotFilename, len(gotBody))
+	}
+
+	// Missing/invalid turn_id -> -32602.
+	badTurn := callTool(`{"path":"chart.png","turn_id":"not-a-uuid"}`)
+	if badTurn.Error == nil || badTurn.Error.Code != -32602 {
+		t.Fatalf("bad turn error = %+v, want -32602", badTurn.Error)
+	}
+
+	// Tool-level validation errors set isError=true without leaking or hitting server.
+	for _, tc := range []struct {
+		name, args string
+	}{
+		{"escape", `{"path":"../etc/passwd","turn_id":"` + turnID.String() + `"}`},
+		{"missing", `{"path":"missing.png","turn_id":"` + turnID.String() + `"}`},
+		{"too large", `{"path":"huge.png","turn_id":"` + turnID.String() + `"}`},
+		{"non-image", `{"path":"plain.txt","turn_id":"` + turnID.String() + `"}`},
+	} {
+		env := callTool(tc.args)
+		if env.Error != nil || env.Result["isError"] != true {
+			t.Fatalf("%s: expected isError=true, got %+v", tc.name, env)
+		}
+	}
+
+	// HTTP 429 from proxy surfaces as isError=true.
+	returnStatus = http.StatusTooManyRequests
+	limitEnv := callTool(`{"path":"chart.png","turn_id":"` + turnID.String() + `"}`)
+	if limitEnv.Error != nil || limitEnv.Result["isError"] != true {
+		t.Fatalf("expected 429 isError=true, got %+v", limitEnv)
 	}
 }

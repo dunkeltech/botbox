@@ -4,6 +4,14 @@ package compute
 
 import "context"
 
+// CLIImage identifies a staged image file in /home/bot/.botbox/attachments
+// (and optional bytes for native ACP) passed into a CLI turn.
+type CLIImage struct {
+	Path string
+	MIME string
+	Data []byte
+}
+
 // CLIRunOptions selects a summary run of a sandbox CLI (ADR-0062) and other
 // per-run settings that the turn preflight decides. It travels
 // in the context because every CLI variant of a driver ends in one request
@@ -21,6 +29,8 @@ type CLIRunOptions struct {
 	// background and subagent requests too. Behind an AI gateway, its default
 	// helper models have other IDs and usually no price (ADR-0064).
 	PinHelperModels bool
+	// Images attaches staged chat images to the CLI turn.
+	Images []CLIImage
 }
 
 type cliRunOptionsKey struct{}

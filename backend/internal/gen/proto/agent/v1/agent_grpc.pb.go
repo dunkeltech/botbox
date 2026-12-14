@@ -33,6 +33,8 @@ const (
 	AgentService_ListFiles_FullMethodName          = "/agent.v1.AgentService/ListFiles"
 	AgentService_ReadFile_FullMethodName           = "/agent.v1.AgentService/ReadFile"
 	AgentService_WriteFile_FullMethodName          = "/agent.v1.AgentService/WriteFile"
+	AgentService_StageAttachment_FullMethodName    = "/agent.v1.AgentService/StageAttachment"
+	AgentService_ReadImageFile_FullMethodName      = "/agent.v1.AgentService/ReadImageFile"
 	AgentService_DesktopAction_FullMethodName      = "/agent.v1.AgentService/DesktopAction"
 	AgentService_SetControlLock_FullMethodName     = "/agent.v1.AgentService/SetControlLock"
 	AgentService_PullDesktopActions_FullMethodName = "/agent.v1.AgentService/PullDesktopActions"
@@ -70,6 +72,10 @@ type AgentServiceClient interface {
 	ReadFile(ctx context.Context, in *ReadFileRequest, opts ...grpc.CallOption) (*ReadFileResponse, error)
 	// WriteFile writes file bytes strictly under /home/bot.
 	WriteFile(ctx context.Context, in *WriteFileRequest, opts ...grpc.CallOption) (*WriteFileResponse, error)
+	// StageAttachment writes a chat image attachment under /home/bot/.botbox/attachments.
+	StageAttachment(ctx context.Context, in *StageAttachmentRequest, opts ...grpc.CallOption) (*StageAttachmentResponse, error)
+	// ReadImageFile reads a validated image file strictly under /home/bot.
+	ReadImageFile(ctx context.Context, in *ReadImageFileRequest, opts ...grpc.CallOption) (*ReadImageFileResponse, error)
 	// DesktopAction runs one computer-use or browser action on the shared desktop.
 	DesktopAction(ctx context.Context, in *DesktopActionRequest, opts ...grpc.CallOption) (*DesktopActionResponse, error)
 	// SetControlLock cancels in-flight bot input when a human takes the desktop.
@@ -220,6 +226,26 @@ func (c *agentServiceClient) WriteFile(ctx context.Context, in *WriteFileRequest
 	return out, nil
 }
 
+func (c *agentServiceClient) StageAttachment(ctx context.Context, in *StageAttachmentRequest, opts ...grpc.CallOption) (*StageAttachmentResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(StageAttachmentResponse)
+	err := c.cc.Invoke(ctx, AgentService_StageAttachment_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentServiceClient) ReadImageFile(ctx context.Context, in *ReadImageFileRequest, opts ...grpc.CallOption) (*ReadImageFileResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReadImageFileResponse)
+	err := c.cc.Invoke(ctx, AgentService_ReadImageFile_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *agentServiceClient) DesktopAction(ctx context.Context, in *DesktopActionRequest, opts ...grpc.CallOption) (*DesktopActionResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DesktopActionResponse)
@@ -291,6 +317,10 @@ type AgentServiceServer interface {
 	ReadFile(context.Context, *ReadFileRequest) (*ReadFileResponse, error)
 	// WriteFile writes file bytes strictly under /home/bot.
 	WriteFile(context.Context, *WriteFileRequest) (*WriteFileResponse, error)
+	// StageAttachment writes a chat image attachment under /home/bot/.botbox/attachments.
+	StageAttachment(context.Context, *StageAttachmentRequest) (*StageAttachmentResponse, error)
+	// ReadImageFile reads a validated image file strictly under /home/bot.
+	ReadImageFile(context.Context, *ReadImageFileRequest) (*ReadImageFileResponse, error)
 	// DesktopAction runs one computer-use or browser action on the shared desktop.
 	DesktopAction(context.Context, *DesktopActionRequest) (*DesktopActionResponse, error)
 	// SetControlLock cancels in-flight bot input when a human takes the desktop.
@@ -344,6 +374,12 @@ func (UnimplementedAgentServiceServer) ReadFile(context.Context, *ReadFileReques
 }
 func (UnimplementedAgentServiceServer) WriteFile(context.Context, *WriteFileRequest) (*WriteFileResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method WriteFile not implemented")
+}
+func (UnimplementedAgentServiceServer) StageAttachment(context.Context, *StageAttachmentRequest) (*StageAttachmentResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method StageAttachment not implemented")
+}
+func (UnimplementedAgentServiceServer) ReadImageFile(context.Context, *ReadImageFileRequest) (*ReadImageFileResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReadImageFile not implemented")
 }
 func (UnimplementedAgentServiceServer) DesktopAction(context.Context, *DesktopActionRequest) (*DesktopActionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DesktopAction not implemented")
@@ -576,6 +612,42 @@ func _AgentService_WriteFile_Handler(srv interface{}, ctx context.Context, dec f
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentService_StageAttachment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StageAttachmentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServiceServer).StageAttachment(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentService_StageAttachment_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServiceServer).StageAttachment(ctx, req.(*StageAttachmentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentService_ReadImageFile_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReadImageFileRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServiceServer).ReadImageFile(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentService_ReadImageFile_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServiceServer).ReadImageFile(ctx, req.(*ReadImageFileRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _AgentService_DesktopAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(DesktopActionRequest)
 	if err := dec(in); err != nil {
@@ -694,6 +766,14 @@ var AgentService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "WriteFile",
 			Handler:    _AgentService_WriteFile_Handler,
+		},
+		{
+			MethodName: "StageAttachment",
+			Handler:    _AgentService_StageAttachment_Handler,
+		},
+		{
+			MethodName: "ReadImageFile",
+			Handler:    _AgentService_ReadImageFile_Handler,
 		},
 		{
 			MethodName: "DesktopAction",

@@ -479,7 +479,7 @@ func (q *Queries) ListGroupMemberRows(ctx context.Context, arg ListGroupMemberRo
 }
 
 const listGroupTranscript = `-- name: ListGroupTranscript :many
-SELECT position, sender_type, sender_user_id, sender_bot_id, content, kind
+SELECT id, position, sender_type, sender_user_id, sender_bot_id, content, kind
 FROM messages
 WHERE workspace_id = $1 AND conversation_id = $2 AND kind IN ('text', 'progress') AND thread_root_id IS NULL
 ORDER BY position ASC
@@ -491,6 +491,7 @@ type ListGroupTranscriptParams struct {
 }
 
 type ListGroupTranscriptRow struct {
+	ID           pgtype.UUID `json:"id"`
 	Position     int64       `json:"position"`
 	SenderType   string      `json:"sender_type"`
 	SenderUserID pgtype.UUID `json:"sender_user_id"`
@@ -509,6 +510,7 @@ func (q *Queries) ListGroupTranscript(ctx context.Context, arg ListGroupTranscri
 	for rows.Next() {
 		var i ListGroupTranscriptRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.Position,
 			&i.SenderType,
 			&i.SenderUserID,

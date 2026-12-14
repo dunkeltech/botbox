@@ -235,6 +235,30 @@ func (e BudgetStatePeriod) Valid() bool {
 	}
 }
 
+// Defines values for ChatAttachmentMimeType.
+const (
+	Imagegif  ChatAttachmentMimeType = "image/gif"
+	Imagejpeg ChatAttachmentMimeType = "image/jpeg"
+	Imagepng  ChatAttachmentMimeType = "image/png"
+	Imagewebp ChatAttachmentMimeType = "image/webp"
+)
+
+// Valid indicates whether the value is a known member of the ChatAttachmentMimeType enum.
+func (e ChatAttachmentMimeType) Valid() bool {
+	switch e {
+	case Imagegif:
+		return true
+	case Imagejpeg:
+		return true
+	case Imagepng:
+		return true
+	case Imagewebp:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChatMessageKind.
 const (
 	ChatMessageKindApproval      ChatMessageKind = "approval"
@@ -1882,6 +1906,19 @@ type BudgetSummary struct {
 	TotalSpendTodayMicros    int64                `json:"totalSpendTodayMicros"`
 }
 
+// ChatAttachment defines model for ChatAttachment.
+type ChatAttachment struct {
+	Filename  string                 `json:"filename"`
+	Height    int                    `json:"height"`
+	Id        openapi_types.UUID     `json:"id"`
+	MimeType  ChatAttachmentMimeType `json:"mimeType"`
+	SizeBytes int                    `json:"sizeBytes"`
+	Width     int                    `json:"width"`
+}
+
+// ChatAttachmentMimeType defines model for ChatAttachment.MimeType.
+type ChatAttachmentMimeType string
+
 // ChatConversation defines model for ChatConversation.
 type ChatConversation struct {
 	BotId openapi_types.UUID `json:"botId"`
@@ -1901,6 +1938,7 @@ type ChatHistory struct {
 
 // ChatMessage defines model for ChatMessage.
 type ChatMessage struct {
+	Attachments  *[]ChatAttachment      `json:"attachments,omitempty"`
 	Content      string                 `json:"content"`
 	CreatedAt    time.Time              `json:"createdAt"`
 	GitChanges   *ChatMessageGitChanges `json:"gitChanges,omitempty"`
@@ -3047,8 +3085,9 @@ type SecretScope string
 
 // SendChatMessageRequest defines model for SendChatMessageRequest.
 type SendChatMessageRequest struct {
-	Content string             `json:"content"`
-	Id      openapi_types.UUID `json:"id"`
+	AttachmentIds *[]openapi_types.UUID `json:"attachmentIds,omitempty"`
+	Content       string                `json:"content"`
+	Id            openapi_types.UUID    `json:"id"`
 
 	// ThreadRootId Reply to a top-level text message in this conversation.
 	ThreadRootId *openapi_types.UUID `json:"threadRootId,omitempty"`
@@ -3599,6 +3638,11 @@ type GetBudgetSummaryParams struct {
 	BotId *openapi_types.UUID `form:"botId,omitempty" json:"botId,omitempty"`
 }
 
+// UploadChatAttachmentMultipartBody defines parameters for UploadChatAttachment.
+type UploadChatAttachmentMultipartBody struct {
+	File openapi_types.File `json:"file"`
+}
+
 // GetBotContextUsageParams defines parameters for GetBotContextUsage.
 type GetBotContextUsageParams struct {
 	// ThreadRootId Analyze the thread with this root message instead of the main chat
@@ -3614,6 +3658,11 @@ type ListChatMessagesParams struct {
 
 	// Thread Load replies to this message in the same conversation.
 	Thread *openapi_types.UUID `form:"thread,omitempty" json:"thread,omitempty"`
+}
+
+// UploadGroupAttachmentMultipartBody defines parameters for UploadGroupAttachment.
+type UploadGroupAttachmentMultipartBody struct {
+	File openapi_types.File `json:"file"`
 }
 
 // ListGroupMessagesParams defines parameters for ListGroupMessages.
@@ -3734,6 +3783,9 @@ type ExecBotTerminalJSONRequestBody = TerminalExecRequest
 // SetBudgetJSONRequestBody defines body for SetBudget for application/json ContentType.
 type SetBudgetJSONRequestBody = SetBudgetRequest
 
+// UploadChatAttachmentMultipartRequestBody defines body for UploadChatAttachment for multipart/form-data ContentType.
+type UploadChatAttachmentMultipartRequestBody UploadChatAttachmentMultipartBody
+
 // SendChatMessageJSONRequestBody defines body for SendChatMessage for application/json ContentType.
 type SendChatMessageJSONRequestBody = SendChatMessageRequest
 
@@ -3754,6 +3806,9 @@ type CreateGroupJSONRequestBody = CreateGroupRequest
 
 // UpdateGroupJSONRequestBody defines body for UpdateGroup for application/json ContentType.
 type UpdateGroupJSONRequestBody = UpdateGroupRequest
+
+// UploadGroupAttachmentMultipartRequestBody defines body for UploadGroupAttachment for multipart/form-data ContentType.
+type UploadGroupAttachmentMultipartRequestBody UploadGroupAttachmentMultipartBody
 
 // SendGroupMessageJSONRequestBody defines body for SendGroupMessage for application/json ContentType.
 type SendGroupMessageJSONRequestBody = SendChatMessageRequest

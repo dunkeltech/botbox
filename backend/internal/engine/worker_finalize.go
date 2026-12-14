@@ -51,8 +51,15 @@ func (w *Worker) finalizeTurn(ctx context.Context, q *db.Queries, events *turnEv
 	if err != nil {
 		return err
 	}
+	pendingAtts, err := q.ListPendingTurnChatAttachments(finalCtx, db.ListPendingTurnChatAttachmentsParams{
+		WorkspaceID: turn.WorkspaceID,
+		TurnID:      turn.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("list pending turn attachments: %w", err)
+	}
 	var reply db.Message
-	if events.text.Len() > 0 {
+	if events.text.Len() > 0 || (len(pendingAtts) > 0 && outcome.status == "completed") {
 		content := visibleReply(kind, events.text.String())
 		reply, err = q.CreateChatMessage(finalCtx, db.CreateChatMessageParams{
 			ID: pgID(uuid.New()), WorkspaceID: turn.WorkspaceID, ConversationID: turn.ConversationID,
@@ -61,12 +68,27 @@ func (w *Worker) finalizeTurn(ctx context.Context, q *db.Queries, events *turnEv
 		if err != nil {
 			return fmt.Errorf("persist bot reply: %w", err)
 		}
+		if len(pendingAtts) > 0 && outcome.status == "completed" {
+			if _, err = q.AttachTurnChatAttachmentsToMessage(finalCtx, db.AttachTurnChatAttachmentsToMessageParams{
+				WorkspaceID: turn.WorkspaceID,
+				TurnID:      turn.ID,
+				MessageID:   reply.ID,
+			}); err != nil {
+				return fmt.Errorf("attach bot reply images: %w", err)
+			}
+		}
 	}
 	if outcome.status == "waiting_secret" {
 		if w.Metrics != nil {
 			w.Metrics.TurnsTotal.WithLabelValues(uuidID(turn.WorkspaceID).String(), uuidID(turn.BotID).String(), outcome.status).Inc()
 		}
 		return events.publish(finalCtx, *events.session, Event{Kind: EventKindStatus, Status: "idle"})
+	}
+	if outcome.status != "completed" && len(pendingAtts) > 0 {
+		_, _ = q.DeleteUnattachedTurnChatAttachments(finalCtx, db.DeleteUnattachedTurnChatAttachmentsParams{
+			WorkspaceID: turn.WorkspaceID,
+			TurnID:      turn.ID,
+		})
 	}
 
 	if w.Compute != nil && gitEnvID != "" && (outcome.status == "completed" || outcome.status == "interrupted" || outcome.status == "budget_exceeded") {
@@ -85,11 +107,11 @@ func (w *Worker) finalizeTurn(ctx context.Context, q *db.Queries, events *turnEv
 	if err := secretrequests.CancelForTurnWithBroker(finalCtx, w.Pool, w.AuthBroker, uuidID(turn.WorkspaceID), uuidID(turn.ID)); err != nil {
 		return err
 	}
-	if kind == "group" && events.session.ThreadRootID == uuid.Nil && events.text.Len() > 0 && outcome.status == "completed" {
+	if kind == "group" && events.session.ThreadRootID == uuid.Nil && reply.ID.Valid && outcome.status == "completed" {
 		if err := w.routeGroupReply(finalCtx, turn, reply, events.text.String(), inputReply); err != nil {
 			return err
 		}
-	} else if kind == "dm" && events.text.Len() > 0 && outcome.status == "completed" {
+	} else if kind == "dm" && reply.ID.Valid && outcome.status == "completed" {
 		if err := w.routeDMReply(finalCtx, turn, reply.Content); err != nil {
 			return err
 		}

@@ -1395,6 +1395,28 @@
       "hintGroup": "Everyone in #{name} can read this thread.",
       "hintDirect": "Only you and {name} see this thread."
     },
+    "attachments": {
+      "attachButton": "Attach images",
+      "stagedListLabel": "Attached images",
+      "uploading": "Uploading {name}",
+      "uploadingShort": "Uploading…",
+      "remove": "Remove {name}",
+      "dismissError": "Dismiss attachment error",
+      "open": "View image {name}",
+      "loadFailed": "Image unavailable",
+      "loading": "Loading image…",
+      "close": "Close image preview",
+      "download": "Download {name}",
+      "downloadLabel": "Download",
+      "previous": "Previous image",
+      "next": "Next image",
+      "errors": {
+        "tooMany": "You can attach up to 4 images per message.",
+        "tooLarge": "Each image must be 5 MiB or smaller.",
+        "unsupportedType": "Only PNG, JPEG, WebP, and GIF images are supported.",
+        "uploadFailed": "Could not upload this image. Please try again."
+      }
+    },
     "title": "Chat with {name}",
     "privacy": "This direct message is private to you and this bot. The bot’s desktop is visible to workspace viewers.",
     "viewer": "Viewers cannot start or send direct messages.",

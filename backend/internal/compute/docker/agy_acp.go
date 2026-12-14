@@ -50,6 +50,15 @@ func (d *Driver) RunAgyACP(ctx context.Context, sandbox compute.EnvID, prompt, s
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 	turn := engine.ACPTurn{Directory: agyACPWorkspace, Prompt: prompt, SessionID: session, Model: model}
+	if opts := compute.CLIRunOptionsFrom(ctx); !opts.Summary && len(opts.Images) > 0 {
+		turn.Images = make([]engine.ACPImage, 0, len(opts.Images))
+		for _, img := range opts.Images {
+			if len(img.Data) == 0 {
+				continue
+			}
+			turn.Images = append(turn.Images, engine.ACPImage{MIME: img.MIME, Data: img.Data})
+		}
+	}
 	var emitMu sync.Mutex
 	report := func(event engine.Event) error {
 		emitMu.Lock()

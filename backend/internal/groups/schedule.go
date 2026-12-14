@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dunkeltech/botbox/backend/internal/bots"
+	"github.com/dunkeltech/botbox/backend/internal/chatattachments"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/notify"
 	"github.com/dunkeltech/botbox/backend/internal/orchestrator"
@@ -205,6 +206,9 @@ type Brief struct {
 	Through int64
 	// Delta is true when the brief carries only messages after the cursor.
 	Delta bool
+	// MessageIDs lists included transcript message IDs newest-first so the
+	// worker can stage attached images from recent unseen messages.
+	MessageIDs []uuid.UUID
 }
 
 // BriefCursor returns the message position the saved CLI session of a bot
@@ -261,6 +265,7 @@ func Preface(ctx context.Context, q *db.Queries, req BriefRequest) (Brief, error
 	}
 	roster := rosterFrom(members)
 	var lines []orchestrator.ContextMessage
+	var messageIDs []uuid.UUID
 	var progress string
 	var through int64
 	delta, trimmed := false, false
@@ -286,9 +291,20 @@ func Preface(ctx context.Context, q *db.Queries, req BriefRequest) (Brief, error
 			// summary, so dropped lines must be marked as omitted.
 			trimmed = delta
 		}
+		attByMsg, err := transcriptAttachmentNotes(ctx, q, workspaceID, conversationID, transcript, true)
+		if err != nil {
+			return none, err
+		}
 		lines = make([]orchestrator.ContextMessage, 0, len(transcript))
+		messageIDs = make([]uuid.UUID, 0, len(transcript))
+		for i := len(transcript) - 1; i >= 0; i-- {
+			if transcript[i].ID.Valid {
+				messageIDs = append(messageIDs, uuid.UUID(transcript[i].ID.Bytes))
+			}
+		}
 		for _, row := range transcript {
-			lines = append(lines, orchestrator.ContextMessage{Speaker: speakerName(roster, row), Body: row.Content})
+			body := appendAttachmentNotes(row.Content, attByMsg[row.ID])
+			lines = append(lines, orchestrator.ContextMessage{Speaker: speakerName(roster, row), Body: body})
 		}
 		progress, err = openInputProgress(ctx, q, workspaceID, conversationID, botID, req.Now)
 		if err != nil {
@@ -324,7 +340,51 @@ func Preface(ctx context.Context, q *db.Queries, req BriefRequest) (Brief, error
 		RecentTrimmed: trimmed,
 		Delta:         delta,
 	})
-	return Brief{Text: text, Sizes: sizes, Through: through, Delta: delta}, nil
+	return Brief{Text: text, Sizes: sizes, Through: through, Delta: delta, MessageIDs: messageIDs}, nil
+}
+
+func transcriptAttachmentNotes(ctx context.Context, q *db.Queries, workspaceID, conversationID pgtype.UUID, rows []db.ListGroupTranscriptRow, includeStagedPath bool) (map[pgtype.UUID][]string, error) {
+	ids := make([]pgtype.UUID, 0, len(rows))
+	for _, row := range rows {
+		if row.ID.Valid {
+			ids = append(ids, row.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	atts, err := q.ListChatAttachmentMetadataByMessageIDs(ctx, db.ListChatAttachmentMetadataByMessageIDsParams{
+		WorkspaceID:    workspaceID,
+		ConversationID: conversationID,
+		MessageIds:     ids,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[pgtype.UUID][]string, len(atts))
+	for _, att := range atts {
+		if !att.MessageID.Valid {
+			continue
+		}
+		note := fmt.Sprintf("[Attached image: %s]", att.Filename)
+		if includeStagedPath {
+			staged := "/home/bot/" + chatattachments.StagedRelDir + "/" + chatattachments.StagedFilename(uuid.UUID(att.ID.Bytes), att.MimeType)
+			note = fmt.Sprintf("[Attached image: %s -> %s]", att.Filename, staged)
+		}
+		out[att.MessageID] = append(out[att.MessageID], note)
+	}
+	return out, nil
+}
+
+func appendAttachmentNotes(content string, notes []string) string {
+	if len(notes) == 0 {
+		return content
+	}
+	joined := strings.Join(notes, " ")
+	if strings.TrimSpace(content) == "" {
+		return joined
+	}
+	return content + "\n" + joined
 }
 
 // unseenMessages keeps the transcript rows after the cursor. The bot's own

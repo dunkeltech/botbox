@@ -493,3 +493,10 @@ and dark `terminal` (`#14201a`) cards for runner wiring and `Recent MCP proxy ac
   Centered `14 px` dialog (`role="dialog"`, `aria-modal="true"`, `Esc` to close) over `overlay`. Pairs a `280 px` `paper-2` file-tree sidebar (path filter input, `All` / `Modified` / `Added` / `Deleted` chips, directory tree with `mint-soft` + `3 px` `green` active bar, `Other changes in working tree` untracked list, and `Read from sandbox git · secret values redacted` note) with a dark `terminal` (`#14201a`) Split/Unified diff pane (`Copy path`, optional `Open in Files`, and optional `Ask <bot> about file` for members with post permissions).
 - **Zero-red diff surface (`#14201a`):**
   Hunk headers (`@@ ... @@`) use `hex-1` (`#8aa8db`), line numbers use `on-dark-muted` (`#a8bda8`), added lines (`+`) use `green-light` (`#5eab60`) / `mint` (`#d6fcd0`) on a subtle dark green tint, and deleted lines (`−`) use `amber-on-dark` (`#f0b46a`) on a subtle dark amber tint — never red.
+
+### Chat image attachments & Lightbox
+
+- **Composer attachment strip (`ComposerAttachmentsBar`):**
+  DM, group, and thread composers expose a `44 × 44 px` paperclip attach control (paired with drag-and-drop and clipboard image paste). Staged thumbnails render above the input on `paper-2` with `line` borders, filename and size labels, an uploading indicator, and `44 × 44 px` remove buttons with visible `green` focus outlines. Validation failures (max 4 images, max 5 MiB, unsupported format) render in an `amber-tint` / dashed `amber-line` / `amber` `role="alert"` banner — never red and without emoji.
+- **Message thumbnails & Lightbox (`MessageAttachments`):**
+  Attached images load exclusively via authenticated `requestBlob` object URLs (`objectURL` revoked on unmount) and render inside the bubble using `rounded-sm` thumbnails (no caption clutter on image-only messages). Activating a thumbnail opens a `role="dialog"` Lightbox (`aria-modal="true"`) with `44 × 44 px` close, previous/next (for multi-image messages), and blob download controls, `Escape` dismissal, and focus restoration back to the triggering thumbnail.

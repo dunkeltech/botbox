@@ -746,6 +746,39 @@ func (d *Driver) WriteFile(ctx context.Context, id compute.EnvID, filePath strin
 	return err
 }
 
+// StageAttachment writes a validated chat image attachment under /home/bot/.botbox/attachments.
+func (d *Driver) StageAttachment(ctx context.Context, id compute.EnvID, filename string, content []byte) (string, error) {
+	client, rpcCtx, closeFn, err := d.agentClient(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	defer closeFn()
+
+	resp, err := client.StageAttachment(rpcCtx, &agentv1.StageAttachmentRequest{
+		Filename: filename,
+		Content:  content,
+	})
+	if err != nil {
+		return "", err
+	}
+	return resp.Path, nil
+}
+
+// ReadImageFile reads and validates an image file up to 5 MiB inside /home/bot.
+func (d *Driver) ReadImageFile(ctx context.Context, id compute.EnvID, filePath string) ([]byte, string, error) {
+	client, rpcCtx, closeFn, err := d.agentClient(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+	defer closeFn()
+
+	resp, err := client.ReadImageFile(rpcCtx, &agentv1.ReadImageFileRequest{Path: filePath})
+	if err != nil {
+		return nil, "", err
+	}
+	return resp.Content, resp.MimeType, nil
+}
+
 // Reconcile queries Docker for all botbox.managed containers and reports which known IDs
 // are missing or not running.
 func (d *Driver) Reconcile(ctx context.Context, known []compute.EnvID) ([]compute.EnvID, error) {

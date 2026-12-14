@@ -53,6 +53,7 @@ type egressDeps struct {
 	MCP                http.Handler
 	TeamMCP            http.Handler
 	MemoryMCP          http.Handler
+	ChatAttachments    http.Handler
 	AuthMode           func(context.Context) (string, error)
 	OpenAIAuthMode     func(context.Context) (string, error)
 	PlanReady          func(context.Context) error
@@ -364,6 +365,7 @@ func databaseHandlerWithLifecycle(
 		MCP:                mcpSvc.Handler(workspace, bot),
 		TeamMCP:            mcpproxy.TeamHandler(groups.TeamTools{Pool: pool, Signal: signal}, workspace, bot),
 		MemoryMCP:          mcpproxy.MemoryHandler(memory.Service{Pool: pool, Ring: ring, Signal: signal}, workspace, bot),
+		ChatAttachments:    mcpproxy.AttachmentHandler(pool, workspace, bot),
 		AuthMode: func(ctx context.Context) (string, error) {
 			return llmproxy.AuthMode(ctx, resolve, bot.String(), llmproxy.ProviderAnthropic)
 		},
@@ -478,6 +480,10 @@ func newEgressHandler(deps egressDeps) http.Handler {
 		}
 		if r.URL.Path == "/memory-mcp" && deps.MemoryMCP != nil {
 			deps.MemoryMCP.ServeHTTP(w, r)
+			return
+		}
+		if r.URL.Path == "/chat-attachments" && deps.ChatAttachments != nil {
+			deps.ChatAttachments.ServeHTTP(w, r)
 			return
 		}
 		if r.URL.Path == "/mcp" || strings.HasPrefix(r.URL.Path, "/mcp/") {
