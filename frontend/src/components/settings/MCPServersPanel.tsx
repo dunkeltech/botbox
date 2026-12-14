@@ -32,8 +32,8 @@ export interface MCPServersPanelProps {
 }
 
 /**
- * Workspace-level registry for remote HTTPS MCP servers, encrypted credentials,
- * and discovered command catalogs.
+ * Workspace-level registry for remote HTTPS and local/private MCP servers,
+ * encrypted credentials, and discovered command catalogs.
  */
 export function MCPServersPanel({
   workspaceId,

@@ -5662,6 +5662,7 @@ components:
           type: string
         endpointUrl:
           type: string
+          description: Canonical MCP server endpoint URL. Public hosts require https on port 443; local and private hosts allow http/https and custom ports.
         authScheme:
           $ref: '#/components/schemas/MCPAuthScheme'
         authHeaderName:
@@ -5709,6 +5710,7 @@ components:
           type: string
         endpointUrl:
           type: string
+          description: Canonical MCP server endpoint URL. Public hosts require https on port 443; local and private hosts allow http/https and custom ports.
         authScheme:
           $ref: '#/components/schemas/MCPAuthScheme'
         authHeaderName:
@@ -5729,6 +5731,7 @@ components:
           type: string
         endpointUrl:
           type: string
+          description: Canonical MCP server endpoint URL. Public hosts require https on port 443; local and private hosts allow http/https and custom ports.
         authScheme:
           $ref: '#/components/schemas/MCPAuthScheme'
         authHeaderName:
@@ -5770,6 +5773,7 @@ components:
           type: string
         endpointUrl:
           type: string
+          description: Canonical MCP server endpoint URL. Public hosts require https on port 443; local and private hosts allow http/https and custom ports.
         authScheme:
           $ref: '#/components/schemas/MCPAuthScheme'
         hasSecret:

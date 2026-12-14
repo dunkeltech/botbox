@@ -162,3 +162,95 @@ func TestDialEndpointHonorsCancellation(t *testing.T) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 }
+
+func TestDialPrivateEndpointAllowsPrivateAndRejectsPublicAndDenied(t *testing.T) {
+	resolver := mapResolver{
+		"mcp.lan":              addrs("192.168.1.50"),
+		"rfc1918-10":           addrs("10.0.0.5"),
+		"rfc1918-172":          addrs("172.16.4.2"),
+		"ula":                  addrs("fd12::1"),
+		"tailnet-mcp":          addrs("100.101.102.103"),
+		"host.docker.internal": addrs("0.250.250.254"),
+		"public.example.org":   addrs("8.8.8.8"),
+		"mixed-public.local":   addrs("192.168.1.50", "8.8.8.8"),
+		"mixed-meta.local":     addrs("192.168.1.50", "169.254.169.254"),
+		"postgres":             addrs("172.20.0.5"),
+	}
+	deny := []HostPort{
+		{Host: "postgres", Port: "5432"},
+		{Host: "127.0.0.1", Port: "8080"},
+	}
+
+	allowed := []struct {
+		name, addr, want string
+	}{
+		{"loopback v4", "127.0.0.1:8081", "127.0.0.1:8081"},
+		{"loopback v6", "[::1]:8081", "[::1]:8081"},
+		{"rfc1918 192.168", "mcp.lan:8080", "192.168.1.50:8080"},
+		{"rfc1918 10", "rfc1918-10:8080", "10.0.0.5:8080"},
+		{"rfc1918 172", "rfc1918-172:8080", "172.16.4.2:8080"},
+		{"ipv6 ula", "ula:8080", "[fd12::1]:8080"},
+		{"cgnat", "tailnet-mcp:8080", "100.101.102.103:8080"},
+		{"orbstack host gateway", "host.docker.internal:8080", "0.250.250.254:8080"},
+	}
+	for _, tc := range allowed {
+		t.Run("allow/"+tc.name, func(t *testing.T) {
+			var dialed string
+			dial := func(_ context.Context, _, addr string) (net.Conn, error) {
+				dialed = addr
+				a, b := net.Pipe()
+				_ = b.Close()
+				return a, nil
+			}
+			conn, err := DialPrivateEndpoint(context.Background(), resolver, dial, "tcp", tc.addr, deny)
+			if err != nil {
+				t.Fatalf("DialPrivateEndpoint(%q) failed: %v", tc.addr, err)
+			}
+			_ = conn.Close()
+			if dialed != tc.want {
+				t.Fatalf("dialed %q, want %q", dialed, tc.want)
+			}
+		})
+	}
+
+	rejected := []string{
+		"8.8.8.8:443",
+		"1.1.1.1:80",
+		"[2606:4700::1111]:443",
+		"public.example.org:443",
+		"mixed-public.local:8080",
+		"mixed-meta.local:8080",
+		"169.254.169.254:80",
+		"[fe80::1]:8080",
+		"0.0.0.0:8080",
+		"224.0.0.1:8080",
+		"168.63.129.16:80",
+		"[fd00:ec2::254]:80",
+		"postgres:5432",
+		"172.20.0.5:5432",
+		"127.0.0.1:8080",
+		"[::1]:8080",
+	}
+	for _, addr := range rejected {
+		t.Run("reject/"+addr, func(t *testing.T) {
+			dial := func(context.Context, string, string) (net.Conn, error) {
+				t.Fatalf("dialed forbidden address %s", addr)
+				return nil, nil
+			}
+			if _, err := DialPrivateEndpoint(context.Background(), resolver, dial, "tcp", addr, deny); !errors.Is(err, ErrEndpointDenied) {
+				t.Fatalf("DialPrivateEndpoint(%q) err = %v, want ErrEndpointDenied", addr, err)
+			}
+		})
+	}
+
+	t.Run("cancel", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return nil, ctx.Err()
+		}
+		if _, err := DialPrivateEndpoint(ctx, resolver, dial, "tcp", "mcp.lan:8080", nil); !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want context.Canceled", err)
+		}
+	})
+}

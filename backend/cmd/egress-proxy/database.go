@@ -294,7 +294,11 @@ func databaseHandlerWithLifecycle(
 		googleCloudConnect = newGoogleCloudConnect(connect, googleCloudProject, gcProxy.ServeInspected)
 		googleCloudLookup = googleCloudProject
 	}
-	mcpSvc := mcpproxy.NewService(pool, ring, nil, signal, logger)
+	mcpUpstream := mcpproxy.NewUpstreamClientWithOptions(mcpproxy.UpstreamClientOptions{
+		ControlPlane:  endpointControlPlaneDeny(),
+		LoopbackAlias: endpointLoopbackHost(),
+	})
+	mcpSvc := mcpproxy.NewService(pool, ring, mcpUpstream, signal, logger)
 	mcpUnsub := func() {}
 	if pub != nil {
 		subStop, subErr := pub.SubscribeMCPPolicyInvalidate(workspace, bot, func() {

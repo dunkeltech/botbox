@@ -211,7 +211,7 @@ describe('MCPServersPanel', () => {
     fireEvent.change(screen.getByLabelText('Slug'), {
       target: { value: 'linear' },
     });
-    fireEvent.change(screen.getByLabelText('Canonical HTTPS endpoint'), {
+    fireEvent.change(screen.getByLabelText('Endpoint URL'), {
       target: { value: 'https://mcp.linear.app/mcp' },
     });
     fireEvent.change(screen.getByLabelText('Secret value (write-only)'), {
@@ -251,6 +251,84 @@ describe('MCPServersPanel', () => {
     expect(
       await screen.findByText('No workspace MCP servers registered yet.'),
     ).toBeInTheDocument();
+  });
+
+  it('allows owner/admin to register a local http MCP server without leaking secrets', async () => {
+    const recordedRequests: Array<{
+      url: string;
+      method: string;
+      body?: Record<string, unknown>;
+    }> = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+        const method = init?.method ?? 'GET';
+        const body = parseJsonBody(init);
+        recordedRequests.push({ url, method, body });
+
+        if (method === 'GET' && url.endsWith('/mcp-servers')) {
+          return Promise.resolve(jsonResponse({ servers: [] }));
+        }
+        if (method === 'POST' && url.endsWith('/mcp-servers')) {
+          return Promise.resolve(
+            jsonResponse(
+              makeServer({
+                id: 'srv-local',
+                slug: 'local-dev',
+                name: 'Local Dev MCP',
+                endpointUrl: 'http://localhost:8080/mcp',
+                maskedPreview: '••••5678',
+                tools: [],
+                lastSyncedAt: null,
+              }),
+              201,
+            ),
+          );
+        }
+        return Promise.resolve(jsonResponse({}, 404));
+      }),
+    );
+
+    renderIntl(<MCPServersPanel workspaceId="ws-1" role="owner" />);
+
+    expect(
+      await screen.findByText('No workspace MCP servers registered yet.'),
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Display name'), {
+      target: { value: 'Local Dev MCP' },
+    });
+    fireEvent.change(screen.getByLabelText('Slug'), {
+      target: { value: 'local-dev' },
+    });
+    fireEvent.change(screen.getByLabelText('Endpoint URL'), {
+      target: { value: 'http://localhost:8080/mcp' },
+    });
+    fireEvent.change(screen.getByLabelText('Secret value (write-only)'), {
+      target: { value: 'local_secret_5678' },
+    });
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Register MCP server' }),
+    );
+
+    expect(await screen.findByText('Local Dev MCP')).toBeInTheDocument();
+    expect(screen.getByText('http://localhost:8080/mcp')).toBeInTheDocument();
+    expect(screen.queryByText('local_secret_5678')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Secret value (write-only)')).toHaveValue('');
+
+    const postCreate = recordedRequests.find(
+      (req) => req.method === 'POST' && req.url.endsWith('/mcp-servers'),
+    );
+    expect(postCreate?.body).toMatchObject({
+      name: 'Local Dev MCP',
+      slug: 'local-dev',
+      endpointUrl: 'http://localhost:8080/mcp',
+      authScheme: 'bearer',
+      secretValue: 'local_secret_5678',
+    });
   });
 
   it('shows warning alert when sync fails and renders read-only for members', async () => {

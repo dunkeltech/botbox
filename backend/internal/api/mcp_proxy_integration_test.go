@@ -126,7 +126,8 @@ func TestMCPProxyWorkspaceAndBotPolicies(t *testing.T) {
 		{"name": "", "slug": "linear", "endpointUrl": "https://mcp.linear.app/mcp", "authScheme": "none"},
 		{"name": "Linear", "slug": "bad_slug", "endpointUrl": "https://mcp.linear.app/mcp", "authScheme": "none"},
 		{"name": "Linear", "slug": "linear", "endpointUrl": "http://mcp.linear.app/mcp", "authScheme": "none"},
-		{"name": "Linear", "slug": "linear", "endpointUrl": "https://127.0.0.1/mcp", "authScheme": "none"},
+		{"name": "Linear", "slug": "linear", "endpointUrl": "https://1.1.1.1/mcp", "authScheme": "none"},
+		{"name": "Linear", "slug": "linear", "endpointUrl": "http://169.254.169.254/latest", "authScheme": "none"},
 		{"name": "Linear", "slug": "linear", "endpointUrl": "https://mcp.linear.app:8443/mcp", "authScheme": "none"},
 		{"name": "Linear", "slug": "linear", "endpointUrl": "https://mcp.linear.app/mcp", "authScheme": "bearer"},
 	}
@@ -506,4 +507,117 @@ func assertBotMCPSecret(t *testing.T, h *testHarness, path, token string, server
 		}
 	}
 	t.Fatal("bot policy read did not return the server")
+}
+
+func TestMCPProxyLocalHTTPServerEndToEnd(t *testing.T) {
+	const localHeaderVal = "local-http-fixture-9876"
+	var sawAuth atomic.Value
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawAuth.Store(r.Header.Get("Authorization"))
+		var req struct {
+			ID     any    `json:"id"`
+			Method string `json:"method"`
+			Params struct {
+				Name string `json:"name"`
+			} `json:"params"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "initialize":
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{"protocolVersion": "2025-03-26"}})
+		case "tools/list":
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{
+				"tools": []map[string]any{
+					{"name": "local_echo", "description": "Echo locally", "inputSchema": map[string]any{"type": "object"}},
+				},
+			}})
+		case "tools/call":
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{
+				"content": []map[string]any{{"type": "text", "text": "echo " + req.Params.Name + " " + localHeaderVal}},
+			}})
+		}
+	}))
+	defer upstream.Close()
+
+	// Real private-endpoint dialer with no fake round-tripper.
+	upstreamClient := mcpproxy.NewUpstreamClientWithOptions(mcpproxy.UpstreamClientOptions{Timeout: 5 * time.Second})
+	h := newTestHarness(t, nil, harnessOpts{mcpUpstream: upstreamClient})
+	owner, _ := h.completeSetup("local-mcp-owner@example.com", "CorrectHorse123!", "Owner", "Local MCP WS", "local-mcp-ws")
+	ws := owner.ActiveWorkspace.Id
+	base := "/api/workspaces/" + ws.String()
+
+	member, _ := h.inviteAndAcceptNewUser(owner.AccessToken, ws, "local-mcp-member@example.com", "member", "Member", "CorrectHorse123!")
+	otherWSResp := h.request(http.MethodPost, "/api/workspaces", map[string]any{"name": "Other WS", "slug": "other-local-mcp"}, owner.AccessToken, nil, true)
+	var otherWS apigen.WorkspaceSummary
+	otherWSResp.decode(t, &otherWS)
+	eve, _ := h.inviteAndAcceptNewUser(owner.AccessToken, otherWS.Id, "local-mcp-eve@example.com", "owner", "Eve", "CorrectHorse123!")
+
+	serversPath := base + "/mcp-servers"
+	createBody := map[string]any{
+		"name":        "Local Dev MCP",
+		"slug":        "local-dev",
+		"endpointUrl": upstream.URL + "/mcp",
+		"authScheme":  "bearer",
+		"secretValue": localHeaderVal,
+	}
+
+	if r := h.request(http.MethodPost, serversPath, createBody, "", nil, true); r.status != http.StatusUnauthorized {
+		t.Fatalf("unauth create = %d", r.status)
+	}
+	if r := h.request(http.MethodPost, serversPath, createBody, member.AccessToken, nil, true); r.status != http.StatusForbidden {
+		t.Fatalf("member create = %d", r.status)
+	}
+	if r := h.request(http.MethodPost, serversPath, createBody, eve.AccessToken, nil, true); r.status != http.StatusNotFound {
+		t.Fatalf("cross-workspace create = %d", r.status)
+	}
+
+	createResp := h.request(http.MethodPost, serversPath, createBody, owner.AccessToken, nil, true)
+	if createResp.status != http.StatusCreated {
+		t.Fatalf("create local http mcp server = %d %s", createResp.status, createResp.body)
+	}
+	if strings.Contains(string(createResp.body), localHeaderVal) {
+		t.Fatalf("secret leaked in create response")
+	}
+	var created apigen.MCPServer
+	createResp.decode(t, &created)
+	if created.EndpointUrl != upstream.URL+"/mcp" {
+		t.Fatalf("endpointUrl = %q, want %q", created.EndpointUrl, upstream.URL+"/mcp")
+	}
+
+	syncResp := h.request(http.MethodPost, serversPath+"/"+created.Id.String()+"/sync", nil, owner.AccessToken, nil, true)
+	if syncResp.status != http.StatusOK {
+		t.Fatalf("sync local http mcp server = %d %s", syncResp.status, syncResp.body)
+	}
+	if sawAuth.Load() != "Bearer "+localHeaderVal {
+		t.Fatalf("sync auth = %v, want Bearer token", sawAuth.Load())
+	}
+	var synced apigen.MCPServer
+	syncResp.decode(t, &synced)
+	if len(synced.Tools) != 1 || synced.Tools[0].ToolName != "local_echo" {
+		t.Fatalf("unexpected synced tools: %+v", synced.Tools)
+	}
+
+	bot := createPiBot(t, h, base, owner.AccessToken, "LocalBot", "local-bot")
+	putResp := h.request(http.MethodPut, base+"/bots/"+bot.Id.String()+"/mcp/"+created.Id.String(), map[string]any{
+		"enabled":          true,
+		"defaultPolicy":    "deny",
+		"expectedRevision": 0,
+		"toolPolicies":     map[string]string{"local_echo": "allow"},
+	}, owner.AccessToken, nil, true)
+	if putResp.status != http.StatusOK {
+		t.Fatalf("assign bot mcp = %d %s", putResp.status, putResp.body)
+	}
+
+	svc := mcpproxy.NewService(h.pool, h.keyRing, upstreamClient, nil, nil)
+	res, err := svc.CallBotTool(context.Background(), ws, bot.Id, "local-dev", "local_echo", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("CallBotTool on local http mcp server failed: %v", err)
+	}
+	if strings.Contains(res.Text, localHeaderVal) || !strings.Contains(res.Text, "[REDACTED]") {
+		t.Fatalf("secret not scrubbed from local mcp tool result: %q", res.Text)
+	}
 }

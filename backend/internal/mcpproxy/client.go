@@ -13,9 +13,12 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/dunkeltech/botbox/backend/internal/llmendpoints"
 	"github.com/dunkeltech/botbox/backend/internal/netguard"
 )
 
@@ -27,10 +30,22 @@ const (
 	maxDiscoveryPages     = 10
 )
 
+// UpstreamClientOptions configures SSRF-safe upstream dialing, control-plane
+// exclusions, and container-to-host loopback translation for MCP servers.
+type UpstreamClientOptions struct {
+	Resolver      netguard.Resolver
+	ControlPlane  []netguard.HostPort
+	LoopbackAlias string
+	Timeout       time.Duration
+}
+
 // UpstreamClient sends SSRF-safe Streamable HTTP JSON-RPC 2.0 requests to registered MCP servers.
 type UpstreamClient struct {
-	HTTPClient *http.Client
-	Timeout    time.Duration
+	HTTPClient    *http.Client
+	Timeout       time.Duration
+	publicClient  *http.Client
+	privateClient *http.Client
+	loopbackAlias string
 }
 
 // UpstreamCallResult contains normalized content returned by an upstream tools/call invocation.
@@ -40,26 +55,59 @@ type UpstreamCallResult struct {
 	Text    string
 }
 
-// NewUpstreamClient builds an UpstreamClient that validates public DNS answers and dials
-// literal public IP addresses via netguard without following redirects.
+// NewUpstreamClient builds an UpstreamClient with default resolver and no loopback rewrite.
 func NewUpstreamClient() *UpstreamClient {
-	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
-	transport := &http.Transport{
-		Proxy: nil,
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			return netguard.DialPublic(ctx, net.DefaultResolver, dialer.DialContext, network, addr)
-		},
-		TLSHandshakeTimeout: 10 * time.Second,
+	return NewUpstreamClientWithOptions(UpstreamClientOptions{})
+}
+
+// NewUpstreamClientWithOptions builds an UpstreamClient with dual dialing policies:
+// public hosts dial strictly via netguard.DialPublic over HTTPS:443, while local
+// and private hosts dial via netguard.DialPrivateEndpoint with control-plane exclusions.
+func NewUpstreamClientWithOptions(opts UpstreamClientOptions) *UpstreamClient {
+	resolver := opts.Resolver
+	if resolver == nil {
+		resolver = net.DefaultResolver
 	}
-	return &UpstreamClient{
-		Timeout: DefaultRequestTimeout,
-		HTTPClient: &http.Client{
-			Timeout:   DefaultRequestTimeout,
-			Transport: transport,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return errors.New("upstream redirects are disallowed")
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = DefaultRequestTimeout
+	}
+	deny := slices.Clone(opts.ControlPlane)
+	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+	redirectErr := func(*http.Request, []*http.Request) error {
+		return errors.New("upstream redirects are disallowed")
+	}
+
+	publicClient := &http.Client{
+		Timeout: timeout,
+		Transport: &http.Transport{
+			Proxy: nil,
+			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				return netguard.DialPublic(ctx, resolver, dialer.DialContext, network, addr)
 			},
+			TLSHandshakeTimeout: 10 * time.Second,
 		},
+		CheckRedirect: redirectErr,
+	}
+
+	privateClient := &http.Client{
+		Timeout: timeout,
+		Transport: &http.Transport{
+			Proxy: nil,
+			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				return netguard.DialPrivateEndpoint(ctx, resolver, dialer.DialContext, network, addr, deny)
+			},
+			TLSHandshakeTimeout: 10 * time.Second,
+		},
+		CheckRedirect: redirectErr,
+	}
+
+	return &UpstreamClient{
+		Timeout:       timeout,
+		HTTPClient:    publicClient,
+		publicClient:  publicClient,
+		privateClient: privateClient,
+		loopbackAlias: strings.TrimSpace(opts.LoopbackAlias),
 	}
 }
 
@@ -262,11 +310,23 @@ func (c *UpstreamClient) CallUpstreamTool(
 	}, nil
 }
 
-func (c *UpstreamClient) httpClient() *http.Client {
-	if c != nil && c.HTTPClient != nil {
-		return c.HTTPClient
+func (c *UpstreamClient) clientForTarget(parsed *url.URL, isLocal bool) (*http.Client, error) {
+	if !isLocal {
+		if !strings.EqualFold(parsed.Scheme, "https") || (parsed.Port() != "" && parsed.Port() != "443") {
+			return nil, errors.New("public MCP servers must use https on port 443")
+		}
 	}
-	return NewUpstreamClient().HTTPClient
+	if c != nil && c.privateClient == nil && c.publicClient == nil && c.HTTPClient != nil {
+		return c.HTTPClient, nil
+	}
+	base := c
+	if base == nil || (base.privateClient == nil && base.publicClient == nil) {
+		base = NewUpstreamClient()
+	}
+	if isLocal {
+		return base.privateClient, nil
+	}
+	return base.publicClient, nil
 }
 
 func (c *UpstreamClient) postRPC(
@@ -281,13 +341,37 @@ func (c *UpstreamClient) postRPC(
 	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	parsed, err := url.Parse(endpointURL)
+	if err != nil || parsed.Hostname() == "" {
+		return "", nil, errors.New("invalid MCP endpoint URL")
+	}
+	isLocal := IsLocalOrPrivateHost(parsed.Hostname())
+	client, err := c.clientForTarget(parsed, isLocal)
+	if err != nil {
+		return "", nil, err
+	}
+
+	targetURL := endpointURL
+	overrideHost := ""
+	if isLocal && c != nil && c.loopbackAlias != "" && llmendpoints.IsLoopbackHost(parsed.Hostname()) {
+		targetURL = llmendpoints.TranslateLoopback(endpointURL, c.loopbackAlias)
+		if strings.EqualFold(parsed.Scheme, "http") {
+			// Preserve the registered Host header (e.g. localhost:8080) so local MCP
+			// servers with DNS-rebinding Host validation accept container traffic.
+			overrideHost = parsed.Host
+		}
+	}
+
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return "", nil, err
 	}
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpointURL, bytes.NewReader(body)) //nolint:gosec // validated canonical HTTPS endpoint dialed via netguard
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, targetURL, bytes.NewReader(body)) //nolint:gosec // validated MCP endpoint dialed via netguard
 	if err != nil {
 		return "", nil, err
+	}
+	if overrideHost != "" {
+		req.Host = overrideHost
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
@@ -298,7 +382,7 @@ func (c *UpstreamClient) postRPC(
 		req.Header.Set(authHeaderName, authHeaderValue)
 	}
 
-	resp, err := c.httpClient().Do(req) //nolint:gosec // validated canonical HTTPS endpoint dialed via netguard
+	resp, err := client.Do(req) //nolint:gosec // validated MCP endpoint dialed via netguard
 	if err != nil {
 		return "", nil, fmt.Errorf("upstream MCP request failed: %w", err)
 	}

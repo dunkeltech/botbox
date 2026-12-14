@@ -115,6 +115,7 @@ func run(logger *slog.Logger) error {
 		MaxRunningSandboxes:       maxRunningSandboxes,
 		MaxSandboxMemoryMiB:       maxSandboxMemoryMiB,
 		Metrics:                   metrics,
+		MCPUpstream:               mcpUpstreamClient(addr, mcpLoopbackAlias()),
 		LLMEndpointClient:         llmEndpointModelClient(addr),
 		LLMEndpointLoopbackAlias:  os.Getenv("BOTBOX_LLM_ENDPOINT_HOST_ALIAS"),
 	}

@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/dunkeltech/botbox/backend/internal/llmendpoints"
+	"github.com/dunkeltech/botbox/backend/internal/mcpproxy"
+	"github.com/dunkeltech/botbox/backend/internal/netguard"
 )
 
 // proxyDatabaseURL keeps control-plane credentials outside the sandbox while
@@ -106,7 +108,27 @@ func isLoopbackHost(host string) bool {
 // llmEndpointModelClient lists models of workspace LLM endpoints. Endpoints may
 // be private (ADR-0059), so the API's own services stay unreachable through it.
 func llmEndpointModelClient(listenAddr string) *http.Client {
-	deny := llmendpoints.DenyFromAddresses(
+	return llmendpoints.NewHTTPClient(nil, controlPlaneDeny(listenAddr), 5*time.Second, 5*time.Second)
+}
+
+func mcpLoopbackAlias() string {
+	if alias := strings.TrimSpace(os.Getenv("BOTBOX_MCP_ENDPOINT_HOST_ALIAS")); alias != "" {
+		return alias
+	}
+	return strings.TrimSpace(os.Getenv("BOTBOX_LLM_ENDPOINT_HOST_ALIAS"))
+}
+
+// mcpUpstreamClient syncs workspace MCP servers while keeping control-plane
+// services unreachable and translating loopback targets when the API runs in Docker.
+func mcpUpstreamClient(listenAddr, loopbackAlias string) *mcpproxy.UpstreamClient {
+	return mcpproxy.NewUpstreamClientWithOptions(mcpproxy.UpstreamClientOptions{
+		ControlPlane:  controlPlaneDeny(listenAddr),
+		LoopbackAlias: loopbackAlias,
+	})
+}
+
+func controlPlaneDeny(listenAddr string) []netguard.HostPort {
+	return llmendpoints.DenyFromAddresses(
 		listenAddr,
 		os.Getenv("DATABASE_URL"),
 		os.Getenv("NATS_URL"),
@@ -114,5 +136,4 @@ func llmEndpointModelClient(listenAddr string) *http.Client {
 		envOrDefault("BOTBOX_SANDBOX_RELAY_ADDR", "127.0.0.1:8086"),
 		os.Getenv("BOTBOX_METRICS_ADDR"),
 	)
-	return llmendpoints.NewHTTPClient(nil, deny, 5*time.Second, 5*time.Second)
 }
