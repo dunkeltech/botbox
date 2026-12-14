@@ -390,6 +390,7 @@ export function ModalDialog({
   children,
 }: ModalDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const startedInsideRef = useRef(false);
   const titleId = useId();
 
   useEffect(() => {
@@ -427,12 +428,19 @@ export function ModalDialog({
         event.preventDefault();
         onClose();
       }}
+      onPointerDown={(event) => {
+        // Ignore backdrop clicks when a pointer drag started inside the dialog
+        // (for example text selection ending over the backdrop).
+        startedInsideRef.current = event.target !== dialogRef.current;
+      }}
       onClick={(event) => {
-        if (event.target === dialogRef.current) {
+        const startedInside = startedInsideRef.current;
+        startedInsideRef.current = false;
+        if (!startedInside && event.target === dialogRef.current) {
           onClose();
         }
       }}
-      className="m-auto w-[min(620px,calc(100vw-2rem))] rounded-lg border border-line bg-paper p-0 text-ink shadow-card-hover"
+      className="m-auto max-h-[90vh] w-[min(620px,calc(100vw-2rem))] overflow-y-auto rounded-lg border border-line bg-paper p-0 text-ink shadow-card-hover"
     >
       <div className="flex flex-col gap-4 p-6">
         <div className="flex items-start justify-between gap-4">

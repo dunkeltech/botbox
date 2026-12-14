@@ -6,12 +6,20 @@ import { EyeOff, Lock, Pencil, ShieldCheck, Trash2 } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
-import { Alert, Button, Card, Eyebrow, Input, Select } from '@/components/ui';
+import { SecretEditModal } from '@/components/secrets/SecretEditModal';
+import {
+  Alert,
+  Button,
+  Card,
+  Eyebrow,
+  Input,
+  Select,
+  Textarea,
+} from '@/components/ui';
 import {
   createWorkspaceSecret,
   deleteWorkspaceSecret,
   listWorkspaceSecrets,
-  updateWorkspaceSecret,
 } from '@/lib/api-client';
 import { type ErrorTranslationKey, resolveErrorKey } from '@/lib/errors';
 import { canManageMembers } from '@/lib/rbac';
@@ -102,15 +110,7 @@ export function WorkspaceSecretsPanel({
 
   function startEdit(secret: SecretMetadata) {
     setEditingSecret(secret);
-    setSecretName(secret.name);
-    setDomainMatch(secret.domainMatch);
-    setMatchSubdomains(secret.matchSubdomains);
-    setPathPrefix(secret.pathPrefix);
-    setAuthScheme(secret.authScheme);
-    setHeaderName(secret.headerName);
-    setUsername(secret.username);
-    setSecretValue('');
-    setFormErrorKey(null);
+    setConfirmDeleteId(null);
     setBannerKey(null);
   }
 
@@ -124,37 +124,17 @@ export function WorkspaceSecretsPanel({
     setBannerKey(null);
 
     try {
-      if (editingSecret) {
-        const updated = await updateWorkspaceSecret(
-          workspaceId,
-          editingSecret.id,
-          {
-            name: secretName.trim(),
-            domainMatch: domainMatch.trim(),
-            matchSubdomains,
-            pathPrefix: pathPrefix.trim(),
-            authScheme,
-            headerName: authScheme === 'header' ? headerName.trim() : undefined,
-            username: authScheme === 'basic' ? username.trim() : undefined,
-            value: secretValue.length > 0 ? secretValue : undefined,
-          },
-        );
-        setSecrets((prev) =>
-          prev.map((item) => (item.id === updated.id ? updated : item)),
-        );
-      } else {
-        const created = await createWorkspaceSecret(workspaceId, {
-          name: secretName.trim(),
-          domainMatch: domainMatch.trim(),
-          matchSubdomains,
-          pathPrefix: pathPrefix.trim() || undefined,
-          authScheme,
-          headerName: authScheme === 'header' ? headerName.trim() : undefined,
-          username: authScheme === 'basic' ? username.trim() : undefined,
-          value: secretValue,
-        });
-        setSecrets((prev) => [...prev, created]);
-      }
+      const created = await createWorkspaceSecret(workspaceId, {
+        name: secretName.trim(),
+        domainMatch: domainMatch.trim().toLowerCase(),
+        matchSubdomains,
+        pathPrefix: pathPrefix.trim() || undefined,
+        authScheme,
+        headerName: authScheme === 'header' ? headerName.trim() : undefined,
+        username: authScheme === 'basic' ? username.trim() : undefined,
+        value: secretValue,
+      });
+      setSecrets((prev) => [...prev, created]);
       resetForm();
       setBannerKey('savedBanner');
     } catch (err) {
@@ -300,6 +280,7 @@ export function WorkspaceSecretsPanel({
                             <Button
                               type="button"
                               variant="secondary"
+                              aria-label={`${tSecrets('editAction')} ${secret.name}`}
                               onClick={() => startEdit(secret)}
                             >
                               <Pencil
@@ -313,6 +294,7 @@ export function WorkspaceSecretsPanel({
                                 <Button
                                   type="button"
                                   variant="secondary"
+                                  aria-label={`${tSecrets('deleteConfirmAction')} ${secret.name}`}
                                   disabled={isDeleting}
                                   onClick={() => void handleDelete(secret.id)}
                                   className="border-amber-line bg-amber-tint text-amber"
@@ -332,6 +314,7 @@ export function WorkspaceSecretsPanel({
                               <Button
                                 type="button"
                                 variant="secondary"
+                                aria-label={`${tSecrets('deleteAction')} ${secret.name}`}
                                 onClick={() => setConfirmDeleteId(secret.id)}
                               >
                                 <Trash2
@@ -361,17 +344,10 @@ export function WorkspaceSecretsPanel({
             <div className="flex flex-col gap-1">
               <Eyebrow>{t('addEyebrow')}</Eyebrow>
               <h2 className="text-[20px] font-black text-ink">
-                {editingSecret
-                  ? t('editTitle', { name: editingSecret.name })
-                  : t('addTitle')}
+                {t('addTitle')}
               </h2>
               <p className="text-[14px] text-ink-2">{t('addLead')}</p>
             </div>
-            {editingSecret ? (
-              <Button type="button" variant="secondary" onClick={resetForm}>
-                {tSecrets('cancelEdit')}
-              </Button>
-            ) : null}
           </div>
 
           {formErrorKey ? (
@@ -462,33 +438,58 @@ export function WorkspaceSecretsPanel({
               />
             ) : null}
 
-            <Input
-              label={
-                editingSecret
-                  ? tSecrets('valueReplaceLabel')
-                  : tSecrets('valueCreateLabel')
-              }
-              placeholder={tSecrets('valuePlaceholder')}
-              type="password"
-              autoComplete="new-password"
-              value={secretValue}
-              onChange={(event) => setSecretValue(event.target.value)}
-              mono
-              required={!editingSecret}
-            />
+            {secretName.trim() === 'llm-google-cloud' ? (
+              <Textarea
+                label={tSecrets('valueCreateLabel')}
+                helperText={tSecrets('googleCloudServiceAccountJsonHelp')}
+                placeholder={tSecrets(
+                  'googleCloudServiceAccountJsonPlaceholder',
+                )}
+                rows={6}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={secretValue}
+                onChange={(event) => setSecretValue(event.target.value)}
+                mono
+                required
+              />
+            ) : (
+              <Input
+                label={tSecrets('valueCreateLabel')}
+                placeholder={tSecrets('valuePlaceholder')}
+                type="password"
+                autoComplete="new-password"
+                value={secretValue}
+                onChange={(event) => setSecretValue(event.target.value)}
+                mono
+                required
+              />
+            )}
 
             <div className="flex justify-end">
               <Button type="submit" arrow disabled={saving}>
-                {saving
-                  ? tSecrets('savingSecret')
-                  : editingSecret
-                    ? tSecrets('updateSubmit')
-                    : tSecrets('createSubmit')}
+                {saving ? tSecrets('savingSecret') : tSecrets('createSubmit')}
               </Button>
             </div>
           </form>
         </Card>
       )}
+
+      {canManage ? (
+        <SecretEditModal
+          secret={editingSecret}
+          workspaceId={workspaceId}
+          onClose={() => setEditingSecret(null)}
+          onSaved={(updated) => {
+            setSecrets((prev) =>
+              prev.map((item) => (item.id === updated.id ? updated : item)),
+            );
+            setBannerKey('savedBanner');
+          }}
+        />
+      ) : null}
 
       <div className="flex flex-col gap-4 rounded-lg bg-terminal p-6 text-on-dark shadow-card">
         <div className="flex flex-col gap-1">

@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { type ReactNode } from 'react';
@@ -350,13 +351,33 @@ describe('Phase 3 Secrets & Outbound Egress UI', () => {
         url === '/api/workspaces/ws-1/bots/bot-1/secrets/sec-created' &&
         method === 'PUT'
       ) {
-        const parsed = JSON.parse(body ?? '{}') as { pathPrefix?: string };
+        const parsed = JSON.parse(body ?? '{}') as {
+          pathPrefix?: string;
+          value?: string;
+        };
         secrets = secrets.map((s) =>
           s.id === 'sec-created'
-            ? { ...s, pathPrefix: parsed.pathPrefix ?? '' }
+            ? {
+                ...s,
+                pathPrefix: parsed.pathPrefix ?? '',
+                maskedPreview: parsed.value ? '••••rot2' : s.maskedPreview,
+              }
             : s,
         );
         const updated = secrets.find((s) => s.id === 'sec-created')!;
+        return jsonResponse(updated, 200);
+      }
+      if (url === '/api/workspaces/ws-1/secrets/sec-ws' && method === 'PUT') {
+        const parsed = JSON.parse(body ?? '{}') as { value?: string };
+        secrets = secrets.map((s) =>
+          s.id === 'sec-ws'
+            ? {
+                ...s,
+                maskedPreview: parsed.value ? '••••ws99' : s.maskedPreview,
+              }
+            : s,
+        );
+        const updated = secrets.find((s) => s.id === 'sec-ws')!;
         return jsonResponse(updated, 200);
       }
       if (
@@ -455,16 +476,20 @@ describe('Phase 3 Secrets & Outbound Egress UI', () => {
     fireEvent.click(
       screen.getByRole('button', { name: 'Edit ANTHROPIC_API_KEY' }),
     );
-    const replaceInput = screen.getByLabelText<HTMLInputElement>(
+    const botDialog = screen.getByRole('dialog');
+    const replaceInput = within(botDialog).getByLabelText<HTMLInputElement>(
       'New secret value (optional — leave blank to keep current)',
     );
     expect(replaceInput.value).toBe('');
 
-    fireEvent.change(screen.getByLabelText('Path prefix (optional)'), {
-      target: { value: '/v2' },
-    });
+    fireEvent.change(
+      within(botDialog).getByLabelText('Path prefix (optional)'),
+      {
+        target: { value: '/v2' },
+      },
+    );
     fireEvent.click(
-      screen.getByRole('button', { name: 'Save secret changes' }),
+      within(botDialog).getByRole('button', { name: 'Save secret changes' }),
     );
 
     await waitFor(() => {
@@ -477,6 +502,46 @@ describe('Phase 3 Secrets & Outbound Egress UI', () => {
       expect(JSON.parse(putCall!.body ?? '{}')).not.toHaveProperty('value');
     });
     expect(await screen.findByText('api.anthropic.com/v2')).toBeInTheDocument();
+
+    // Rotate the bot secret value via the modal
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Edit ANTHROPIC_API_KEY' }),
+    );
+    const botRotateDialog = screen.getByRole('dialog');
+    fireEvent.change(
+      within(botRotateDialog).getByLabelText(
+        'New secret value (optional — leave blank to keep current)',
+      ),
+      { target: { value: 'sk-ant-rotated-value-rot2' } },
+    );
+    fireEvent.click(
+      within(botRotateDialog).getByRole('button', {
+        name: 'Save secret changes',
+      }),
+    );
+    expect(await screen.findByText('••••rot2')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(
+      'sk-ant-rotated-value-rot2',
+    );
+
+    // Owner can also rotate an inherited workspace secret from BotSecretsView
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Edit OPENAI_API_KEY' }),
+    );
+    const wsDialog = screen.getByRole('dialog');
+    fireEvent.change(
+      within(wsDialog).getByLabelText(
+        'New secret value (optional — leave blank to keep current)',
+      ),
+      { target: { value: 'sk-openai-rotated-ws99' } },
+    );
+    fireEvent.click(
+      within(wsDialog).getByRole('button', {
+        name: 'Save secret changes',
+      }),
+    );
+    expect(await screen.findByText('••••ws99')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('sk-openai-rotated-ws99');
 
     fireEvent.click(
       screen.getByRole('button', { name: 'Delete ANTHROPIC_API_KEY' }),

@@ -527,8 +527,9 @@ describe('Workspace Settings IA & routes', () => {
       updatedAt: '2026-11-18T10:00:00Z',
     };
     let conflictFirstCreate = true;
+    const putBodies: Array<Record<string, unknown>> = [];
 
-    installFetchMock((url, method) => {
+    installFetchMock((url, method, body) => {
       if (url === '/api/setup/status') {
         return jsonResponse(
           { error: { code: 'setup.already_completed', message: 'done' } },
@@ -560,8 +561,20 @@ describe('Workspace Settings IA & routes', () => {
         return jsonResponse(created, 201);
       }
       if (url === '/api/workspaces/ws-1/secrets/sec-1' && method === 'PUT') {
+        const parsed = JSON.parse(body ?? '{}') as Record<string, unknown>;
+        putBodies.push(parsed);
         return jsonResponse(
-          { ...existing, domainMatch: 'api-eu.anthropic.com' },
+          {
+            ...existing,
+            domainMatch:
+              typeof parsed.domainMatch === 'string'
+                ? parsed.domainMatch
+                : existing.domainMatch,
+            maskedPreview:
+              typeof parsed.value === 'string'
+                ? 'sk-ant-••••new9'
+                : existing.maskedPreview,
+          },
           200,
         );
       }
@@ -610,40 +623,191 @@ describe('Workspace Settings IA & routes', () => {
     ).not.toBeInTheDocument();
     expect(valueInput.value).toBe('');
 
-    // Edit existing secret
+    // Edit existing secret via modal (metadata + new secret value)
     const row1 = screen.getByText('ANTHROPIC_ORG_KEY').closest('tr');
     expect(row1).not.toBeNull();
     fireEvent.click(
       within(row1 as HTMLElement).getByRole('button', {
-        name: enMessages.secrets.editAction,
+        name: `${enMessages.secrets.editAction} ANTHROPIC_ORG_KEY`,
       }),
     );
-    fireEvent.change(screen.getByLabelText(enMessages.secrets.domainLabel), {
-      target: { value: 'api-eu.anthropic.com' },
-    });
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(
+      within(dialog).getByLabelText(enMessages.secrets.domainLabel),
+      { target: { value: 'api-eu.anthropic.com' } },
+    );
+    fireEvent.change(
+      within(dialog).getByLabelText(enMessages.secrets.valueReplaceLabel),
+      { target: { value: 'sk-ant-rotated-plaintext-9999' } },
+    );
     fireEvent.click(
-      screen.getByRole('button', {
-        name: new RegExp(enMessages.secrets.updateSubmit),
+      within(dialog).getByRole('button', {
+        name: enMessages.secrets.updateSubmit,
       }),
     );
     expect(await screen.findByText('api-eu.anthropic.com')).toBeInTheDocument();
+    expect(screen.getByText('sk-ant-••••new9')).toBeInTheDocument();
+    expect(putBodies).toHaveLength(1);
+    expect(putBodies[0]).toEqual(
+      expect.objectContaining({
+        domainMatch: 'api-eu.anthropic.com',
+        value: 'sk-ant-rotated-plaintext-9999',
+      }),
+    );
+    expect(
+      screen.queryByText('sk-ant-rotated-plaintext-9999'),
+    ).not.toBeInTheDocument();
 
     // Two-step delete
     const row2 = screen.getByText('OPENAI_API_KEY').closest('tr');
     expect(row2).not.toBeNull();
     fireEvent.click(
       within(row2 as HTMLElement).getByRole('button', {
-        name: enMessages.secrets.deleteAction,
+        name: `${enMessages.secrets.deleteAction} OPENAI_API_KEY`,
       }),
     );
     fireEvent.click(
       within(row2 as HTMLElement).getByRole('button', {
-        name: enMessages.secrets.deleteConfirmAction,
+        name: `${enMessages.secrets.deleteConfirmAction} OPENAI_API_KEY`,
       }),
     );
     await waitFor(() => {
       expect(screen.queryByText('OPENAI_API_KEY')).not.toBeInTheDocument();
     });
+  });
+
+  it('creates and edits multiline llm-google-cloud workspace secrets on /settings/secrets', async () => {
+    mockPathname = '/settings/secrets';
+    const session = makeSession([makeWorkspace({ role: 'owner' })]);
+    const postBodies: Array<Record<string, unknown>> = [];
+    const putBodies: Array<Record<string, unknown>> = [];
+
+    const createdSA: SecretMetadata = {
+      id: 'sec-gc-ws',
+      workspaceId: 'ws-1',
+      botId: null,
+      scope: 'workspace',
+      name: 'llm-google-cloud',
+      domainMatch: 'aiplatform.googleapis.com',
+      matchSubdomains: false,
+      pathPrefix: '',
+      authScheme: 'bearer',
+      headerName: 'Authorization',
+      username: '',
+      maskedPreview: 'ws-1@proj.iam.gserviceaccount.com',
+      usedCount: 0,
+      lastUsedAt: null,
+      createdAt: '2026-12-10T10:00:00Z',
+      updatedAt: '2026-12-10T10:00:00Z',
+    };
+
+    installFetchMock((url, method, body) => {
+      if (url === '/api/setup/status') {
+        return jsonResponse(
+          { error: { code: 'setup.already_completed', message: 'done' } },
+          404,
+        );
+      }
+      if (url === '/api/auth/refresh') {
+        return jsonResponse(session, 200);
+      }
+      if (url.endsWith('/approvals')) {
+        return jsonResponse({ approvals: [] }, 200);
+      }
+      if (url === '/api/workspaces/ws-1/secrets' && method === 'GET') {
+        return jsonResponse({ secrets: [] }, 200);
+      }
+      if (url === '/api/workspaces/ws-1/secrets' && method === 'POST') {
+        postBodies.push(JSON.parse(body ?? '{}') as Record<string, unknown>);
+        return jsonResponse(createdSA, 201);
+      }
+      if (
+        url === '/api/workspaces/ws-1/secrets/sec-gc-ws' &&
+        method === 'PUT'
+      ) {
+        putBodies.push(JSON.parse(body ?? '{}') as Record<string, unknown>);
+        return jsonResponse(
+          { ...createdSA, maskedPreview: 'ws-2@proj.iam.gserviceaccount.com' },
+          200,
+        );
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderWithProviders(<WorkspaceSecretsSettingsPage />);
+
+    expect(
+      await screen.findByText(enMessages.workspaceSettings.secrets.empty),
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(enMessages.secrets.nameLabel), {
+      target: { value: 'llm-google-cloud' },
+    });
+    fireEvent.change(screen.getByLabelText(enMessages.secrets.domainLabel), {
+      target: { value: 'aiplatform.googleapis.com' },
+    });
+
+    const createTextarea = screen.getByLabelText(
+      enMessages.secrets.valueCreateLabel,
+    );
+    expect(createTextarea.tagName).toBe('TEXTAREA');
+
+    const firstSA = JSON.stringify(
+      {
+        type: 'service_account',
+        private_key_id: 'key-1',
+        private_key:
+          '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n',
+        client_email: 'ws-1@proj.iam.gserviceaccount.com',
+      },
+      null,
+      2,
+    );
+    fireEvent.change(createTextarea, { target: { value: firstSA } });
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: enMessages.secrets.createSubmit,
+      }),
+    );
+
+    expect(
+      await screen.findByText('ws-1@proj.iam.gserviceaccount.com'),
+    ).toBeInTheDocument();
+    expect(postBodies[0]?.value).toBe(firstSA);
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: `${enMessages.secrets.editAction} llm-google-cloud`,
+      }),
+    );
+    const dialog = screen.getByRole('dialog');
+    const editTextarea = within(dialog).getByLabelText(
+      enMessages.secrets.valueReplaceLabel,
+    );
+    expect(editTextarea.tagName).toBe('TEXTAREA');
+
+    const secondSA = JSON.stringify(
+      {
+        type: 'service_account',
+        private_key_id: 'key-2',
+        private_key:
+          '-----BEGIN PRIVATE KEY-----\ndef\n-----END PRIVATE KEY-----\n',
+        client_email: 'ws-2@proj.iam.gserviceaccount.com',
+      },
+      null,
+      2,
+    );
+    fireEvent.change(editTextarea, { target: { value: secondSA } });
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: enMessages.secrets.updateSubmit,
+      }),
+    );
+
+    expect(
+      await screen.findByText('ws-2@proj.iam.gserviceaccount.com'),
+    ).toBeInTheDocument();
+    expect(putBodies[0]?.value).toBe(secondSA);
   });
 
   it('keeps /settings/secrets read-only for members and viewers', async () => {

@@ -75,8 +75,10 @@ func TestPhase3SecretsWriteOnlyCRUDRBACAndValidation(t *testing.T) {
 	}{
 		{http.MethodGet, wsSecretsURL},
 		{http.MethodPost, wsSecretsURL},
+		{http.MethodPut, wsSecretsURL + "/00000000-0000-0000-0000-000000000000"},
 		{http.MethodGet, atlasBase + "/secrets"},
 		{http.MethodPost, atlasBase + "/secrets"},
+		{http.MethodPut, atlasBase + "/secrets/00000000-0000-0000-0000-000000000000"},
 		{http.MethodGet, atlasBase + "/egress"},
 		{http.MethodPatch, atlasBase + "/egress"},
 		{http.MethodGet, atlasBase + "/egress/logs"},
@@ -187,6 +189,63 @@ func TestPhase3SecretsWriteOnlyCRUDRBACAndValidation(t *testing.T) {
 		t.Fatalf("metadata-only PUT altered preview or dropped fields: %+v", updatedWS)
 	}
 
+	const wsRotatedPlaintext = "npm_rotated_value_xyz7890"
+	updVal := h.request(http.MethodPut, wsSecretsURL+"/"+wsSecret.Id.String(), map[string]any{
+		"name":            "CORP_NPM_TOKEN",
+		"domainMatch":     "npm.corp.example",
+		"matchSubdomains": true,
+		"authScheme":      "bearer",
+		"value":           wsRotatedPlaintext,
+	}, owner.AccessToken, nil, true)
+	if updVal.status != http.StatusOK {
+		t.Fatalf("value rotation PUT workspace secret = %d: %s", updVal.status, updVal.body)
+	}
+	if bytes.Contains(updVal.body, []byte(wsRotatedPlaintext)) || bytes.Contains(updVal.body, []byte(wsPlaintext)) {
+		t.Fatalf("rotated workspace secret response leaked plaintext: %s", updVal.body)
+	}
+	var rotatedWS apigen.SecretMetadata
+	updVal.decode(t, &rotatedWS)
+	if rotatedWS.MaskedPreview == wsSecret.MaskedPreview || rotatedWS.MaskedPreview == "" {
+		t.Fatalf("expected updated maskedPreview after workspace rotation, got %q (was %q)", rotatedWS.MaskedPreview, wsSecret.MaskedPreview)
+	}
+
+	// Negative PUT validations: whitespace-only, newline, >64 KiB, and duplicate name.
+	for _, tc := range []struct {
+		name   string
+		val    string
+		status int
+	}{
+		{"whitespace value", "   ", http.StatusBadRequest},
+		{"newline value", "abc\ndef", http.StatusBadRequest},
+		{"oversized value", strings.Repeat("a", 65537), http.StatusBadRequest},
+	} {
+		r := h.request(http.MethodPut, wsSecretsURL+"/"+wsSecret.Id.String(), map[string]any{
+			"name":        "CORP_NPM_TOKEN",
+			"domainMatch": "npm.corp.example",
+			"authScheme":  "bearer",
+			"value":       tc.val,
+		}, owner.AccessToken, nil, true)
+		if r.status != tc.status {
+			t.Fatalf("PUT workspace secret %s = %d, want %d (body=%s)", tc.name, r.status, tc.status, r.body)
+		}
+	}
+	secondWS := h.request(http.MethodPost, wsSecretsURL, map[string]any{
+		"name": "SECOND_WS_KEY", "domainMatch": "example.org", "authScheme": "bearer", "value": "second-val-1234",
+	}, owner.AccessToken, nil, true)
+	if secondWS.status != http.StatusCreated {
+		t.Fatalf("create second workspace secret = %d: %s", secondWS.status, secondWS.body)
+	}
+	var secondWSMeta apigen.SecretMetadata
+	secondWS.decode(t, &secondWSMeta)
+	if dupRename := h.request(http.MethodPut, wsSecretsURL+"/"+secondWSMeta.Id.String(), map[string]any{
+		"name": "CORP_NPM_TOKEN", "domainMatch": "example.org", "authScheme": "bearer",
+	}, owner.AccessToken, nil, true); dupRename.status != http.StatusConflict {
+		t.Fatalf("duplicate workspace secret rename = %d, want 409", dupRename.status)
+	}
+	if delSecond := h.request(http.MethodDelete, wsSecretsURL+"/"+secondWSMeta.Id.String(), nil, owner.AccessToken, nil, true); delSecond.status != http.StatusNoContent {
+		t.Fatalf("cleanup second workspace secret = %d, want 204", delSecond.status)
+	}
+
 	// 7. Per-bot secrets & egress RBAC:
 	// - Viewer forbidden on Alex's and Mia's bots.
 	// - Member (Mia) forbidden on Alex's bot, ALLOWED on Mia's own bot!
@@ -215,6 +274,73 @@ func TestPhase3SecretsWriteOnlyCRUDRBACAndValidation(t *testing.T) {
 	}
 	var miaSecret apigen.SecretMetadata
 	miaCreate.decode(t, &miaSecret)
+
+	// Bot owner and workspace owner can rotate Mia's bot secret value; viewer and non-owner member cannot.
+	const miaRotatedPlaintext1 = "ghp_mia_bot_rotated_112233"
+	const miaRotatedPlaintext2 = "ghp_mia_bot_rotated_445566"
+	miaPutMember := h.request(http.MethodPut, miaBotBase+"/secrets/"+miaSecret.Id.String(), map[string]any{
+		"name": "MIA_GH_TOKEN", "domainMatch": "api.github.com", "authScheme": "bearer", "value": miaRotatedPlaintext1,
+	}, member.AccessToken, nil, true)
+	if miaPutMember.status != http.StatusOK {
+		t.Fatalf("bot owner PUT rotate bot secret = %d: %s", miaPutMember.status, miaPutMember.body)
+	}
+	if bytes.Contains(miaPutMember.body, []byte(miaRotatedPlaintext1)) {
+		t.Fatalf("bot secret rotation leaked plaintext: %s", miaPutMember.body)
+	}
+	var miaRotated1 apigen.SecretMetadata
+	miaPutMember.decode(t, &miaRotated1)
+	if miaRotated1.MaskedPreview == miaSecret.MaskedPreview {
+		t.Fatalf("expected updated maskedPreview on bot rotation, got %q", miaRotated1.MaskedPreview)
+	}
+
+	miaPutOwner := h.request(http.MethodPut, miaBotBase+"/secrets/"+miaSecret.Id.String(), map[string]any{
+		"name": "MIA_GH_TOKEN", "domainMatch": "api.github.com", "authScheme": "bearer", "value": miaRotatedPlaintext2,
+	}, owner.AccessToken, nil, true)
+	if miaPutOwner.status != http.StatusOK {
+		t.Fatalf("workspace owner PUT rotate bot secret = %d: %s", miaPutOwner.status, miaPutOwner.body)
+	}
+	if bytes.Contains(miaPutOwner.body, []byte(miaRotatedPlaintext2)) {
+		t.Fatalf("workspace owner bot secret rotation leaked plaintext: %s", miaPutOwner.body)
+	}
+	var miaRotated2 apigen.SecretMetadata
+	miaPutOwner.decode(t, &miaRotated2)
+	if miaRotated2.MaskedPreview == miaRotated1.MaskedPreview {
+		t.Fatalf("expected updated maskedPreview on second bot rotation, got %q", miaRotated2.MaskedPreview)
+	}
+
+	if r := h.request(http.MethodPut, miaBotBase+"/secrets/"+miaSecret.Id.String(), map[string]any{
+		"name": "MIA_GH_TOKEN", "domainMatch": "api.github.com", "authScheme": "bearer", "value": "viewer-attempt",
+	}, viewer.AccessToken, nil, true); r.status != http.StatusForbidden {
+		t.Fatalf("viewer PUT bot secret = %d, want 403", r.status)
+	}
+
+	// Duplicate bot secret name on PUT -> 409.
+	alexSecretResp := h.request(http.MethodPost, atlasBase+"/secrets", map[string]any{
+		"name": "ALEX_GH_TOKEN", "domainMatch": "api.github.com", "authScheme": "bearer", "value": "alex-val-1111",
+	}, owner.AccessToken, nil, true)
+	if alexSecretResp.status != http.StatusCreated {
+		t.Fatalf("create alex bot secret = %d: %s", alexSecretResp.status, alexSecretResp.body)
+	}
+	var alexSecret apigen.SecretMetadata
+	alexSecretResp.decode(t, &alexSecret)
+	alexSecondResp := h.request(http.MethodPost, atlasBase+"/secrets", map[string]any{
+		"name": "ALEX_SECOND_TOKEN", "domainMatch": "api.github.com", "authScheme": "bearer", "value": "alex-val-2222",
+	}, owner.AccessToken, nil, true)
+	if alexSecondResp.status != http.StatusCreated {
+		t.Fatalf("create second alex bot secret = %d: %s", alexSecondResp.status, alexSecondResp.body)
+	}
+	var alexSecond apigen.SecretMetadata
+	alexSecondResp.decode(t, &alexSecond)
+	if dupBotPut := h.request(http.MethodPut, atlasBase+"/secrets/"+alexSecond.Id.String(), map[string]any{
+		"name": "ALEX_GH_TOKEN", "domainMatch": "api.github.com", "authScheme": "bearer",
+	}, owner.AccessToken, nil, true); dupBotPut.status != http.StatusConflict {
+		t.Fatalf("duplicate bot secret rename = %d, want 409", dupBotPut.status)
+	}
+	if nonOwnerPut := h.request(http.MethodPut, atlasBase+"/secrets/"+alexSecret.Id.String(), map[string]any{
+		"name": "ALEX_GH_TOKEN", "domainMatch": "api.github.com", "authScheme": "bearer", "value": "member-attempt",
+	}, member.AccessToken, nil, true); nonOwnerPut.status != http.StatusForbidden {
+		t.Fatalf("non-owner member PUT alex bot secret = %d, want 403", nonOwnerPut.status)
+	}
 
 	// Listing bot secrets includes both Mia's bot secret and Acme's workspace secret (zero plaintext).
 	listMia := h.request(http.MethodGet, miaBotBase+"/secrets", nil, viewer.AccessToken, nil, false)
@@ -253,11 +379,11 @@ func TestPhase3SecretsWriteOnlyCRUDRBACAndValidation(t *testing.T) {
 	}{
 		{http.MethodGet, wsSecretsURL, nil},
 		{http.MethodPost, wsSecretsURL, map[string]any{"name": "X", "domainMatch": "api.github.com", "authScheme": "bearer", "value": "val-123456"}},
-		{http.MethodPut, wsSecretsURL + "/" + wsSecret.Id.String(), map[string]any{"name": "X", "domainMatch": "api.github.com", "authScheme": "bearer"}},
+		{http.MethodPut, wsSecretsURL + "/" + wsSecret.Id.String(), map[string]any{"name": "X", "domainMatch": "api.github.com", "authScheme": "bearer", "value": "cross-ws-val"}},
 		{http.MethodDelete, wsSecretsURL + "/" + wsSecret.Id.String(), nil},
 		{http.MethodGet, miaBotBase + "/secrets", nil},
 		{http.MethodPost, miaBotBase + "/secrets", map[string]any{"name": "X", "domainMatch": "api.github.com", "authScheme": "bearer", "value": "val-123456"}},
-		{http.MethodPut, miaBotBase + "/secrets/" + miaSecret.Id.String(), map[string]any{"name": "X", "domainMatch": "api.github.com", "authScheme": "bearer"}},
+		{http.MethodPut, miaBotBase + "/secrets/" + miaSecret.Id.String(), map[string]any{"name": "X", "domainMatch": "api.github.com", "authScheme": "bearer", "value": "cross-bot-val"}},
 		{http.MethodDelete, miaBotBase + "/secrets/" + miaSecret.Id.String(), nil},
 		{http.MethodGet, miaBotBase + "/egress", nil},
 		{http.MethodPatch, miaBotBase + "/egress", map[string]any{"policy": "open", "allowedHosts": []string{}, "expectedRevision": 1}},
@@ -279,8 +405,10 @@ func TestPhase3SecretsWriteOnlyCRUDRBACAndValidation(t *testing.T) {
 
 	// Structured logs must never contain secret plaintext.
 	logText := h.logs.String()
-	if strings.Contains(logText, wsPlaintext) || strings.Contains(logText, miaPlaintext) {
-		t.Fatal("API structured logs leaked plaintext secret")
+	for _, secretVal := range []string{wsPlaintext, wsRotatedPlaintext, miaPlaintext, miaRotatedPlaintext1, miaRotatedPlaintext2} {
+		if strings.Contains(logText, secretVal) {
+			t.Fatal("API structured logs leaked plaintext secret")
+		}
 	}
 }
 
@@ -320,6 +448,8 @@ func TestPhase3LiveEgressProxyEndToEndAndPrecedence(t *testing.T) {
 	if r.status != http.StatusCreated {
 		t.Fatalf("create workspace secret: %d %s", r.status, r.body)
 	}
+	var wsSecretMeta apigen.SecretMetadata
+	r.decode(t, &wsSecretMeta)
 
 	// Bot secret overrides api.example.com specifically under /v2/special with custom header.
 	r = h.request(http.MethodPost, botBase+"/secrets", map[string]any{
@@ -333,6 +463,8 @@ func TestPhase3LiveEgressProxyEndToEndAndPrecedence(t *testing.T) {
 	if r.status != http.StatusCreated {
 		t.Fatalf("create bot secret: %d %s", r.status, r.body)
 	}
+	var botSecretMeta apigen.SecretMetadata
+	r.decode(t, &botSecretMeta)
 
 	// Configure passthrough allowlist for docs.example.com.
 	r = h.request(http.MethodPatch, botBase+"/egress", map[string]any{
@@ -489,8 +621,66 @@ func TestPhase3LiveEgressProxyEndToEndAndPrecedence(t *testing.T) {
 		}
 	}
 
+	// Rotating a bot secret via PUT immediately updates the header injected by the live egress proxy.
+	const (
+		botRotatedVal = "bot-rotated-token-4444" //nolint:gosec // synthetic integration test fixture
+		wsRotatedVal  = "ws-rotated-token-3333"  //nolint:gosec // synthetic integration test fixture
+	)
+	rotBot := h.request(http.MethodPut, botBase+"/secrets/"+botSecretMeta.Id.String(), map[string]any{
+		"name":        "BOT_API_OVERRIDE",
+		"domainMatch": "api.example.com",
+		"pathPrefix":  "/v2/special",
+		"authScheme":  "header",
+		"headerName":  "X-Custom-Auth",
+		"value":       botRotatedVal,
+	}, owner.AccessToken, nil, true)
+	if rotBot.status != http.StatusOK {
+		t.Fatalf("rotate bot secret via PUT = %d: %s", rotBot.status, rotBot.body)
+	}
+	resp, err = client.Get("https://api.example.com/v2/special/rotated")
+	if err != nil {
+		t.Fatalf("rotated bot MITM GET: %v", err)
+	}
+	_, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+
+	// Removing the bot override and rotating the workspace secret immediately injects the new workspace secret.
+	if delBot := h.request(http.MethodDelete, botBase+"/secrets/"+botSecretMeta.Id.String(), nil, owner.AccessToken, nil, true); delBot.status != http.StatusNoContent {
+		t.Fatalf("delete bot secret override = %d: %s", delBot.status, delBot.body)
+	}
+	rotWS := h.request(http.MethodPut, "/api/workspaces/"+wsID+"/secrets/"+wsSecretMeta.Id.String(), map[string]any{
+		"name":        "SHARED_API",
+		"domainMatch": "api.example.com",
+		"authScheme":  "bearer",
+		"value":       wsRotatedVal,
+	}, owner.AccessToken, nil, true)
+	if rotWS.status != http.StatusOK {
+		t.Fatalf("rotate workspace secret via PUT = %d: %s", rotWS.status, rotWS.body)
+	}
+	resp, err = client.Get("https://api.example.com/v1/rotated")
+	if err != nil {
+		t.Fatalf("rotated workspace MITM GET: %v", err)
+	}
+	_, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+
+	upMu.Lock()
+	rotatedCaptured := append([]string(nil), captured[3:]...)
+	upMu.Unlock()
+	if len(rotatedCaptured) != 2 {
+		t.Fatalf("expected 2 post-rotation requests, got %d: %v", len(rotatedCaptured), rotatedCaptured)
+	}
+	if rotatedCaptured[0] != "/v2/special/rotated|auth=|custom="+botRotatedVal {
+		t.Fatalf("rotated bot secret injection mismatch: %q", rotatedCaptured[0])
+	}
+	if rotatedCaptured[1] != "/v1/rotated|auth=Bearer "+wsRotatedVal+"|custom=" {
+		t.Fatalf("rotated workspace secret injection mismatch: %q", rotatedCaptured[1])
+	}
+
 	// Structured logs must never contain real credentials.
-	if strings.Contains(h.logs.String(), wsSecretVal) || strings.Contains(h.logs.String(), botSecretVal) {
-		t.Fatal("proxy/API logs leaked real credential material")
+	for _, secretVal := range []string{wsSecretVal, botSecretVal, wsRotatedVal, botRotatedVal} {
+		if strings.Contains(h.logs.String(), secretVal) {
+			t.Fatal("proxy/API logs leaked real credential material")
+		}
 	}
 }
