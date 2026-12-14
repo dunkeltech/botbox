@@ -153,24 +153,52 @@ func (p *GoogleCloudProxy) ServeInspected(w http.ResponseWriter, r *http.Request
 	}()
 
 	target := url.URL{Scheme: "https", Host: host, Path: route.path, RawQuery: r.URL.RawQuery}
-	out, err := http.NewRequestWithContext(ctx, r.Method, target.String(), bytes.NewReader(body))
-	if err != nil {
-		writeError(w, p.options.Logger, http.StatusBadGateway, "upstream_error", "failed to build Google Cloud request")
-		return
-	}
-	out.Header.Set("Content-Type", "application/json")
-	out.Header.Set("Authorization", "Bearer "+accessToken)
-	out.Header.Set("X-Goog-User-Project", configuredProject)
-	for _, name := range []string{"Accept", "User-Agent", "X-Goog-Api-Client", "X-Goog-Ext-525006001-Bin", "X-Vertex-Ai-Labels"} {
-		if value := r.Header.Get(name); value != "" {
-			out.Header.Set(name, value)
+	send := func(token string) (*http.Response, bool) {
+		out, err := http.NewRequestWithContext(ctx, r.Method, target.String(), bytes.NewReader(body))
+		if err != nil {
+			writeError(w, p.options.Logger, http.StatusBadGateway, "upstream_error", "failed to build Google Cloud request")
+			return nil, false
 		}
+		out.Header.Set("Content-Type", "application/json")
+		out.Header.Set("Authorization", "Bearer "+token)
+		out.Header.Set("X-Goog-User-Project", configuredProject)
+		for _, name := range []string{"Accept", "User-Agent", "X-Goog-Api-Client", "X-Goog-Ext-525006001-Bin", "X-Vertex-Ai-Labels"} {
+			if value := r.Header.Get(name); value != "" {
+				out.Header.Set(name, value)
+			}
+		}
+		response, err := transport.RoundTrip(out)
+		if err != nil {
+			p.audit(route, "upstream_error")
+			writeError(w, p.options.Logger, http.StatusBadGateway, "upstream_error", "Google Cloud upstream unavailable")
+			return nil, false
+		}
+		return response, true
 	}
-	response, err := transport.RoundTrip(out)
-	if err != nil {
-		p.audit(route, "upstream_error")
-		writeError(w, p.options.Logger, http.StatusBadGateway, "upstream_error", "Google Cloud upstream unavailable")
+	response, ok := send(accessToken)
+	if !ok {
 		return
+	}
+	// A 401 means Google no longer accepts the cached token, although the
+	// cache still thinks it is valid (for example after the host slept, see
+	// GoogleCloudTokenExchanger.Exchange). Retry once with a fresh token so
+	// the turn does not fail; a second 401 goes back to the bot.
+	if response.StatusCode == http.StatusUnauthorized {
+		_ = response.Body.Close()
+		p.exchanger.Invalidate(cfg.SecretValue, accessToken)
+		accessToken, err = p.exchanger.Exchange(ctx, cfg.SecretValue)
+		if err != nil || accessToken == "" {
+			p.audit(route, "upstream_error")
+			writeError(w, p.options.Logger, http.StatusBadGateway, "upstream_error", "Google Cloud credential exchange failed")
+			return
+		}
+		if containsToken(body, accessToken) {
+			writeError(w, p.options.Logger, http.StatusBadRequest, "validation_error", "invalid Google Cloud request body")
+			return
+		}
+		if response, ok = send(accessToken); !ok {
+			return
+		}
 	}
 	defer func() { _ = response.Body.Close() }()
 
