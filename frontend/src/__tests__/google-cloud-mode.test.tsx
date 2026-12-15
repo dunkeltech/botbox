@@ -406,4 +406,158 @@ describe('google-cloud provider mode UI', () => {
       }),
     );
   });
+
+  it('opens SecretEditModal with textarea when llm-google-cloud already exists on the bot', async () => {
+    setAccessToken('test-token');
+    const session: AuthSessionResponse = {
+      user: {
+        id: 'owner-1',
+        email: 'owner@dunkel.tech',
+        displayName: 'Owner',
+        locale: 'en',
+        createdAt: '2026-12-08T00:00:00Z',
+      },
+      workspaces: [workspace],
+      activeWorkspace: workspace,
+      accessToken: 'test-token',
+    };
+    const existingSecret = {
+      id: 'sec-gc-1',
+      workspaceId: 'ws-1',
+      botId: 'bot-1',
+      scope: 'bot',
+      name: 'llm-google-cloud',
+      domainMatch: 'aiplatform.googleapis.com',
+      matchSubdomains: false,
+      pathPrefix: '',
+      authScheme: 'bearer',
+      headerName: 'Authorization',
+      username: '',
+      maskedPreview: 'old@fixture-gcp-project.iam.gserviceaccount.com',
+      usedCount: 1,
+      lastUsedAt: null,
+      createdAt: '2026-12-08T00:00:00Z',
+      updatedAt: '2026-12-08T00:00:00Z',
+    };
+    let currentSecrets = [existingSecret];
+    const secretPuts: Array<{ url: string; body: Record<string, unknown> }> =
+      [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === 'string'
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url;
+        const method = (init?.method ?? 'GET').toUpperCase();
+        if (url === '/api/auth/refresh') {
+          return await Promise.resolve(jsonResponse(session, 200));
+        }
+        if (
+          url === '/api/workspaces/ws-1/bots/bot-1/secrets/sec-gc-1' &&
+          method === 'PUT'
+        ) {
+          const rawBody = typeof init?.body === 'string' ? init.body : '{}';
+          const parsed = JSON.parse(rawBody) as Record<string, unknown>;
+          secretPuts.push({ url, body: parsed });
+          const updated = {
+            ...existingSecret,
+            maskedPreview:
+              'rotated@fixture-gcp-project.iam.gserviceaccount.com',
+          };
+          currentSecrets = [updated];
+          return jsonResponse(updated, 200);
+        }
+        if (
+          url === '/api/workspaces/ws-1/bots/bot-1/secrets' ||
+          url === '/api/workspaces/ws-1/secrets'
+        ) {
+          return jsonResponse({ secrets: currentSecrets }, 200);
+        }
+        if (url === '/api/workspaces/ws-1/bots/bot-1/egress') {
+          return jsonResponse(
+            {
+              botId: 'bot-1',
+              workspaceId: 'ws-1',
+              policy: 'allowlist',
+              allowedHosts: [],
+              blockedHosts: [],
+              effectiveSecretHosts: ['aiplatform.googleapis.com'],
+              revision: 1,
+              acknowledgedRevision: 1,
+              enforcementStatus: 'applied',
+              updatedAt: '2026-12-08T00:00:00Z',
+            },
+            200,
+          );
+        }
+        if (url.startsWith('/api/workspaces/ws-1/bots/bot-1/egress/logs')) {
+          return jsonResponse({ logs: [] }, 200);
+        }
+        return jsonResponse(
+          { error: { code: 'not_found', message: 'not found' } },
+          404,
+        );
+      }),
+    );
+
+    renderSecrets(<BotSecretsView workspace={workspace} bot={baseBot} />);
+
+    const tab = await screen.findByRole('tab', {
+      name: messages.secrets.cliToolsTabGoogleCloud,
+    });
+    fireEvent.click(tab);
+
+    const configureBtn = await screen.findByRole('button', {
+      name: messages.secrets.googleCloudServiceAccountConfigure,
+    });
+    fireEvent.click(configureBtn);
+
+    const dialog = screen.getByRole('dialog');
+    const editTextarea = within(dialog).getByLabelText(
+      messages.secrets.valueReplaceLabel,
+    );
+    expect(editTextarea.tagName).toBe('TEXTAREA');
+
+    const rotatedSA = JSON.stringify(
+      {
+        type: 'service_account',
+        project_id: 'fixture-gcp-project',
+        private_key_id: 'key-2',
+        private_key:
+          '-----BEGIN PRIVATE KEY-----\nrotated\n-----END PRIVATE KEY-----\n',
+        client_email: 'rotated@fixture-gcp-project.iam.gserviceaccount.com',
+        token_uri: 'https://oauth2.googleapis.com/token',
+      },
+      null,
+      2,
+    );
+    fireEvent.change(editTextarea, { target: { value: rotatedSA } });
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: messages.secrets.updateSubmit,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(secretPuts).toHaveLength(1);
+    });
+    expect(secretPuts[0]?.body).toEqual(
+      expect.objectContaining({
+        name: 'llm-google-cloud',
+        domainMatch: 'aiplatform.googleapis.com',
+        matchSubdomains: false,
+        authScheme: 'bearer',
+        value: rotatedSA,
+      }),
+    );
+    expect(
+      await screen.findByText(
+        'rotated@fixture-gcp-project.iam.gserviceaccount.com',
+      ),
+    ).toBeInTheDocument();
+  });
 });

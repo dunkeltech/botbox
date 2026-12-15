@@ -35,6 +35,7 @@ import {
 import { BotEgressPolicyPanel } from '@/components/bots/BotEgressPolicyPanel';
 import { useBotEgressPolicy } from '@/components/bots/useBotEgressPolicy';
 import { CodexPlanPanel } from '@/components/bots/CodexPlanPanel';
+import { SecretEditModal } from '@/components/secrets/SecretEditModal';
 
 import {
   Alert,
@@ -55,8 +56,6 @@ import {
   getBotEgressPolicy,
   listBotEgressLogs,
   listBotSecrets,
-  updateBotSecret,
-  updateWorkspaceSecret,
 } from '@/lib/api-client';
 import {
   evaluateHostInPolicy,
@@ -350,8 +349,11 @@ export function BotSecretsView({
       (secret) =>
         secret.scope === 'bot' && secret.name === 'llm-anthropic-oauth',
     );
-    if (existing) startEditSecret(existing);
-    else resetSecretForm();
+    if (existing) {
+      startEditSecret(existing);
+      return;
+    }
+    resetSecretForm();
     setScope('bot');
     setSecretName('llm-anthropic-oauth');
     setDomainMatch('api.anthropic.com');
@@ -370,8 +372,11 @@ export function BotSecretsView({
     const existing = secrets.find(
       (secret) => secret.scope === 'bot' && secret.name === 'llm-google-cloud',
     );
-    if (existing) startEditSecret(existing);
-    else resetSecretForm();
+    if (existing) {
+      startEditSecret(existing);
+      return;
+    }
+    resetSecretForm();
     setScope('bot');
     setSecretName('llm-google-cloud');
     setDomainMatch('aiplatform.googleapis.com');
@@ -397,16 +402,6 @@ export function BotSecretsView({
       return;
     }
     setEditingSecret(secret);
-    setScope(secret.scope);
-    setSecretName(secret.name);
-    setDomainMatch(secret.domainMatch);
-    setMatchSubdomains(secret.matchSubdomains);
-    setPathPrefix(secret.pathPrefix);
-    setAuthScheme(secret.authScheme);
-    setHeaderName(secret.headerName);
-    setUsername(secret.username);
-    // Keep secretValue empty so plaintext is never initialized or round-tripped.
-    setSecretValue('');
     setSecretBannerKey(null);
     setSecretErrorKey(null);
     setConfirmDeleteId(null);
@@ -427,9 +422,8 @@ export function BotSecretsView({
       return;
     }
 
-    const activeScope = editingSecret ? editingSecret.scope : scope;
     const allowed =
-      activeScope === 'workspace' ? canEditWorkspaceSecrets : canEditBotSecrets;
+      scope === 'workspace' ? canEditWorkspaceSecrets : canEditBotSecrets;
     if (!allowed) {
       return;
     }
@@ -438,7 +432,7 @@ export function BotSecretsView({
     setSecretBannerKey(null);
     setSecretErrorKey(null);
 
-    const commonFields = {
+    const createPayload = {
       name: secretName.trim(),
       domainMatch: domainMatch.trim().toLowerCase(),
       matchSubdomains,
@@ -446,38 +440,14 @@ export function BotSecretsView({
       authScheme,
       headerName: authScheme === 'header' ? headerName.trim() : undefined,
       username: authScheme === 'basic' ? username.trim() : undefined,
+      value: secretValue,
     };
 
     try {
-      if (editingSecret) {
-        const updatePayload = {
-          ...commonFields,
-          value: secretValue.trim() ? secretValue : undefined,
-        };
-        if (editingSecret.scope === 'workspace') {
-          await updateWorkspaceSecret(
-            workspace.id,
-            editingSecret.id,
-            updatePayload,
-          );
-        } else {
-          await updateBotSecret(
-            workspace.id,
-            bot.id,
-            editingSecret.id,
-            updatePayload,
-          );
-        }
+      if (scope === 'workspace') {
+        await createWorkspaceSecret(workspace.id, createPayload);
       } else {
-        const createPayload = {
-          ...commonFields,
-          value: secretValue,
-        };
-        if (activeScope === 'workspace') {
-          await createWorkspaceSecret(workspace.id, createPayload);
-        } else {
-          await createBotSecret(workspace.id, bot.id, createPayload);
-        }
+        await createBotSecret(workspace.id, bot.id, createPayload);
       }
 
       await refreshSecretsAndPolicy();
@@ -595,13 +565,8 @@ export function BotSecretsView({
     return t('injectionBearer');
   }
 
-  const effectiveScope: SecretScope = editingSecret
-    ? editingSecret.scope
-    : scope;
   const formEditable =
-    effectiveScope === 'workspace'
-      ? canEditWorkspaceSecrets
-      : canEditBotSecrets;
+    scope === 'workspace' ? canEditWorkspaceSecrets : canEditBotSecrets;
 
   return (
     <div className="flex flex-col gap-6">
@@ -1126,27 +1091,16 @@ export function BotSecretsView({
                     id="secret-form-heading"
                     className="text-[18px] font-black text-ink"
                   >
-                    {editingSecret
-                      ? t('editFormTitle', { name: editingSecret.name })
-                      : t('addFormTitle')}
+                    {t('addFormTitle')}
                   </h3>
-                  {editingSecret ? (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={resetSecretForm}
-                    >
-                      {t('cancelEdit')}
-                    </Button>
-                  ) : null}
                 </div>
 
                 <RadioCardGroup<SecretScope>
                   legend={t('scopeLabel')}
                   name="secret-scope"
-                  value={effectiveScope}
+                  value={scope}
                   onChange={setScope}
-                  disabled={!canEditBotSecrets || editingSecret !== null}
+                  disabled={!canEditBotSecrets}
                   options={[
                     { value: 'bot', title: t('scopeBot') },
                     {
@@ -1268,6 +1222,7 @@ export function BotSecretsView({
                       spellCheck={false}
                       value={username}
                       disabled={!formEditable || savingSecret}
+                      required
                       onChange={(event) => setUsername(event.target.value)}
                     />
                   ) : null}
@@ -1281,17 +1236,13 @@ export function BotSecretsView({
                     autoCorrect="off"
                     autoCapitalize="none"
                     spellCheck={false}
-                    label={
-                      editingSecret
-                        ? t('valueReplaceLabel')
-                        : t('valueCreateLabel')
-                    }
+                    label={t('valueCreateLabel')}
                     helperText={t('googleCloudServiceAccountJsonHelp')}
                     placeholder={t('googleCloudServiceAccountJsonPlaceholder')}
                     mono
                     value={secretValue}
                     disabled={!formEditable || savingSecret}
-                    required={editingSecret === null}
+                    required
                     onChange={(event) => setSecretValue(event.target.value)}
                   />
                 ) : (
@@ -1302,16 +1253,12 @@ export function BotSecretsView({
                     autoCorrect="off"
                     autoCapitalize="none"
                     spellCheck={false}
-                    label={
-                      editingSecret
-                        ? t('valueReplaceLabel')
-                        : t('valueCreateLabel')
-                    }
+                    label={t('valueCreateLabel')}
                     placeholder={t('valuePlaceholder')}
                     mono
                     value={secretValue}
                     disabled={!formEditable || savingSecret}
-                    required={editingSecret === null}
+                    required
                     onChange={(event) => setSecretValue(event.target.value)}
                   />
                 )}
@@ -1319,17 +1266,24 @@ export function BotSecretsView({
                 {formEditable ? (
                   <div className="flex justify-end border-t border-line pt-4">
                     <Button type="submit" arrow disabled={savingSecret}>
-                      {savingSecret
-                        ? t('savingSecret')
-                        : editingSecret
-                          ? t('updateSubmit')
-                          : t('createSubmit')}
+                      {savingSecret ? t('savingSecret') : t('createSubmit')}
                     </Button>
                   </div>
                 ) : null}
               </form>
             </Card>
           </section>
+
+          <SecretEditModal
+            secret={editingSecret}
+            workspaceId={workspace.id}
+            botId={bot.id}
+            onClose={() => setEditingSecret(null)}
+            onSaved={async () => {
+              await refreshSecretsAndPolicy();
+              setSecretBannerKey('savedBanner');
+            }}
+          />
 
           <section
             aria-labelledby="network-section-heading"

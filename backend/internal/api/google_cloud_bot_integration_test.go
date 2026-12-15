@@ -335,6 +335,45 @@ func TestGoogleCloudServiceAccountSecretValidationAndLifecycle(t *testing.T) {
 		t.Fatalf("put ws secret=%d %s", wsPatch.status, wsPatch.body)
 	}
 
+	// Rotating an existing llm-google-cloud workspace secret with valid multiline SA JSON updates maskedPreview and keeps google_cloud_sa.
+	rotatedSA := generateTestServiceAccountJSON(t, "fixture-gcp-rotated", true)
+	wsRotate := h.request(http.MethodPut, wsSecretsURL+"/"+created.Id.String(), map[string]any{
+		"name":            "llm-google-cloud",
+		"domainMatch":     "aiplatform.googleapis.com",
+		"matchSubdomains": false,
+		"authScheme":      "bearer",
+		"value":           rotatedSA,
+	}, admin.AccessToken, nil, true)
+	if wsRotate.status != http.StatusOK {
+		t.Fatalf("rotate ws llm-google-cloud=%d %s", wsRotate.status, wsRotate.body)
+	}
+	if strings.Contains(string(wsRotate.body), "BEGIN PRIVATE KEY") || strings.Contains(string(wsRotate.body), "private_key") {
+		t.Fatalf("rotated secret response leaked private key material: %s", wsRotate.body)
+	}
+	var rotatedMeta apigen.SecretMetadata
+	wsRotate.decode(t, &rotatedMeta)
+	if rotatedMeta.MaskedPreview != "bot...@fixture-gcp-rotated.iam.gserviceaccount.com" {
+		t.Fatalf("rotated maskedPreview = %q, want bot...@fixture-gcp-rotated.iam.gserviceaccount.com", rotatedMeta.MaskedPreview)
+	}
+	if err := h.pool.QueryRow(context.Background(), "SELECT auth_kind FROM workspace_secrets WHERE id = $1", created.Id).Scan(&storedAuthKind); err != nil {
+		t.Fatal(err)
+	}
+	if storedAuthKind != "google_cloud_sa" {
+		t.Fatalf("DB auth_kind after rotation = %q, want google_cloud_sa", storedAuthKind)
+	}
+	if badRotate := h.request(http.MethodPut, wsSecretsURL+"/"+created.Id.String(), map[string]any{
+		"name":            "llm-google-cloud",
+		"domainMatch":     "aiplatform.googleapis.com",
+		"matchSubdomains": false,
+		"authScheme":      "bearer",
+		"value":           "{not-valid-sa-json",
+	}, admin.AccessToken, nil, true); badRotate.status != http.StatusBadRequest {
+		t.Fatalf("invalid SA JSON on PUT = %d, want 400", badRotate.status)
+	}
+	if strings.Contains(h.logs.String(), "BEGIN PRIVATE KEY") {
+		t.Fatal("API logs leaked rotated private key material")
+	}
+
 	// Cross-workspace put returns 404.
 	if res := h.request(http.MethodPut, "/api/workspaces/"+otherWS.Id.String()+"/secrets/"+created.Id.String(), map[string]any{
 		"name": "llm-google-cloud", "domainMatch": "aiplatform.googleapis.com", "matchSubdomains": false, "authScheme": "bearer",
