@@ -6,8 +6,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +18,7 @@ import (
 	"github.com/dunkeltech/botbox/backend/internal/approvals"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/mcpproxy"
+	"github.com/dunkeltech/botbox/backend/internal/netguard"
 	"github.com/dunkeltech/botbox/backend/internal/secrets"
 	"github.com/dunkeltech/botbox/backend/internal/testutil/pgtest"
 	"github.com/google/uuid"
@@ -30,6 +34,19 @@ func TestValidateEndpointURL(t *testing.T) {
 		{"https://mcp.linear.app/mcp", "https://mcp.linear.app:443/mcp", "mcp.linear.app"},
 		{"https://MCP.Example.com:443", "https://mcp.example.com:443/mcp", "mcp.example.com"},
 		{"https://mcp.sentry.io/v1/sse", "https://mcp.sentry.io:443/v1/sse", "mcp.sentry.io"},
+		{"http://localhost:8080/mcp", "http://localhost:8080/mcp", "localhost"},
+		{"http://localhost:8080", "http://localhost:8080/mcp", "localhost"},
+		{"http://localhost:80/mcp", "http://localhost/mcp", "localhost"},
+		{"http://127.0.0.1:3001/", "http://127.0.0.1:3001/", "127.0.0.1"},
+		{"http://[::1]:8080/mcp", "http://[::1]:8080/mcp", "::1"},
+		{"http://host.docker.internal:8080/mcp", "http://host.docker.internal:8080/mcp", "host.docker.internal"},
+		{"http://192.168.1.50:9000/sse", "http://192.168.1.50:9000/sse", "192.168.1.50"},
+		{"http://10.0.0.5:8080/mcp", "http://10.0.0.5:8080/mcp", "10.0.0.5"},
+		{"http://100.64.1.2:8080/mcp", "http://100.64.1.2:8080/mcp", "100.64.1.2"},
+		{"http://mcp-server:8080/mcp", "http://mcp-server:8080/mcp", "mcp-server"},
+		{"http://mcp.lan:8080/mcp", "http://mcp.lan:8080/mcp", "mcp.lan"},
+		{"https://localhost:8443/mcp", "https://localhost:8443/mcp", "localhost"},
+		{"https://localhost:443/mcp", "https://localhost/mcp", "localhost"},
 	}
 	for _, tc := range valid {
 		gotURL, gotHost, err := mcpproxy.ValidateEndpointURL(tc.in)
@@ -45,14 +62,27 @@ func TestValidateEndpointURL(t *testing.T) {
 		"",
 		"http://mcp.linear.app/mcp",
 		"https://mcp.linear.app:8443/mcp",
-		"https://127.0.0.1/mcp",
+		"https://1.1.1.1/mcp",
+		"http://8.8.8.8:8080/mcp",
+		"http://0.250.250.254:8080/mcp",
 		"https://169.254.169.254/latest",
-		"https://localhost/mcp",
+		"http://169.254.169.254/latest",
+		"http://[fe80::1]:8080/mcp",
+		"http://0.0.0.0:8080/mcp",
+		"http://224.0.0.1:8080/mcp",
+		"http://168.63.129.16/mcp",
+		"http://[fd00:ec2::254]/mcp",
 		"https://user:pass@mcp.linear.app/mcp",
-		"https://mcp.linear.app/mcp?token=abc",
-		"https://mcp.linear.app/mcp#frag",
+		"http://user:pass@localhost:8080/mcp",
+		"http://localhost:8080/mcp?token=abc",
+		"http://localhost:8080/mcp#frag",
 		"https://*.linear.app/mcp",
-		"https://mcp.linear.app/../secret",
+		"http://*.local/mcp",
+		"http://localhost:8080/../secret",
+		"http://localhost:8080/%2e%2e/secret",
+		"http://localhost:0/mcp",
+		"http://localhost:70000/mcp",
+		"ftp://localhost:8080/mcp",
 	}
 	for _, raw := range invalid {
 		if _, _, err := mcpproxy.ValidateEndpointURL(raw); err == nil {
@@ -351,4 +381,137 @@ func TestProxyEnforcementSecretInjectionAndApprovalGate(t *testing.T) {
 	if !strings.Contains(secondAskRec.Body.String(), "mcp.approval_required") {
 		t.Fatalf("expected consumed grant to require fresh approval: %s", secondAskRec.Body.String())
 	}
+}
+
+type mapResolver map[string][]netip.Addr
+
+func (r mapResolver) LookupNetIP(_ context.Context, _ string, host string) ([]netip.Addr, error) {
+	addrs, ok := r[host]
+	if !ok {
+		return nil, errors.New("no such host")
+	}
+	return append([]netip.Addr(nil), addrs...), nil
+}
+
+func TestUpstreamClientLocalHTTPAndSecurityBoundaries(t *testing.T) {
+	const fixtureValue = "local-mcp-bearer-fixture-1234"
+	var seenHosts []string
+	var seenAuth []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenHosts = append(seenHosts, r.Host)
+		seenAuth = append(seenAuth, r.Header.Get("Authorization"))
+		if r.URL.Path == "/redirect" {
+			http.Redirect(w, r, "/mcp", http.StatusFound)
+			return
+		}
+		var rpc struct {
+			ID     any    `json:"id"`
+			Method string `json:"method"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&rpc)
+		w.Header().Set("Content-Type", "application/json")
+		switch rpc.Method {
+		case "initialize":
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": rpc.ID, "result": map[string]any{"protocolVersion": "2025-03-26"}})
+		case "tools/list":
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": rpc.ID, "result": map[string]any{
+				"tools": []map[string]any{{"name": "local_ping", "description": "Ping", "inputSchema": map[string]any{"type": "object"}}},
+			}})
+		case "tools/call":
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": rpc.ID, "result": map[string]any{
+				"content": []map[string]any{{"type": "text", "text": "pong " + fixtureValue}},
+			}})
+		}
+	}))
+	defer srv.Close()
+
+	parsedSrv, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := parsedSrv.Port()
+
+	t.Run("discovers and calls local http server with secret redaction", func(t *testing.T) {
+		seenHosts = nil
+		seenAuth = nil
+		client := mcpproxy.NewUpstreamClientWithOptions(mcpproxy.UpstreamClientOptions{Timeout: 5 * time.Second})
+		tools, err := client.DiscoverTools(context.Background(), srv.URL+"/mcp", "Authorization", "Bearer "+fixtureValue, fixtureValue)
+		if err != nil {
+			t.Fatalf("DiscoverTools failed: %v", err)
+		}
+		if len(tools) != 1 || tools[0].ToolName != "local_ping" {
+			t.Fatalf("unexpected tools: %+v", tools)
+		}
+		res, err := client.CallUpstreamTool(context.Background(), srv.URL+"/mcp", "Authorization", "Bearer "+fixtureValue, fixtureValue, "local_ping", nil)
+		if err != nil {
+			t.Fatalf("CallUpstreamTool failed: %v", err)
+		}
+		if strings.Contains(res.Text, fixtureValue) || !strings.Contains(res.Text, "[REDACTED]") {
+			t.Fatalf("secret not scrubbed from local http tool response: %q", res.Text)
+		}
+		if len(seenAuth) == 0 || seenAuth[0] != "Bearer "+fixtureValue {
+			t.Fatalf("expected bearer header on upstream call, got %v", seenAuth)
+		}
+	})
+
+	t.Run("translates loopback alias and preserves Host header", func(t *testing.T) {
+		seenHosts = nil
+		resolver := mapResolver{
+			"host.docker.internal": {netip.MustParseAddr("127.0.0.1")},
+		}
+		client := mcpproxy.NewUpstreamClientWithOptions(mcpproxy.UpstreamClientOptions{
+			Resolver:      resolver,
+			LoopbackAlias: "host.docker.internal",
+			Timeout:       5 * time.Second,
+		})
+		tools, err := client.DiscoverTools(context.Background(), "http://localhost:"+port+"/mcp", "Authorization", "Bearer "+fixtureValue, fixtureValue)
+		if err != nil {
+			t.Fatalf("DiscoverTools via loopback alias failed: %v", err)
+		}
+		if len(tools) != 1 {
+			t.Fatalf("unexpected tools: %+v", tools)
+		}
+		for _, host := range seenHosts {
+			if host != "localhost:"+port {
+				t.Fatalf("Host header = %q, want %q", host, "localhost:"+port)
+			}
+		}
+	})
+
+	t.Run("rejects local hostname resolving to public IP", func(t *testing.T) {
+		resolver := mapResolver{
+			"mcp.local": {netip.MustParseAddr("8.8.8.8")},
+		}
+		client := mcpproxy.NewUpstreamClientWithOptions(mcpproxy.UpstreamClientOptions{
+			Resolver: resolver,
+			Timeout:  2 * time.Second,
+		})
+		if _, err := client.DiscoverTools(context.Background(), "http://mcp.local:8080/mcp", "", "", ""); err == nil {
+			t.Fatal("expected local hostname resolving to public IP to be rejected")
+		}
+	})
+
+	t.Run("rejects control-plane destination", func(t *testing.T) {
+		client := mcpproxy.NewUpstreamClientWithOptions(mcpproxy.UpstreamClientOptions{
+			ControlPlane: []netguard.HostPort{{Host: "127.0.0.1", Port: port}},
+			Timeout:      2 * time.Second,
+		})
+		if _, err := client.DiscoverTools(context.Background(), srv.URL+"/mcp", "", "", ""); err == nil {
+			t.Fatal("expected control-plane address to be rejected")
+		}
+	})
+
+	t.Run("rejects redirects from local http server", func(t *testing.T) {
+		client := mcpproxy.NewUpstreamClientWithOptions(mcpproxy.UpstreamClientOptions{Timeout: 2 * time.Second})
+		if _, err := client.DiscoverTools(context.Background(), srv.URL+"/redirect", "", "", ""); err == nil {
+			t.Fatal("expected redirect from local http server to be rejected")
+		}
+	})
+
+	t.Run("rejects public http endpoint at client layer", func(t *testing.T) {
+		client := mcpproxy.NewUpstreamClientWithOptions(mcpproxy.UpstreamClientOptions{Timeout: 2 * time.Second})
+		if _, err := client.DiscoverTools(context.Background(), "http://mcp.linear.app/mcp", "", "", ""); err == nil {
+			t.Fatal("expected public http endpoint to be rejected by UpstreamClient")
+		}
+	})
 }

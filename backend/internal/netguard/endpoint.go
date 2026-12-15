@@ -42,6 +42,11 @@ var endpointDeniedPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("2001::/32"),
 }
 
+var (
+	cgnatPrefix   = netip.MustParsePrefix("100.64.0.0/10")
+	zeroNetPrefix = netip.MustParsePrefix("0.0.0.0/8")
+)
+
 // EndpointAddressAllowed reports whether a model endpoint may connect to ip.
 func EndpointAddressAllowed(ip netip.Addr) bool {
 	ip = ip.Unmap()
@@ -56,11 +61,32 @@ func EndpointAddressAllowed(ip netip.Addr) bool {
 	return true
 }
 
+// PrivateEndpointAddressAllowed reports whether ip is a permitted local, private,
+// CGNAT/VPN, or OrbStack host-gateway address, excluding public internet and
+// denied metadata/link-local/relay ranges.
+func PrivateEndpointAddressAllowed(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	if !EndpointAddressAllowed(ip) {
+		return false
+	}
+	return ip.IsLoopback() || ip.IsPrivate() || cgnatPrefix.Contains(ip) || zeroNetPrefix.Contains(ip)
+}
+
 // ResolveEndpointAddresses resolves host once and rejects the whole answer if
 // any address is denied, so a mixed answer cannot slip a metadata address in.
 func ResolveEndpointAddresses(ctx context.Context, resolver Resolver, host string) ([]netip.Addr, error) {
+	return resolveAllowedEndpointAddresses(ctx, resolver, host, EndpointAddressAllowed)
+}
+
+// ResolvePrivateEndpointAddresses resolves host once and rejects the whole answer
+// if empty or if any returned address is public or in a denied range.
+func ResolvePrivateEndpointAddresses(ctx context.Context, resolver Resolver, host string) ([]netip.Addr, error) {
+	return resolveAllowedEndpointAddresses(ctx, resolver, host, PrivateEndpointAddressAllowed)
+}
+
+func resolveAllowedEndpointAddresses(ctx context.Context, resolver Resolver, host string, allow func(netip.Addr) bool) ([]netip.Addr, error) {
 	if literal, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
-		if !EndpointAddressAllowed(literal) {
+		if !allow(literal) {
 			return nil, ErrEndpointDenied
 		}
 		return []netip.Addr{literal.Unmap()}, nil
@@ -70,7 +96,7 @@ func ResolveEndpointAddresses(ctx context.Context, resolver Resolver, host strin
 		return nil, ErrEndpointDenied
 	}
 	for i, address := range addresses {
-		if !EndpointAddressAllowed(address) {
+		if !allow(address) {
 			return nil, ErrEndpointDenied
 		}
 		addresses[i] = address.Unmap()
@@ -82,13 +108,31 @@ func ResolveEndpointAddresses(ctx context.Context, resolver Resolver, host strin
 // dials only the validated literal address (no DNS rebinding between check and
 // connect), and refuses the control-plane services in deny by name and by address.
 func DialEndpoint(ctx context.Context, resolver Resolver, dial func(context.Context, string, string) (net.Conn, error), network, addr string, deny []HostPort) (net.Conn, error) {
+	return dialValidatedEndpoint(ctx, resolver, dial, network, addr, deny, ResolveEndpointAddresses)
+}
+
+// DialPrivateEndpoint dials a local or private endpoint (such as a local MCP server).
+// It resolves once, rejects any public or denied address, dials only the validated
+// literal address, and refuses the control-plane services in deny.
+func DialPrivateEndpoint(ctx context.Context, resolver Resolver, dial func(context.Context, string, string) (net.Conn, error), network, addr string, deny []HostPort) (net.Conn, error) {
+	return dialValidatedEndpoint(ctx, resolver, dial, network, addr, deny, ResolvePrivateEndpointAddresses)
+}
+
+func dialValidatedEndpoint(
+	ctx context.Context,
+	resolver Resolver,
+	dial func(context.Context, string, string) (net.Conn, error),
+	network, addr string,
+	deny []HostPort,
+	resolve func(context.Context, Resolver, string) ([]netip.Addr, error),
+) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil || host == "" || port == "" || port == "0" {
 		return nil, ErrEndpointDenied
 	}
-	addresses, err := ResolveEndpointAddresses(ctx, resolver, host)
+	addresses, err := resolve(ctx, resolver, host)
 	if err != nil {
 		return nil, err
 	}
