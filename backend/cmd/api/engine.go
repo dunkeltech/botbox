@@ -14,6 +14,7 @@ import (
 
 	"github.com/dunkeltech/botbox/backend/internal/bots"
 	"github.com/dunkeltech/botbox/backend/internal/budgets"
+	"github.com/dunkeltech/botbox/backend/internal/chatattachments"
 	"github.com/dunkeltech/botbox/backend/internal/compute"
 	"github.com/dunkeltech/botbox/backend/internal/computermcp"
 	"github.com/dunkeltech/botbox/backend/internal/contextprofile"
@@ -132,9 +133,10 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 	if summary != nil && (strings.TrimSpace(summary.Prompt) == "" || summary.Model == "") {
 		return errors.New("missing summary input")
 	}
-	guidance := []promptPart{{contextprofile.SectionDesktopGuidance, engine.DesktopGuidance + " Use the botbox-computer MCP tools for all work on your computer. The computer workspace is /home/bot."}}
+	chatAttachHint := " To share an image file from /home/bot in this chat, call attach_chat_image(path, turn_id=\"" + s.TurnID.String() + "\", filename?)."
+	guidance := []promptPart{{contextprofile.SectionDesktopGuidance, engine.DesktopGuidance + " Use the botbox-computer MCP tools for all work on your computer. The computer workspace is /home/bot. To inspect an image file from /home/bot, use read_image(path). To share an image file from /home/bot in this chat, call attach_chat_image(path, filename?)."}}
 	if !nativeACP && summary == nil {
-		guidance = []promptPart{{contextprofile.SectionDesktopGuidance, engine.DesktopGuidanceFor(brokerEnabled)}}
+		guidance = []promptPart{{contextprofile.SectionDesktopGuidance, engine.DesktopGuidanceFor(brokerEnabled) + chatAttachHint}}
 		if mcpGuidance := mcpTurnGuidance(ctx, pool, ring, s.WorkspaceID, s.BotID); mcpGuidance != "" {
 			guidance = append(guidance, promptPart{contextprofile.SectionMCPTools, mcpGuidance})
 		}
@@ -162,6 +164,9 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 					return errors.New("computer tool turn unavailable")
 				}
 				return nil
+			})
+			tools.SetAttachChatImage(func(ctx context.Context, filename string, data []byte) (chatattachments.StagedAttachment, error) {
+				return chatattachments.StageBotTurnAttachment(ctx, pool, s.WorkspaceID, s.BotID, s.TurnID, filename, data)
 			})
 			return acp.RunAgyACP(ctx, id, prompt, resume, model, tools, emit)
 		}
@@ -214,8 +219,19 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 			ctx = compute.WithCLIRunOptions(ctx, compute.CLIRunOptions{Summary: true, SystemPrompt: summary.SystemPrompt, Effort: summary.Effort, PinHelperModels: pinHelperModels})
 		}
 	} else {
-		if pinHelperModels {
-			ctx = compute.WithCLIRunOptions(ctx, compute.CLIRunOptions{PinHelperModels: true})
+		var stagedImages []compute.CLIImage
+		if len(s.TurnAttachments) > 0 {
+			var stageErr error
+			stagedImages, stageErr = stageTurnAttachments(ctx, driver, compute.EnvID(env.EnvID), s.TurnAttachments)
+			if stageErr != nil {
+				return engine.WithFailureCode(engine.FailureComputerNotRunning, stageErr)
+			}
+		}
+		if pinHelperModels || len(stagedImages) > 0 {
+			ctx = compute.WithCLIRunOptions(ctx, compute.CLIRunOptions{
+				PinHelperModels: pinHelperModels,
+				Images:          stagedImages,
+			})
 		}
 		parts := cliTurnPromptParts(s, external, guidance...)
 		prompt = joinPromptParts(parts)
@@ -334,13 +350,20 @@ func cliTurnPromptParts(s engine.Session, external string, guidance ...promptPar
 	if s.ThreadRootID != uuid.Nil {
 		chat = append(chat, promptPart{contextprofile.SectionThreadHistory, threadHistoryPrompt(s.Messages[1:]) + "\n"})
 	}
+	messageText := s.Messages[0].Content
+	if strings.TrimSpace(messageText) == "" && len(s.TurnAttachments) > 0 {
+		messageText = fmt.Sprintf("User sent %d attached image(s).", len(s.TurnAttachments))
+	}
+	if len(s.TurnAttachments) > 0 {
+		messageText = appendStagedImagePaths(messageText, s.TurnAttachments, s.Bot.LlmProvider == bots.OpenAICompatibleProvider && !s.Bot.LlmImageInput)
+	}
 	switch {
 	case s.ContinuationPrompt != "":
 		chat = append(chat, promptPart{contextprofile.SectionContinuation, s.ContinuationPrompt})
 	case external == "":
-		chat = append(chat, promptPart{contextprofile.SectionMessage, "User message: " + s.Messages[0].Content})
+		chat = append(chat, promptPart{contextprofile.SectionMessage, "User message: " + messageText})
 	default:
-		chat = append(chat, promptPart{contextprofile.SectionMessage, s.Messages[0].Content})
+		chat = append(chat, promptPart{contextprofile.SectionMessage, messageText})
 	}
 	// The newline that separates guidance from the chat input belongs to
 	// the first chat part.
@@ -475,4 +498,58 @@ func mcpTurnGuidance(ctx context.Context, pool *pgxpool.Pool, ring *secrets.KeyR
 
 func botIdentityPrompt(s engine.Session) string {
 	return fmt.Sprintf("You are %s, a bot in a collaborative workspace.\nYour global role and responsibilities apply in every conversation:\n%s\nReply language: %s.\nSpeak only as yourself. Do not mention yourself or hand work to yourself. Follow your role when evaluating requests and proposals; it does not grant additional permissions.\n%s", s.Bot.Name, s.Bot.Description, s.Bot.ReplyLanguage, sandboxResponsibilityGuidance)
+}
+
+func stageTurnAttachments(ctx context.Context, driver compute.Driver, envID compute.EnvID, atts []engine.ChatAttachment) ([]compute.CLIImage, error) {
+	if len(atts) == 0 {
+		return nil, nil
+	}
+	type attachmentStager interface {
+		StageAttachment(context.Context, compute.EnvID, string, []byte) (string, error)
+	}
+	stager, hasStager := driver.(attachmentStager)
+	staged := make([]compute.CLIImage, 0, len(atts))
+	for _, att := range atts {
+		name := chatattachments.StagedFilename(att.ID, att.MIMEType)
+		var stagedPath string
+		if hasStager {
+			var err error
+			stagedPath, err = stager.StageAttachment(ctx, envID, name, att.Data)
+			if err != nil {
+				return nil, fmt.Errorf("stage attachment %s: %w", name, err)
+			}
+		} else {
+			relPath := chatattachments.StagedRelDir + "/" + name
+			if err := driver.WriteFile(ctx, envID, relPath, att.Data); err != nil {
+				return nil, fmt.Errorf("write attachment %s: %w", name, err)
+			}
+			stagedPath = "/home/bot/" + relPath
+		}
+		staged = append(staged, compute.CLIImage{
+			Path: stagedPath,
+			MIME: att.MIMEType,
+			Data: att.Data,
+		})
+	}
+	return staged, nil
+}
+
+func appendStagedImagePaths(text string, atts []engine.ChatAttachment, textOnlyEndpoint bool) string {
+	if len(atts) == 0 {
+		return text
+	}
+	var sb strings.Builder
+	if text != "" {
+		sb.WriteString(text)
+		sb.WriteString("\n\n")
+	}
+	sb.WriteString("Attached images saved in your computer:")
+	for _, att := range atts {
+		name := chatattachments.StagedFilename(att.ID, att.MIMEType)
+		fmt.Fprintf(&sb, "\n- %s -> /home/bot/%s/%s", att.Filename, chatattachments.StagedRelDir, name)
+	}
+	if textOnlyEndpoint {
+		sb.WriteString("\nDirect image input is disabled on this endpoint; the image files are available on disk at the paths above.")
+	}
+	return sb.String()
 }

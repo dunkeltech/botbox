@@ -3,8 +3,13 @@
 package agent_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,6 +22,7 @@ import (
 	"time"
 
 	"github.com/dunkeltech/botbox/backend/internal/agent"
+	"github.com/dunkeltech/botbox/backend/internal/chatattachments"
 	agentv1 "github.com/dunkeltech/botbox/backend/internal/gen/proto/agent/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -665,5 +671,173 @@ printf '{"type":"assistant","message":{"content":[{"type":"text","text":"haiku=%
 		if out := output(req); !strings.Contains(out, "haiku=unset sonnet=unset opus=unset fast=unset sub=unset") {
 			t.Fatalf("%s: output %q", name, out)
 		}
+	}
+}
+
+func TestRunCLIImageAttachments(t *testing.T) {
+	home := t.TempDir()
+	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	img.Set(2, 2, color.RGBA{R: 10, G: 180, B: 90, A: 255})
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatal(err)
+	}
+	pngBytes := pngBuf.Bytes()
+
+	// Write a tiny script capturing argv and stdin for inspection.
+	inspectBin := filepath.Join(home, "inspect-cli")
+	script := `#!/bin/sh
+printf 'ARGS='
+for a in "$@"; do
+  printf '%s|' "$a"
+done
+printf '\nSTDIN='
+cat
+printf '\n'
+`
+	//nolint:gosec // executable test fixture owned by test user
+	if err := os.WriteFile(inspectBin, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	// Provide a stub LLM proxy for Pi config generation.
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer proxy.Close()
+	t.Setenv("HTTP_PROXY", proxy.URL)
+
+	server := agent.NewServerWithOptions(agent.ServerOptions{
+		HomeDir: home,
+		CLIBinaries: map[string]string{
+			"claude": inspectBin,
+			"codex":  inspectBin,
+			"pi":     inspectBin,
+			"agy":    inspectBin,
+		},
+	})
+	staged, err := server.StageAttachment(context.Background(), &agentv1.StageAttachmentRequest{
+		Filename: "photo.png",
+		Content:  pngBytes,
+	})
+	if err != nil {
+		t.Fatalf("StageAttachment: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "outside.png"), pngBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	runCLI := func(req *agentv1.RunCLIRequest) (string, error) {
+		stream := &fakeCLIStream{ctx: context.Background()}
+		err := server.RunCLI(req, stream)
+		var out strings.Builder
+		for _, frame := range stream.frames {
+			if !frame.Stderr {
+				out.Write(frame.Data)
+			}
+		}
+		return out.String(), err
+	}
+
+	// Claude embeds base64 content blocks in stream-json stdin.
+	claudeOut, err := runCLI(&agentv1.RunCLIRequest{
+		Cli:       "claude",
+		Prompt:    "describe image",
+		SessionId: "sess-1",
+		Images:    []*agentv1.CLIImage{{Path: staged.Path, MimeType: "image/png"}},
+	})
+	if err != nil {
+		t.Fatalf("claude RunCLI: %v", err)
+	}
+	wantB64 := base64.StdEncoding.EncodeToString(pngBytes)
+	if !strings.Contains(claudeOut, `"type":"image"`) || !strings.Contains(claudeOut, wantB64) || !strings.Contains(claudeOut, `"describe image"`) {
+		t.Fatalf("claude output missing image content block: %s", claudeOut)
+	}
+
+	// Codex puts --image=<path> before resume and stdin dash "-".
+	codexOut, err := runCLI(&agentv1.RunCLIRequest{
+		Cli:       "codex",
+		Prompt:    "inspect screenshot",
+		SessionId: "codex-sess",
+		Images:    []*agentv1.CLIImage{{Path: staged.Path, MimeType: "image/png"}},
+	})
+	if err != nil {
+		t.Fatalf("codex RunCLI: %v", err)
+	}
+	resolvedHome, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		resolvedHome = home
+	}
+	localStaged := filepath.Join(resolvedHome, chatattachments.StagedRelDir, "photo.png")
+	wantImgFlag := "--image=" + localStaged
+	imgIdx := strings.Index(codexOut, wantImgFlag)
+	resumeIdx := strings.Index(codexOut, "|resume|codex-sess|-|")
+	if imgIdx == -1 || resumeIdx == -1 || imgIdx > resumeIdx {
+		t.Fatalf("codex args order unexpected: %s", codexOut)
+	}
+
+	// Pi passes @<path> for vision models and skips @<path> when OpenAI-compatible disables image_input.
+	piOut, err := runCLI(&agentv1.RunCLIRequest{
+		Cli:    "pi",
+		Model:  "anthropic/claude-sonnet-4",
+		Prompt: "read chart",
+		Images: []*agentv1.CLIImage{{Path: staged.Path, MimeType: "image/png"}},
+	})
+	if err != nil {
+		t.Fatalf("pi RunCLI: %v", err)
+	}
+	if !strings.Contains(piOut, "|@"+localStaged+"|") {
+		t.Fatalf("pi missing @path arg: %s", piOut)
+	}
+	piNoVisionOut, err := runCLI(&agentv1.RunCLIRequest{
+		Cli:           "pi",
+		Model:         "openai/local-text-only",
+		Prompt:        "read chart",
+		PiProvider:    "openai-compatible",
+		ContextWindow: 32768,
+		ImageInput:    false,
+		Images:        []*agentv1.CLIImage{{Path: staged.Path, MimeType: "image/png"}},
+	})
+	if err != nil {
+		t.Fatalf("pi text-only RunCLI: %v", err)
+	}
+	if strings.Contains(piNoVisionOut, "@"+localStaged) {
+		t.Fatalf("pi text-only should omit @path arg: %s", piNoVisionOut)
+	}
+
+	// Agy stages cleanly and passes prompt on stdin.
+	agyOut, err := runCLI(&agentv1.RunCLIRequest{
+		Cli:    "agy",
+		Prompt: "see staged image",
+		Images: []*agentv1.CLIImage{{Path: staged.Path, MimeType: "image/png"}},
+	})
+	if err != nil || !strings.Contains(agyOut, "see staged image") {
+		t.Fatalf("agy RunCLI failed: err=%v out=%s", err, agyOut)
+	}
+
+	// Negative cases: summary run, >4 images, path outside attachments dir, missing image.
+	if _, err := runCLI(&agentv1.RunCLIRequest{
+		Cli: "claude", Prompt: "summary", Summary: true,
+		Images: []*agentv1.CLIImage{{Path: staged.Path}},
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("summary with images code = %v, want InvalidArgument", status.Code(err))
+	}
+	if _, err := runCLI(&agentv1.RunCLIRequest{
+		Cli: "claude", Prompt: "five",
+		Images: []*agentv1.CLIImage{{Path: staged.Path}, {Path: staged.Path}, {Path: staged.Path}, {Path: staged.Path}, {Path: staged.Path}},
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("five images code = %v, want InvalidArgument", status.Code(err))
+	}
+	if _, err := runCLI(&agentv1.RunCLIRequest{
+		Cli: "claude", Prompt: "escape",
+		Images: []*agentv1.CLIImage{{Path: "/home/bot/outside.png"}},
+	}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("outside attachment dir code = %v, want PermissionDenied", status.Code(err))
+	}
+	if _, err := runCLI(&agentv1.RunCLIRequest{
+		Cli: "claude", Prompt: "missing",
+		Images: []*agentv1.CLIImage{{Path: "/home/bot/.botbox/attachments/missing.png"}},
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("missing attachment code = %v, want InvalidArgument", status.Code(err))
 	}
 }

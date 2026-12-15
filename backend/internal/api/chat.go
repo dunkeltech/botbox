@@ -9,7 +9,6 @@ import (
 	"math"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/dunkeltech/botbox/backend/internal/engine"
@@ -304,6 +303,18 @@ func (s *server) writeConversationHistory(w http.ResponseWriter, r *http.Request
 	if root.ID.Valid {
 		countRoots = []db.Message{root}
 	}
+	msgIDs := make([]pgtype.UUID, 0, len(rows)+1)
+	for _, row := range rows {
+		msgIDs = append(msgIDs, row.ID)
+	}
+	if root.ID.Valid {
+		msgIDs = append(msgIDs, root.ID)
+	}
+	attachmentsByMsg, err := loadMessageAttachments(r.Context(), s.queries, workspaceID, conversationID, msgIDs)
+	if err != nil {
+		s.chatFailure(w)
+		return
+	}
 	summaries, err := s.threadSummaries(r.Context(), workspaceID, conversationID, countRoots)
 	if err != nil {
 		s.chatFailure(w)
@@ -311,6 +322,9 @@ func (s *server) writeConversationHistory(w http.ResponseWriter, r *http.Request
 	}
 	if root.ID.Valid {
 		parent := chatMessage(root)
+		if atts := attachmentsByMsg[root.ID]; len(atts) > 0 {
+			parent.Attachments = &atts
+		}
 		summaries[root.ID].apply(&parent)
 		count := summaries[root.ID].count
 		parent.ReplyCount = &count
@@ -327,6 +341,9 @@ func (s *server) writeConversationHistory(w http.ResponseWriter, r *http.Request
 	}
 	for i := len(rows) - 1; i >= 0; i-- {
 		message := chatMessage(rows[i])
+		if atts := attachmentsByMsg[rows[i].ID]; len(atts) > 0 {
+			message.Attachments = &atts
+		}
 		message.InputRequest = progress[rows[i].ID]
 		summaries[rows[i].ID].apply(&message)
 		out.Messages = append(out.Messages, message)
@@ -495,6 +512,12 @@ func (s *server) cleanupInterruptedTurn(ctx context.Context, turn db.BotTurn, le
 	if err := secretrequests.CancelForTurnWithBroker(ctx, s.pool, s.authBroker, wsUUID, turnUUID); err != nil {
 		s.logger.Warn("cancel secret requests for interrupted turn failed", "turn_id", turnUUID.String(), "err", err)
 	}
+	if _, err := s.queries.DeleteUnattachedTurnChatAttachments(ctx, db.DeleteUnattachedTurnChatAttachmentsParams{
+		WorkspaceID: turn.WorkspaceID,
+		TurnID:      turn.ID,
+	}); err != nil {
+		s.logger.Warn("delete unattached turn attachments failed", "turn_id", turnUUID.String(), "err", err)
+	}
 	s.publishTurnIdle(ctx, turn)
 	if s.turnQueue != nil {
 		if nextID, err := s.queries.NextQueuedBotTurnID(ctx, db.NextQueuedBotTurnIDParams{WorkspaceID: turn.WorkspaceID, BotID: turn.BotID}); err == nil {
@@ -540,12 +563,13 @@ func (s *server) handleSendChat(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, s.logger, &req) {
 		return
 	}
-	if req.Id == uuid.Nil || strings.TrimSpace(req.Content) == "" || len(req.Content) > 8192 {
-		writeError(w, s.logger, 400, "validation_error", "message id and 1..8192 bytes of content are required")
+	attachmentIDs, errMsg, valid := validateSendChatMessageRequest(req)
+	if !valid {
+		writeError(w, s.logger, 400, "validation_error", errMsg)
 		return
 	}
 	if req.ThreadRootId != nil {
-		s.sendThreadReply(w, r, c.WorkspaceID, c.ID, c.UserID, c.BotID, req)
+		s.sendThreadReply(w, r, c.WorkspaceID, c.ID, c.UserID, c.BotID, req, attachmentIDs)
 		return
 	}
 	previous, err := s.queries.GetTurnMessage(r.Context(), db.GetTurnMessageParams{WorkspaceID: c.WorkspaceID, ID: toPGUUID(req.Id)})
@@ -554,7 +578,20 @@ func (s *server) handleSendChat(w http.ResponseWriter, r *http.Request) {
 			writeError(w, s.logger, 409, "chat.id_conflict", "message id already used")
 			return
 		}
-		writeJSON(w, s.logger, 202, chatMessage(previous))
+		atts, matched, attErr := attachmentsMatchIDs(r.Context(), s.queries, c.WorkspaceID, c.ID, previous.ID, attachmentIDs)
+		if attErr != nil {
+			s.chatFailure(w)
+			return
+		}
+		if !matched {
+			writeError(w, s.logger, 409, "chat.id_conflict", "message id already used")
+			return
+		}
+		out := chatMessage(previous)
+		if len(atts) > 0 {
+			out.Attachments = &atts
+		}
+		writeJSON(w, s.logger, 202, out)
 		return
 	}
 	if !errors.Is(err, pgx.ErrNoRows) || s.turnQueue == nil {
@@ -591,6 +628,15 @@ func (s *server) handleSendChat(w http.ResponseWriter, r *http.Request) {
 		s.chatFailure(w)
 		return
 	}
+	atts, err := bindUserMessageAttachments(r.Context(), q, c.WorkspaceID, c.ID, c.UserID, msg.ID, attachmentIDs)
+	if errors.Is(err, errInvalidMessageAttachment) {
+		writeError(w, s.logger, http.StatusBadRequest, "attachment.invalid", err.Error())
+		return
+	}
+	if err != nil {
+		s.chatFailure(w)
+		return
+	}
 	turn, err := q.CreateBotTurn(r.Context(), db.CreateBotTurnParams{WorkspaceID: c.WorkspaceID, BotID: c.BotID, ConversationID: c.ID, MessageID: msg.ID})
 	if err != nil {
 		s.chatFailure(w)
@@ -605,7 +651,11 @@ func (s *server) handleSendChat(w http.ResponseWriter, r *http.Request) {
 		s.chatFailure(w)
 		return
 	}
-	writeJSON(w, s.logger, 202, chatMessage(msg))
+	out := chatMessage(msg)
+	if len(atts) > 0 {
+		out.Attachments = &atts
+	}
+	writeJSON(w, s.logger, 202, out)
 }
 
 func botIDPtr(id pgtype.UUID) *uuid.UUID {

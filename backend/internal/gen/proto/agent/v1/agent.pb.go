@@ -1265,6 +1265,274 @@ func (x *WriteFileResponse) GetSizeBytes() int64 {
 	return 0
 }
 
+type StageAttachmentRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Filename      string                 `protobuf:"bytes,1,opt,name=filename,proto3" json:"filename,omitempty"`
+	Content       []byte                 `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StageAttachmentRequest) Reset() {
+	*x = StageAttachmentRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StageAttachmentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StageAttachmentRequest) ProtoMessage() {}
+
+func (x *StageAttachmentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StageAttachmentRequest.ProtoReflect.Descriptor instead.
+func (*StageAttachmentRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *StageAttachmentRequest) GetFilename() string {
+	if x != nil {
+		return x.Filename
+	}
+	return ""
+}
+
+func (x *StageAttachmentRequest) GetContent() []byte {
+	if x != nil {
+		return x.Content
+	}
+	return nil
+}
+
+type StageAttachmentResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	SizeBytes     int64                  `protobuf:"varint,2,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StageAttachmentResponse) Reset() {
+	*x = StageAttachmentResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StageAttachmentResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StageAttachmentResponse) ProtoMessage() {}
+
+func (x *StageAttachmentResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StageAttachmentResponse.ProtoReflect.Descriptor instead.
+func (*StageAttachmentResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *StageAttachmentResponse) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *StageAttachmentResponse) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+type ReadImageFileRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadImageFileRequest) Reset() {
+	*x = ReadImageFileRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadImageFileRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadImageFileRequest) ProtoMessage() {}
+
+func (x *ReadImageFileRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadImageFileRequest.ProtoReflect.Descriptor instead.
+func (*ReadImageFileRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *ReadImageFileRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+type ReadImageFileResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Content       []byte                 `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
+	MimeType      string                 `protobuf:"bytes,3,opt,name=mime_type,json=mimeType,proto3" json:"mime_type,omitempty"`
+	SizeBytes     int64                  `protobuf:"varint,4,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadImageFileResponse) Reset() {
+	*x = ReadImageFileResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadImageFileResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadImageFileResponse) ProtoMessage() {}
+
+func (x *ReadImageFileResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadImageFileResponse.ProtoReflect.Descriptor instead.
+func (*ReadImageFileResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *ReadImageFileResponse) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *ReadImageFileResponse) GetContent() []byte {
+	if x != nil {
+		return x.Content
+	}
+	return nil
+}
+
+func (x *ReadImageFileResponse) GetMimeType() string {
+	if x != nil {
+		return x.MimeType
+	}
+	return ""
+}
+
+func (x *ReadImageFileResponse) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+type CLIImage struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	MimeType      string                 `protobuf:"bytes,2,opt,name=mime_type,json=mimeType,proto3" json:"mime_type,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CLIImage) Reset() {
+	*x = CLIImage{}
+	mi := &file_agent_v1_agent_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CLIImage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CLIImage) ProtoMessage() {}
+
+func (x *CLIImage) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CLIImage.ProtoReflect.Descriptor instead.
+func (*CLIImage) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *CLIImage) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *CLIImage) GetMimeType() string {
+	if x != nil {
+		return x.MimeType
+	}
+	return ""
+}
+
 type RunCLIRequest struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	Cli                string                 `protobuf:"bytes,1,opt,name=cli,proto3" json:"cli,omitempty"`
@@ -1297,13 +1565,16 @@ type RunCLIRequest struct {
 	// (ADR-0064). An older agent ignores the field and those requests fail
 	// closed at admission.
 	PinHelperModels bool `protobuf:"varint,14,opt,name=pin_helper_models,json=pinHelperModels,proto3" json:"pin_helper_models,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// images references staged image files under /home/bot/.botbox/attachments
+	// to attach as multimodal prompt input for the CLI turn.
+	Images        []*CLIImage `protobuf:"bytes,15,rep,name=images,proto3" json:"images,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RunCLIRequest) Reset() {
 	*x = RunCLIRequest{}
-	mi := &file_agent_v1_agent_proto_msgTypes[23]
+	mi := &file_agent_v1_agent_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1315,7 +1586,7 @@ func (x *RunCLIRequest) String() string {
 func (*RunCLIRequest) ProtoMessage() {}
 
 func (x *RunCLIRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[23]
+	mi := &file_agent_v1_agent_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1328,7 +1599,7 @@ func (x *RunCLIRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunCLIRequest.ProtoReflect.Descriptor instead.
 func (*RunCLIRequest) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{23}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *RunCLIRequest) GetCli() string {
@@ -1429,6 +1700,13 @@ func (x *RunCLIRequest) GetPinHelperModels() bool {
 	return false
 }
 
+func (x *RunCLIRequest) GetImages() []*CLIImage {
+	if x != nil {
+		return x.Images
+	}
+	return nil
+}
+
 type RunCLIResponse struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Data     []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
@@ -1445,7 +1723,7 @@ type RunCLIResponse struct {
 
 func (x *RunCLIResponse) Reset() {
 	*x = RunCLIResponse{}
-	mi := &file_agent_v1_agent_proto_msgTypes[24]
+	mi := &file_agent_v1_agent_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1457,7 +1735,7 @@ func (x *RunCLIResponse) String() string {
 func (*RunCLIResponse) ProtoMessage() {}
 
 func (x *RunCLIResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[24]
+	mi := &file_agent_v1_agent_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1470,7 +1748,7 @@ func (x *RunCLIResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunCLIResponse.ProtoReflect.Descriptor instead.
 func (*RunCLIResponse) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{24}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *RunCLIResponse) GetData() []byte {
@@ -1518,7 +1796,7 @@ type DesktopActionRequest struct {
 
 func (x *DesktopActionRequest) Reset() {
 	*x = DesktopActionRequest{}
-	mi := &file_agent_v1_agent_proto_msgTypes[25]
+	mi := &file_agent_v1_agent_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1530,7 +1808,7 @@ func (x *DesktopActionRequest) String() string {
 func (*DesktopActionRequest) ProtoMessage() {}
 
 func (x *DesktopActionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[25]
+	mi := &file_agent_v1_agent_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1543,7 +1821,7 @@ func (x *DesktopActionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesktopActionRequest.ProtoReflect.Descriptor instead.
 func (*DesktopActionRequest) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{25}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *DesktopActionRequest) GetKind() string {
@@ -1574,7 +1852,7 @@ type DesktopActionResponse struct {
 
 func (x *DesktopActionResponse) Reset() {
 	*x = DesktopActionResponse{}
-	mi := &file_agent_v1_agent_proto_msgTypes[26]
+	mi := &file_agent_v1_agent_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1586,7 +1864,7 @@ func (x *DesktopActionResponse) String() string {
 func (*DesktopActionResponse) ProtoMessage() {}
 
 func (x *DesktopActionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[26]
+	mi := &file_agent_v1_agent_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1599,7 +1877,7 @@ func (x *DesktopActionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesktopActionResponse.ProtoReflect.Descriptor instead.
 func (*DesktopActionResponse) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{26}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *DesktopActionResponse) GetResultText() string {
@@ -1653,7 +1931,7 @@ type SetControlLockRequest struct {
 
 func (x *SetControlLockRequest) Reset() {
 	*x = SetControlLockRequest{}
-	mi := &file_agent_v1_agent_proto_msgTypes[27]
+	mi := &file_agent_v1_agent_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1665,7 +1943,7 @@ func (x *SetControlLockRequest) String() string {
 func (*SetControlLockRequest) ProtoMessage() {}
 
 func (x *SetControlLockRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[27]
+	mi := &file_agent_v1_agent_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1678,7 +1956,7 @@ func (x *SetControlLockRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetControlLockRequest.ProtoReflect.Descriptor instead.
 func (*SetControlLockRequest) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{27}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *SetControlLockRequest) GetHuman() bool {
@@ -1696,7 +1974,7 @@ type SetControlLockResponse struct {
 
 func (x *SetControlLockResponse) Reset() {
 	*x = SetControlLockResponse{}
-	mi := &file_agent_v1_agent_proto_msgTypes[28]
+	mi := &file_agent_v1_agent_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1708,7 +1986,7 @@ func (x *SetControlLockResponse) String() string {
 func (*SetControlLockResponse) ProtoMessage() {}
 
 func (x *SetControlLockResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[28]
+	mi := &file_agent_v1_agent_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1721,7 +1999,7 @@ func (x *SetControlLockResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetControlLockResponse.ProtoReflect.Descriptor instead.
 func (*SetControlLockResponse) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{28}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{33}
 }
 
 type PullDesktopActionsRequest struct {
@@ -1732,7 +2010,7 @@ type PullDesktopActionsRequest struct {
 
 func (x *PullDesktopActionsRequest) Reset() {
 	*x = PullDesktopActionsRequest{}
-	mi := &file_agent_v1_agent_proto_msgTypes[29]
+	mi := &file_agent_v1_agent_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1744,7 +2022,7 @@ func (x *PullDesktopActionsRequest) String() string {
 func (*PullDesktopActionsRequest) ProtoMessage() {}
 
 func (x *PullDesktopActionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[29]
+	mi := &file_agent_v1_agent_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1757,7 +2035,7 @@ func (x *PullDesktopActionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PullDesktopActionsRequest.ProtoReflect.Descriptor instead.
 func (*PullDesktopActionsRequest) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{29}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{34}
 }
 
 type DesktopActionRecord struct {
@@ -1780,7 +2058,7 @@ type DesktopActionRecord struct {
 
 func (x *DesktopActionRecord) Reset() {
 	*x = DesktopActionRecord{}
-	mi := &file_agent_v1_agent_proto_msgTypes[30]
+	mi := &file_agent_v1_agent_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1792,7 +2070,7 @@ func (x *DesktopActionRecord) String() string {
 func (*DesktopActionRecord) ProtoMessage() {}
 
 func (x *DesktopActionRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[30]
+	mi := &file_agent_v1_agent_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1805,7 +2083,7 @@ func (x *DesktopActionRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesktopActionRecord.ProtoReflect.Descriptor instead.
 func (*DesktopActionRecord) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{30}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *DesktopActionRecord) GetSeq() uint64 {
@@ -1902,7 +2180,7 @@ type PullDesktopActionsResponse struct {
 
 func (x *PullDesktopActionsResponse) Reset() {
 	*x = PullDesktopActionsResponse{}
-	mi := &file_agent_v1_agent_proto_msgTypes[31]
+	mi := &file_agent_v1_agent_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1914,7 +2192,7 @@ func (x *PullDesktopActionsResponse) String() string {
 func (*PullDesktopActionsResponse) ProtoMessage() {}
 
 func (x *PullDesktopActionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[31]
+	mi := &file_agent_v1_agent_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1927,7 +2205,7 @@ func (x *PullDesktopActionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PullDesktopActionsResponse.ProtoReflect.Descriptor instead.
 func (*PullDesktopActionsResponse) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{31}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *PullDesktopActionsResponse) GetSessionId() string {
@@ -1954,7 +2232,7 @@ type AckDesktopActionsRequest struct {
 
 func (x *AckDesktopActionsRequest) Reset() {
 	*x = AckDesktopActionsRequest{}
-	mi := &file_agent_v1_agent_proto_msgTypes[32]
+	mi := &file_agent_v1_agent_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1966,7 +2244,7 @@ func (x *AckDesktopActionsRequest) String() string {
 func (*AckDesktopActionsRequest) ProtoMessage() {}
 
 func (x *AckDesktopActionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[32]
+	mi := &file_agent_v1_agent_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1979,7 +2257,7 @@ func (x *AckDesktopActionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AckDesktopActionsRequest.ProtoReflect.Descriptor instead.
 func (*AckDesktopActionsRequest) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{32}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *AckDesktopActionsRequest) GetSessionId() string {
@@ -2004,7 +2282,7 @@ type AckDesktopActionsResponse struct {
 
 func (x *AckDesktopActionsResponse) Reset() {
 	*x = AckDesktopActionsResponse{}
-	mi := &file_agent_v1_agent_proto_msgTypes[33]
+	mi := &file_agent_v1_agent_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2016,7 +2294,7 @@ func (x *AckDesktopActionsResponse) String() string {
 func (*AckDesktopActionsResponse) ProtoMessage() {}
 
 func (x *AckDesktopActionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[33]
+	mi := &file_agent_v1_agent_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2029,7 +2307,7 @@ func (x *AckDesktopActionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AckDesktopActionsResponse.ProtoReflect.Descriptor instead.
 func (*AckDesktopActionsResponse) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{33}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{38}
 }
 
 var File_agent_v1_agent_proto protoreflect.FileDescriptor
@@ -2114,7 +2392,25 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x11WriteFileResponse\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\"\xe7\x03\n" +
+	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\"N\n" +
+	"\x16StageAttachmentRequest\x12\x1a\n" +
+	"\bfilename\x18\x01 \x01(\tR\bfilename\x12\x18\n" +
+	"\acontent\x18\x02 \x01(\fR\acontent\"L\n" +
+	"\x17StageAttachmentResponse\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\"*\n" +
+	"\x14ReadImageFileRequest\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\"\x81\x01\n" +
+	"\x15ReadImageFileResponse\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x18\n" +
+	"\acontent\x18\x02 \x01(\fR\acontent\x12\x1b\n" +
+	"\tmime_type\x18\x03 \x01(\tR\bmimeType\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x04 \x01(\x03R\tsizeBytes\";\n" +
+	"\bCLIImage\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1b\n" +
+	"\tmime_type\x18\x02 \x01(\tR\bmimeType\"\x93\x04\n" +
 	"\rRunCLIRequest\x12\x10\n" +
 	"\x03cli\x18\x01 \x01(\tR\x03cli\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x1d\n" +
@@ -2133,7 +2429,8 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\asummary\x18\v \x01(\bR\asummary\x12#\n" +
 	"\rsystem_prompt\x18\f \x01(\tR\fsystemPrompt\x12\x16\n" +
 	"\x06effort\x18\r \x01(\tR\x06effort\x12*\n" +
-	"\x11pin_helper_models\x18\x0e \x01(\bR\x0fpinHelperModels\"\x94\x01\n" +
+	"\x11pin_helper_models\x18\x0e \x01(\bR\x0fpinHelperModels\x12*\n" +
+	"\x06images\x18\x0f \x03(\v2\x12.agent.v1.CLIImageR\x06images\"\x94\x01\n" +
 	"\x0eRunCLIResponse\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x16\n" +
 	"\x06stderr\x18\x02 \x01(\bR\x06stderr\x12\x16\n" +
@@ -2183,7 +2480,8 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1f\n" +
 	"\vthrough_seq\x18\x02 \x01(\x04R\n" +
 	"throughSeq\"\x1b\n" +
-	"\x19AckDesktopActionsResponse2\xee\b\n" +
+	"\x19AckDesktopActionsResponse2\x98\n" +
+	"\n" +
 	"\fAgentService\x12=\n" +
 	"\x06RunCLI\x12\x17.agent.v1.RunCLIRequest\x1a\x18.agent.v1.RunCLIResponse0\x01\x125\n" +
 	"\x04Ping\x12\x15.agent.v1.PingRequest\x1a\x16.agent.v1.PingResponse\x12>\n" +
@@ -2197,7 +2495,9 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\vRunTerminal\x12\x1c.agent.v1.RunTerminalRequest\x1a\x1d.agent.v1.RunTerminalResponse(\x010\x01\x12D\n" +
 	"\tListFiles\x12\x1a.agent.v1.ListFilesRequest\x1a\x1b.agent.v1.ListFilesResponse\x12A\n" +
 	"\bReadFile\x12\x19.agent.v1.ReadFileRequest\x1a\x1a.agent.v1.ReadFileResponse\x12D\n" +
-	"\tWriteFile\x12\x1a.agent.v1.WriteFileRequest\x1a\x1b.agent.v1.WriteFileResponse\x12P\n" +
+	"\tWriteFile\x12\x1a.agent.v1.WriteFileRequest\x1a\x1b.agent.v1.WriteFileResponse\x12V\n" +
+	"\x0fStageAttachment\x12 .agent.v1.StageAttachmentRequest\x1a!.agent.v1.StageAttachmentResponse\x12P\n" +
+	"\rReadImageFile\x12\x1e.agent.v1.ReadImageFileRequest\x1a\x1f.agent.v1.ReadImageFileResponse\x12P\n" +
 	"\rDesktopAction\x12\x1e.agent.v1.DesktopActionRequest\x1a\x1f.agent.v1.DesktopActionResponse\x12S\n" +
 	"\x0eSetControlLock\x12\x1f.agent.v1.SetControlLockRequest\x1a .agent.v1.SetControlLockResponse\x12_\n" +
 	"\x12PullDesktopActions\x12#.agent.v1.PullDesktopActionsRequest\x1a$.agent.v1.PullDesktopActionsResponse\x12\\\n" +
@@ -2215,7 +2515,7 @@ func file_agent_v1_agent_proto_rawDescGZIP() []byte {
 	return file_agent_v1_agent_proto_rawDescData
 }
 
-var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
+var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
 var file_agent_v1_agent_proto_goTypes = []any{
 	(*PingRequest)(nil),                // 0: agent.v1.PingRequest
 	(*PingResponse)(nil),               // 1: agent.v1.PingResponse
@@ -2240,59 +2540,69 @@ var file_agent_v1_agent_proto_goTypes = []any{
 	(*ReadFileResponse)(nil),           // 20: agent.v1.ReadFileResponse
 	(*WriteFileRequest)(nil),           // 21: agent.v1.WriteFileRequest
 	(*WriteFileResponse)(nil),          // 22: agent.v1.WriteFileResponse
-	(*RunCLIRequest)(nil),              // 23: agent.v1.RunCLIRequest
-	(*RunCLIResponse)(nil),             // 24: agent.v1.RunCLIResponse
-	(*DesktopActionRequest)(nil),       // 25: agent.v1.DesktopActionRequest
-	(*DesktopActionResponse)(nil),      // 26: agent.v1.DesktopActionResponse
-	(*SetControlLockRequest)(nil),      // 27: agent.v1.SetControlLockRequest
-	(*SetControlLockResponse)(nil),     // 28: agent.v1.SetControlLockResponse
-	(*PullDesktopActionsRequest)(nil),  // 29: agent.v1.PullDesktopActionsRequest
-	(*DesktopActionRecord)(nil),        // 30: agent.v1.DesktopActionRecord
-	(*PullDesktopActionsResponse)(nil), // 31: agent.v1.PullDesktopActionsResponse
-	(*AckDesktopActionsRequest)(nil),   // 32: agent.v1.AckDesktopActionsRequest
-	(*AckDesktopActionsResponse)(nil),  // 33: agent.v1.AckDesktopActionsResponse
+	(*StageAttachmentRequest)(nil),     // 23: agent.v1.StageAttachmentRequest
+	(*StageAttachmentResponse)(nil),    // 24: agent.v1.StageAttachmentResponse
+	(*ReadImageFileRequest)(nil),       // 25: agent.v1.ReadImageFileRequest
+	(*ReadImageFileResponse)(nil),      // 26: agent.v1.ReadImageFileResponse
+	(*CLIImage)(nil),                   // 27: agent.v1.CLIImage
+	(*RunCLIRequest)(nil),              // 28: agent.v1.RunCLIRequest
+	(*RunCLIResponse)(nil),             // 29: agent.v1.RunCLIResponse
+	(*DesktopActionRequest)(nil),       // 30: agent.v1.DesktopActionRequest
+	(*DesktopActionResponse)(nil),      // 31: agent.v1.DesktopActionResponse
+	(*SetControlLockRequest)(nil),      // 32: agent.v1.SetControlLockRequest
+	(*SetControlLockResponse)(nil),     // 33: agent.v1.SetControlLockResponse
+	(*PullDesktopActionsRequest)(nil),  // 34: agent.v1.PullDesktopActionsRequest
+	(*DesktopActionRecord)(nil),        // 35: agent.v1.DesktopActionRecord
+	(*PullDesktopActionsResponse)(nil), // 36: agent.v1.PullDesktopActionsResponse
+	(*AckDesktopActionsRequest)(nil),   // 37: agent.v1.AckDesktopActionsRequest
+	(*AckDesktopActionsResponse)(nil),  // 38: agent.v1.AckDesktopActionsResponse
 }
 var file_agent_v1_agent_proto_depIdxs = []int32{
 	12, // 0: agent.v1.RunTerminalRequest.start:type_name -> agent.v1.ExecRequest
 	16, // 1: agent.v1.ListFilesResponse.entries:type_name -> agent.v1.FileEntry
-	30, // 2: agent.v1.PullDesktopActionsResponse.records:type_name -> agent.v1.DesktopActionRecord
-	23, // 3: agent.v1.AgentService.RunCLI:input_type -> agent.v1.RunCLIRequest
-	0,  // 4: agent.v1.AgentService.Ping:input_type -> agent.v1.PingRequest
-	2,  // 5: agent.v1.AgentService.GetInfo:input_type -> agent.v1.GetInfoRequest
-	4,  // 6: agent.v1.AgentService.Screenshot:input_type -> agent.v1.ScreenshotRequest
-	6,  // 7: agent.v1.AgentService.Click:input_type -> agent.v1.ClickRequest
-	8,  // 8: agent.v1.AgentService.Type:input_type -> agent.v1.TypeRequest
-	10, // 9: agent.v1.AgentService.Key:input_type -> agent.v1.KeyRequest
-	12, // 10: agent.v1.AgentService.Exec:input_type -> agent.v1.ExecRequest
-	14, // 11: agent.v1.AgentService.RunTerminal:input_type -> agent.v1.RunTerminalRequest
-	17, // 12: agent.v1.AgentService.ListFiles:input_type -> agent.v1.ListFilesRequest
-	19, // 13: agent.v1.AgentService.ReadFile:input_type -> agent.v1.ReadFileRequest
-	21, // 14: agent.v1.AgentService.WriteFile:input_type -> agent.v1.WriteFileRequest
-	25, // 15: agent.v1.AgentService.DesktopAction:input_type -> agent.v1.DesktopActionRequest
-	27, // 16: agent.v1.AgentService.SetControlLock:input_type -> agent.v1.SetControlLockRequest
-	29, // 17: agent.v1.AgentService.PullDesktopActions:input_type -> agent.v1.PullDesktopActionsRequest
-	32, // 18: agent.v1.AgentService.AckDesktopActions:input_type -> agent.v1.AckDesktopActionsRequest
-	24, // 19: agent.v1.AgentService.RunCLI:output_type -> agent.v1.RunCLIResponse
-	1,  // 20: agent.v1.AgentService.Ping:output_type -> agent.v1.PingResponse
-	3,  // 21: agent.v1.AgentService.GetInfo:output_type -> agent.v1.GetInfoResponse
-	5,  // 22: agent.v1.AgentService.Screenshot:output_type -> agent.v1.ScreenshotResponse
-	7,  // 23: agent.v1.AgentService.Click:output_type -> agent.v1.ClickResponse
-	9,  // 24: agent.v1.AgentService.Type:output_type -> agent.v1.TypeResponse
-	11, // 25: agent.v1.AgentService.Key:output_type -> agent.v1.KeyResponse
-	13, // 26: agent.v1.AgentService.Exec:output_type -> agent.v1.ExecResponse
-	15, // 27: agent.v1.AgentService.RunTerminal:output_type -> agent.v1.RunTerminalResponse
-	18, // 28: agent.v1.AgentService.ListFiles:output_type -> agent.v1.ListFilesResponse
-	20, // 29: agent.v1.AgentService.ReadFile:output_type -> agent.v1.ReadFileResponse
-	22, // 30: agent.v1.AgentService.WriteFile:output_type -> agent.v1.WriteFileResponse
-	26, // 31: agent.v1.AgentService.DesktopAction:output_type -> agent.v1.DesktopActionResponse
-	28, // 32: agent.v1.AgentService.SetControlLock:output_type -> agent.v1.SetControlLockResponse
-	31, // 33: agent.v1.AgentService.PullDesktopActions:output_type -> agent.v1.PullDesktopActionsResponse
-	33, // 34: agent.v1.AgentService.AckDesktopActions:output_type -> agent.v1.AckDesktopActionsResponse
-	19, // [19:35] is the sub-list for method output_type
-	3,  // [3:19] is the sub-list for method input_type
-	3,  // [3:3] is the sub-list for extension type_name
-	3,  // [3:3] is the sub-list for extension extendee
-	0,  // [0:3] is the sub-list for field type_name
+	27, // 2: agent.v1.RunCLIRequest.images:type_name -> agent.v1.CLIImage
+	35, // 3: agent.v1.PullDesktopActionsResponse.records:type_name -> agent.v1.DesktopActionRecord
+	28, // 4: agent.v1.AgentService.RunCLI:input_type -> agent.v1.RunCLIRequest
+	0,  // 5: agent.v1.AgentService.Ping:input_type -> agent.v1.PingRequest
+	2,  // 6: agent.v1.AgentService.GetInfo:input_type -> agent.v1.GetInfoRequest
+	4,  // 7: agent.v1.AgentService.Screenshot:input_type -> agent.v1.ScreenshotRequest
+	6,  // 8: agent.v1.AgentService.Click:input_type -> agent.v1.ClickRequest
+	8,  // 9: agent.v1.AgentService.Type:input_type -> agent.v1.TypeRequest
+	10, // 10: agent.v1.AgentService.Key:input_type -> agent.v1.KeyRequest
+	12, // 11: agent.v1.AgentService.Exec:input_type -> agent.v1.ExecRequest
+	14, // 12: agent.v1.AgentService.RunTerminal:input_type -> agent.v1.RunTerminalRequest
+	17, // 13: agent.v1.AgentService.ListFiles:input_type -> agent.v1.ListFilesRequest
+	19, // 14: agent.v1.AgentService.ReadFile:input_type -> agent.v1.ReadFileRequest
+	21, // 15: agent.v1.AgentService.WriteFile:input_type -> agent.v1.WriteFileRequest
+	23, // 16: agent.v1.AgentService.StageAttachment:input_type -> agent.v1.StageAttachmentRequest
+	25, // 17: agent.v1.AgentService.ReadImageFile:input_type -> agent.v1.ReadImageFileRequest
+	30, // 18: agent.v1.AgentService.DesktopAction:input_type -> agent.v1.DesktopActionRequest
+	32, // 19: agent.v1.AgentService.SetControlLock:input_type -> agent.v1.SetControlLockRequest
+	34, // 20: agent.v1.AgentService.PullDesktopActions:input_type -> agent.v1.PullDesktopActionsRequest
+	37, // 21: agent.v1.AgentService.AckDesktopActions:input_type -> agent.v1.AckDesktopActionsRequest
+	29, // 22: agent.v1.AgentService.RunCLI:output_type -> agent.v1.RunCLIResponse
+	1,  // 23: agent.v1.AgentService.Ping:output_type -> agent.v1.PingResponse
+	3,  // 24: agent.v1.AgentService.GetInfo:output_type -> agent.v1.GetInfoResponse
+	5,  // 25: agent.v1.AgentService.Screenshot:output_type -> agent.v1.ScreenshotResponse
+	7,  // 26: agent.v1.AgentService.Click:output_type -> agent.v1.ClickResponse
+	9,  // 27: agent.v1.AgentService.Type:output_type -> agent.v1.TypeResponse
+	11, // 28: agent.v1.AgentService.Key:output_type -> agent.v1.KeyResponse
+	13, // 29: agent.v1.AgentService.Exec:output_type -> agent.v1.ExecResponse
+	15, // 30: agent.v1.AgentService.RunTerminal:output_type -> agent.v1.RunTerminalResponse
+	18, // 31: agent.v1.AgentService.ListFiles:output_type -> agent.v1.ListFilesResponse
+	20, // 32: agent.v1.AgentService.ReadFile:output_type -> agent.v1.ReadFileResponse
+	22, // 33: agent.v1.AgentService.WriteFile:output_type -> agent.v1.WriteFileResponse
+	24, // 34: agent.v1.AgentService.StageAttachment:output_type -> agent.v1.StageAttachmentResponse
+	26, // 35: agent.v1.AgentService.ReadImageFile:output_type -> agent.v1.ReadImageFileResponse
+	31, // 36: agent.v1.AgentService.DesktopAction:output_type -> agent.v1.DesktopActionResponse
+	33, // 37: agent.v1.AgentService.SetControlLock:output_type -> agent.v1.SetControlLockResponse
+	36, // 38: agent.v1.AgentService.PullDesktopActions:output_type -> agent.v1.PullDesktopActionsResponse
+	38, // 39: agent.v1.AgentService.AckDesktopActions:output_type -> agent.v1.AckDesktopActionsResponse
+	22, // [22:40] is the sub-list for method output_type
+	4,  // [4:22] is the sub-list for method input_type
+	4,  // [4:4] is the sub-list for extension type_name
+	4,  // [4:4] is the sub-list for extension extendee
+	0,  // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_agent_v1_agent_proto_init() }
@@ -2311,7 +2621,7 @@ func file_agent_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_v1_agent_proto_rawDesc), len(file_agent_v1_agent_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   34,
+			NumMessages:   39,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

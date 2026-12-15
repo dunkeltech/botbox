@@ -20,6 +20,8 @@ const (
 	toolListFiles     = "list_files"
 	toolReadFile      = "read_file"
 	toolWriteFile     = "write_file"
+	toolReadImage     = "read_image"
+	toolAttachChatImg = "attach_chat_image"
 	toolExec          = "exec"
 	toolTerminalStart = "terminal_start"
 	toolTerminalRead  = "terminal_read"
@@ -49,6 +51,8 @@ func Tools() []map[string]any {
 		schema(toolListFiles, "List files and directories in the bot computer. Paths are relative to /home/bot.", map[string]any{"path": str}),
 		schema(toolReadFile, "Read a UTF-8 file from the bot computer under /home/bot.", map[string]any{"path": str}, "path"),
 		schema(toolWriteFile, "Write a UTF-8 file in the bot computer under /home/bot.", map[string]any{"path": str, "content": str}, "path", "content"),
+		schema(toolReadImage, "Read an image file (PNG, JPEG, WebP, or GIF, up to 5 MiB) from the bot computer under /home/bot.", map[string]any{"path": str}, "path"),
+		schema(toolAttachChatImg, "Attach an image file from /home/bot to your current chat reply. Supports PNG, JPEG, WebP, and GIF up to 5 MiB (max 4 per turn).", map[string]any{"path": str, "filename": str}, "path"),
 		schema(toolExec, "Run a short command on the bot computer and collect its output and exit status. The working directory defaults to /home/bot.", command, "command"),
 		schema(toolTerminalStart, "Start a command on the bot computer and return its terminal ID. Poll terminal_read for output.", command, "command"),
 		schema(toolTerminalRead, "Read bounded stdout and stderr from a running or finished command. Pass next_offset from the last result to read new output.", map[string]any{"terminal_id": str, "offset": num}, "terminal_id"),
@@ -66,8 +70,9 @@ func schema(name, description string, properties map[string]any, required ...str
 }
 
 type fileArguments struct {
-	Path    string  `json:"path"`
-	Content *string `json:"content,omitempty"`
+	Path     string  `json:"path"`
+	Content  *string `json:"content,omitempty"`
+	Filename *string `json:"filename,omitempty"`
 }
 
 // Command describes a terminal invocation on the work computer.
@@ -140,7 +145,7 @@ func parseArguments(name string, raw json.RawMessage) (any, error) {
 		return raw, err
 	}
 	switch name {
-	case toolListFiles, toolReadFile, toolWriteFile:
+	case toolListFiles, toolReadFile, toolWriteFile, toolReadImage, toolAttachChatImg:
 		var file fileArguments
 		if !decode(raw, &file) || !validFile(name, file) {
 			return nil, errInvalid
@@ -174,9 +179,18 @@ func validFile(name string, file fileArguments) bool {
 		return false
 	}
 	if name == toolWriteFile {
-		return file.Content != nil && len(*file.Content) <= 512<<10 && utf8.ValidString(*file.Content)
+		return file.Content != nil && len(*file.Content) <= 512<<10 && utf8.ValidString(*file.Content) && file.Filename == nil
 	}
-	return file.Content == nil
+	if name == toolAttachChatImg {
+		if file.Content != nil {
+			return false
+		}
+		if file.Filename != nil && (len(*file.Filename) > 255 || strings.ContainsRune(*file.Filename, 0)) {
+			return false
+		}
+		return true
+	}
+	return file.Content == nil && file.Filename == nil
 }
 
 func validCommand(cmd Command) bool {

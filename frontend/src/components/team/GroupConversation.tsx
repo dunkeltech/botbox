@@ -34,6 +34,7 @@ import {
 } from '@/components/chat/toolTrace';
 import { BrokerTakeoverModal } from '@/components/chat/BrokerTakeoverModal';
 import { MarkdownMessage } from '@/components/chat/MarkdownMessage';
+import { MessageAttachments } from '@/components/chat/MessageAttachments';
 import { SecretRequestModal } from '@/components/chat/SecretRequestModal';
 import { useSecretRequestControl } from '@/components/chat/useSecretRequestControl';
 import { useChatScroll } from '@/components/chat/useChatScroll';
@@ -522,13 +523,18 @@ export function GroupConversation({
           </p>
           {message.kind === 'team_status' && message.teamStatus ? (
             <TeamStatusUpdate status={message.teamStatus} />
-          ) : (
+          ) : message.content ||
+            !(message.attachments && message.attachments.length > 0) ? (
             <MarkdownMessage
               content={message.content}
               mentionNames={mentionNames}
               className="mt-0.5 text-[15px] leading-[1.55] text-ink"
             />
-          )}
+          ) : null}
+          <MessageAttachments
+            attachments={message.attachments}
+            basePath={`${base}/groups/${group.id}/attachments`}
+          />
           {message.inputRequest ? (
             <InputRequestProgress request={message.inputRequest} />
           ) : null}
@@ -707,10 +713,15 @@ export function GroupConversation({
         canPost={canPost}
         targets={mentionTargets}
         prefill={composerPrefill}
-        postMessage={(content) =>
+        attachmentsBasePath={`${base}/groups/${group.id}/attachments`}
+        postMessage={(content, attachmentIds) =>
           requestJson(`${base}/groups/${group.id}/messages`, {
             method: 'POST',
-            body: { id: crypto.randomUUID(), content },
+            body: {
+              id: crypto.randomUUID(),
+              content,
+              ...(attachmentIds?.length ? { attachmentIds } : {}),
+            },
           })
         }
         onSent={async () => {

@@ -743,6 +743,48 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/workspaces/{workspaceID}/conversations/{conversationID}/attachments': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: string;
+        conversationID: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Upload an image attachment draft for a private conversation message */
+    post: operations['uploadChatAttachment'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/conversations/{conversationID}/attachments/{attachmentID}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: string;
+        conversationID: string;
+        attachmentID: string;
+      };
+      cookie?: never;
+    };
+    /** Download an image attachment from a private conversation */
+    get: operations['getChatAttachment'];
+    put?: never;
+    post?: never;
+    /** Delete an unattached draft image uploaded by the caller */
+    delete: operations['deleteChatAttachment'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/workspaces/{workspaceID}/conversations/{conversationID}/messages/{messageID}/tool-image': {
     parameters: {
       query?: never;
@@ -758,6 +800,48 @@ export interface paths {
     put?: never;
     post?: never;
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/groups/{groupID}/attachments': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: string;
+        groupID: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Upload an image attachment draft for a group message */
+    post: operations['uploadGroupAttachment'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/groups/{groupID}/attachments/{attachmentID}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: string;
+        groupID: string;
+        attachmentID: string;
+      };
+      cookie?: never;
+    };
+    /** Download an image attachment from a group conversation */
+    get: operations['getGroupAttachment'];
+    put?: never;
+    post?: never;
+    /** Delete an unattached draft image uploaded by the caller */
+    delete: operations['deleteGroupAttachment'];
     options?: never;
     head?: never;
     patch?: never;
@@ -2142,6 +2226,16 @@ export interface components {
       errorCode?: string;
       guardrail?: components['schemas']['ChatMessageGuardrail'];
     };
+    ChatAttachment: {
+      /** Format: uuid */
+      id: string;
+      filename: string;
+      /** @enum {string} */
+      mimeType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
+      sizeBytes: number;
+      width: number;
+      height: number;
+    };
     ChatMessage: {
       /** Format: uuid */
       id: string;
@@ -2185,6 +2279,7 @@ export interface components {
         | 'guardrail'
         | 'git_changes';
       content: string;
+      attachments?: components['schemas']['ChatAttachment'][];
       secretRequest?: components['schemas']['SecretRequestSummary'];
       tool?: components['schemas']['ToolCallMeta'];
       inputRequest?: components['schemas']['GroupInputRequest'];
@@ -2485,6 +2580,7 @@ export interface components {
       /** Format: uuid */
       id: string;
       content: string;
+      attachmentIds?: string[];
       /**
        * Format: uuid
        * @description Reply to a top-level text message in this conversation.
@@ -6663,6 +6759,176 @@ export interface operations {
       };
     };
   };
+  uploadChatAttachment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: string;
+        conversationID: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'multipart/form-data': {
+          /** Format: binary */
+          file: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Draft image attachment stored */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ChatAttachment'];
+        };
+      };
+      /** @description Unsupported or invalid image */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Viewers cannot upload attachments */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Private conversation not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Image exceeds 5 MiB limit */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Attachment rate limit exceeded */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getChatAttachment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: string;
+        conversationID: string;
+        attachmentID: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Image attachment bytes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'image/png': string;
+          'image/jpeg': string;
+          'image/webp': string;
+          'image/gif': string;
+        };
+      };
+      /** @description Invalid attachment identifier */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Conversation or attachment not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  deleteChatAttachment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: string;
+        conversationID: string;
+        attachmentID: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Draft attachment removed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid attachment identifier */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Viewers cannot delete attachments */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Conversation or draft attachment not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   getChatToolImage: {
     parameters: {
       query?: never;
@@ -6718,6 +6984,176 @@ export interface operations {
       };
       /** @description Sandbox could not be read */
       502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  uploadGroupAttachment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: string;
+        groupID: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'multipart/form-data': {
+          /** Format: binary */
+          file: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Draft image attachment stored */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ChatAttachment'];
+        };
+      };
+      /** @description Unsupported or invalid image */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Viewers cannot upload attachments */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Group not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Image exceeds 5 MiB limit */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Attachment rate limit exceeded */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getGroupAttachment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: string;
+        groupID: string;
+        attachmentID: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Image attachment bytes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'image/png': string;
+          'image/jpeg': string;
+          'image/webp': string;
+          'image/gif': string;
+        };
+      };
+      /** @description Invalid attachment identifier */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Group or attachment not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  deleteGroupAttachment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: string;
+        groupID: string;
+        attachmentID: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Draft attachment removed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid attachment identifier */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Viewers cannot delete attachments */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Group or draft attachment not found */
+      404: {
         headers: {
           [name: string]: unknown;
         };

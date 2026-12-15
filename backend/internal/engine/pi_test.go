@@ -55,3 +55,22 @@ func TestPiStreamFailures(t *testing.T) {
 		})
 	}
 }
+
+func TestPiStreamDropsLargeEchoedImagePayload(t *testing.T) {
+	hugeB64 := strings.Repeat("A", (2 << 20))
+	transcript := `{"type":"session","id":"s-img"}
+{"type":"message_end","message":{"role":"user","content":[{"type":"image","data":"` + hugeB64 + `","mimeType":"image/png"}]}}
+{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"Saw the image"}]}}
+{"type":"agent_settled","aborted":false}
+`
+	var events []Event
+	if err := Stream(context.Background(), "pi", io.NopCloser(strings.NewReader(transcript)), nil, func(event Event) error {
+		events = append(events, event)
+		return nil
+	}); err != nil {
+		t.Fatalf("Stream with 2 MiB echoed Pi image payload failed: %v", err)
+	}
+	if len(events) != 2 || events[1].Kind != EventKindMessage || events[1].Text != "Saw the image" {
+		t.Fatalf("unexpected events: %+v", events)
+	}
+}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/dunkeltech/botbox/backend/internal/approvals"
 	"github.com/dunkeltech/botbox/backend/internal/authbroker"
+	"github.com/dunkeltech/botbox/backend/internal/chatattachments"
 	"github.com/dunkeltech/botbox/backend/internal/compute"
 	"github.com/dunkeltech/botbox/backend/internal/events"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
@@ -37,6 +38,14 @@ import (
 // and must remain in waiting_secret until fulfilled, denied, expired, or cancelled.
 var ErrTurnWaitingSecret = errors.New("turn waiting for secret")
 
+// ChatAttachment holds a validated image loaded for a bot turn.
+type ChatAttachment struct {
+	ID       uuid.UUID
+	Filename string
+	MIMEType string
+	Data     []byte
+}
+
 // Session contains only one conversation's context and public bot configuration.
 // Preface is the group brief for this turn. Direct messages leave it empty so
 // a DM prompt is not wrapped in a second session (ADR-0015).
@@ -46,7 +55,10 @@ type Session struct {
 	ThreadRootID uuid.UUID
 	Bot          db.Bot
 	Messages     []db.Message
-	Preface      string
+	// TurnAttachments holds up to MaxAttachmentsPerMessage images to stage into
+	// the sandbox and send directly to vision-capable runners for this turn.
+	TurnAttachments []ChatAttachment
+	Preface         string
 	// PrefaceSizes splits Preface into its parts for the context usage view.
 	PrefaceSizes orchestrator.ContextSizes
 	// BriefThrough is the highest group message position Preface accounts
@@ -252,6 +264,7 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 			status, code = "interrupted", "engine.interrupted"
 		}
 		_ = q.FinishRunningBotTurn(cleanup, db.FinishRunningBotTurnParams{WorkspaceID: turn.WorkspaceID, ID: turn.ID, Status: status, ErrorCode: code})
+		_, _ = q.DeleteUnattachedTurnChatAttachments(cleanup, db.DeleteUnattachedTurnChatAttachmentsParams{WorkspaceID: turn.WorkspaceID, TurnID: turn.ID})
 		_ = publish(cleanup, Session{WorkspaceID: uuidID(turn.WorkspaceID), BotID: uuidID(turn.BotID), ConversationID: uuidID(turn.ConversationID), TurnID: uuidID(turn.ID), ThreadRootID: uuidID(input.ThreadRootID)}, Event{Kind: EventKindStatus, Status: "idle"})
 	}()
 	history, err := turnContext(runCtx, q, input)
@@ -289,6 +302,10 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 		return err
 	}
 	preface := brief.Text
+	turnAtts, err := loadTurnAttachments(runCtx, q, turn.WorkspaceID, turn.ConversationID, input, history, brief.MessageIDs)
+	if err != nil {
+		return err
+	}
 	session := Session{
 		WorkspaceID:        uuidID(turn.WorkspaceID),
 		BotID:              uuidID(turn.BotID),
@@ -297,6 +314,7 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 		ThreadRootID:       uuidID(input.ThreadRootID),
 		Bot:                bot,
 		Messages:           history,
+		TurnAttachments:    turnAtts,
 		Preface:            preface,
 		PrefaceSizes:       brief.Sizes,
 		BriefThrough:       brief.Through,
@@ -445,6 +463,74 @@ func turnContext(ctx context.Context, q *db.Queries, input db.Message) ([]db.Mes
 		return nil, err
 	}
 	return append(history, root), nil
+}
+
+func loadTurnAttachments(
+	ctx context.Context,
+	q *db.Queries,
+	workspaceID, conversationID pgtype.UUID,
+	input db.Message,
+	history []db.Message,
+	briefMessageIDs []uuid.UUID,
+) ([]ChatAttachment, error) {
+	ordered := make([]pgtype.UUID, 0, 2+len(briefMessageIDs))
+	seen := make(map[uuid.UUID]struct{})
+	addCandidate := func(id pgtype.UUID) {
+		if !id.Valid {
+			return
+		}
+		u := uuid.UUID(id.Bytes)
+		if _, ok := seen[u]; ok {
+			return
+		}
+		seen[u] = struct{}{}
+		ordered = append(ordered, id)
+	}
+	addCandidate(input.ID)
+	if input.ThreadRootID.Valid && len(history) > 0 {
+		// turnContext places the thread root at the end of history.
+		addCandidate(history[len(history)-1].ID)
+	}
+	for _, id := range briefMessageIDs {
+		addCandidate(pgID(id))
+	}
+	if len(ordered) == 0 {
+		return nil, nil
+	}
+	rows, err := q.ListChatAttachmentsWithDataByMessageIDs(ctx, db.ListChatAttachmentsWithDataByMessageIDsParams{
+		WorkspaceID:    workspaceID,
+		ConversationID: conversationID,
+		MessageIds:     ordered,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	byMsg := make(map[uuid.UUID][]ChatAttachment)
+	for _, row := range rows {
+		if !row.MessageID.Valid {
+			continue
+		}
+		msgID := uuid.UUID(row.MessageID.Bytes)
+		byMsg[msgID] = append(byMsg[msgID], ChatAttachment{
+			ID:       uuid.UUID(row.ID.Bytes),
+			Filename: row.Filename,
+			MIMEType: row.MimeType,
+			Data:     row.Data,
+		})
+	}
+	out := make([]ChatAttachment, 0, chatattachments.MaxAttachmentsPerMessage)
+	for _, candidate := range ordered {
+		for _, att := range byMsg[uuid.UUID(candidate.Bytes)] {
+			out = append(out, att)
+			if len(out) >= chatattachments.MaxAttachmentsPerMessage {
+				return out, nil
+			}
+		}
+	}
+	return out, nil
 }
 
 func isTeamTool(name string) bool {

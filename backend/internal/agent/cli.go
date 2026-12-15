@@ -26,6 +26,14 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+func jsonMarshalLine(v any) ([]byte, error) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	return append(data, '\n'), nil
+}
+
 // agySettings applies to one agy run and is never saved, so a person's own
 // interactive agy settings in the same home stay unchanged.
 const agySettings = `{"modelProvider":"gemini"}`
@@ -56,6 +64,11 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 		// Endpoint models do not advertise reasoning support (ADR-0059).
 		return status.Error(codes.InvalidArgument, "effort is not available for LLM endpoints")
 	}
+	resolvedImages, cleanupImages, err := prepareCLIImages(s.homeDir, req.Cli, req.Images, req.Summary)
+	if err != nil {
+		return err
+	}
+	defer cleanupImages()
 	timeout := bots.DefaultTurnTimeout
 	// gRPC carries the worker's per-turn deadline. Keep an agent-side cap
 	// for callers without one or with a deadline beyond the supported limit.
@@ -93,8 +106,11 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 		if req.SessionId != "" {
 			args = append(args, "--resume", req.SessionId)
 		}
-		input, _ = json.Marshal(map[string]any{"type": "user", "message": map[string]string{"role": "user", "content": prompt}})
-		input = append(input, '\n')
+		var marshalErr error
+		input, marshalErr = claudeUserStreamInput(prompt, resolvedImages)
+		if marshalErr != nil {
+			return status.Error(codes.Internal, "failed to encode CLI prompt")
+		}
 	case "codex":
 		args = []string{"exec", "--json"}
 		if req.Summary {
@@ -107,6 +123,10 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 			}
 		} else {
 			args = append(args, "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check")
+		}
+		for _, img := range resolvedImages {
+			// Single-token flag form guarantees stdin "-" is never consumed as an image path.
+			args = append(args, "--image="+img.llmPath)
 		}
 		if req.SessionId != "" {
 			args = append(args, "resume", req.SessionId)
@@ -138,6 +158,11 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 		}
 		if req.SessionId != "" {
 			args = append(args, "--session-id", req.SessionId)
+		}
+		if piEndpoint == nil || piEndpoint.imageInput {
+			for _, img := range resolvedImages {
+				args = append(args, "@"+img.llmPath)
+			}
 		}
 	case "agy":
 		seconds := max(1, (timeout+time.Second-1)/time.Second)

@@ -361,6 +361,35 @@ func (d *MemoryDriver) WriteFile(ctx context.Context, id EnvID, filePath string,
 	return err
 }
 
+// StageAttachment writes a validated chat image attachment under /home/bot/.botbox/attachments.
+func (d *MemoryDriver) StageAttachment(ctx context.Context, id EnvID, filename string, content []byte) (string, error) {
+	env, err := d.runningEnv(id)
+	if err != nil {
+		return "", err
+	}
+	resp, err := env.agent.StageAttachment(ctx, &agentv1.StageAttachmentRequest{
+		Filename: filename,
+		Content:  content,
+	})
+	if err != nil {
+		return "", err
+	}
+	return resp.Path, nil
+}
+
+// ReadImageFile reads and validates an image file up to 5 MiB strictly within /home/bot.
+func (d *MemoryDriver) ReadImageFile(ctx context.Context, id EnvID, filePath string) ([]byte, string, error) {
+	env, err := d.runningEnv(id)
+	if err != nil {
+		return nil, "", err
+	}
+	resp, err := env.agent.ReadImageFile(ctx, &agentv1.ReadImageFileRequest{Path: filePath})
+	if err != nil {
+		return nil, "", err
+	}
+	return resp.Content, resp.MimeType, nil
+}
+
 // DialApprovedLoopback opens a loopback connection to port for running in-memory sandboxes.
 func (d *MemoryDriver) DialApprovedLoopback(ctx context.Context, id EnvID, port int, _ time.Duration) (net.Conn, error) {
 	if _, err := d.runningEnv(id); err != nil {

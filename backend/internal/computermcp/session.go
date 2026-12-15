@@ -7,9 +7,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/dunkeltech/botbox/backend/internal/chatattachments"
 	"github.com/dunkeltech/botbox/backend/internal/compute"
 	"github.com/dunkeltech/botbox/backend/internal/desk"
 )
@@ -23,19 +25,31 @@ type Backend interface {
 	OpenTerminal(context.Context, compute.EnvID, Command) (Terminal, error)
 }
 
+// ImageFileReader is optionally implemented by backends supporting validated
+// image file reads up to 5 MiB.
+type ImageFileReader interface {
+	ReadImageFile(context.Context, compute.EnvID, string) ([]byte, string, error)
+}
+
 // Session holds the target computer and temporary terminals for one bot turn.
 // Call and Close are used by the serial MCP connection.
 type Session struct {
-	backend Backend
-	target  compute.EnvID
-	check   func(context.Context) error
-	jobs    map[string]*terminalJob
-	order   []string
+	backend         Backend
+	target          compute.EnvID
+	check           func(context.Context) error
+	attachChatImage func(context.Context, string, []byte) (chatattachments.StagedAttachment, error)
+	jobs            map[string]*terminalJob
+	order           []string
 }
 
 // NewSession binds tools to a trusted target and a per-call turn permission check.
 func NewSession(backend Backend, target compute.EnvID, check func(context.Context) error) *Session {
 	return &Session{backend: backend, target: target, check: check, jobs: make(map[string]*terminalJob)}
+}
+
+// SetAttachChatImage registers the callback used by attach_chat_image for this turn.
+func (s *Session) SetAttachChatImage(fn func(context.Context, string, []byte) (chatattachments.StagedAttachment, error)) {
+	s.attachChatImage = fn
 }
 
 // Close ends all commands owned by this MCP session.
@@ -139,9 +153,70 @@ func (s *Session) file(ctx context.Context, name string, args fileArguments) (to
 			return toolResult{}, err
 		}
 		return textResult("File written"), nil
+	case toolReadImage:
+		data, mimeType, err := s.readImageBytes(ctx, args.Path)
+		if err != nil {
+			return toolResult{}, err
+		}
+		llmData, llmMIME, err := chatattachments.PrepareForLLM(data, mimeType)
+		if err != nil {
+			return toolResult{}, err
+		}
+		msg := "Image loaded from " + args.Path
+		return toolResult{Content: []contentBlock{
+			{Type: "text", Text: &msg},
+			{Type: "image", MIME: llmMIME, Data: base64.StdEncoding.EncodeToString(llmData)},
+		}}, nil
+	case toolAttachChatImg:
+		if s.attachChatImage == nil {
+			return toolResult{}, errors.New("chat image attachments are unavailable")
+		}
+		data, mimeType, err := s.readImageBytes(ctx, args.Path)
+		if err != nil {
+			return toolResult{}, err
+		}
+		ext := chatattachments.ExtensionForMIME(mimeType)
+		rawName := ""
+		if args.Filename != nil && strings.TrimSpace(*args.Filename) != "" {
+			rawName = *args.Filename
+		} else {
+			rawName = filepath.Base(strings.ReplaceAll(args.Path, "\\", "/"))
+		}
+		filename := chatattachments.SanitizeFilename(rawName, ext)
+		staged, err := s.attachChatImage(ctx, filename, data)
+		if err != nil {
+			return toolResult{}, err
+		}
+		return jsonResult(staged)
 	default:
 		return toolResult{}, errInvalid
 	}
+}
+
+func (s *Session) readImageBytes(ctx context.Context, filePath string) ([]byte, string, error) {
+	if reader, ok := s.backend.(ImageFileReader); ok {
+		data, mimeType, err := reader.ReadImageFile(ctx, s.target, filePath)
+		if err != nil {
+			return nil, "", err
+		}
+		info, err := chatattachments.DetectAndInspect(data)
+		if err != nil {
+			return nil, "", err
+		}
+		if mimeType == "" {
+			mimeType = info.MIME
+		}
+		return data, mimeType, nil
+	}
+	data, err := s.backend.ReadFile(ctx, s.target, filePath)
+	if err != nil {
+		return nil, "", err
+	}
+	info, err := chatattachments.DetectAndInspect(data)
+	if err != nil {
+		return nil, "", err
+	}
+	return data, info.MIME, nil
 }
 
 func printableOutput(data []byte) string {

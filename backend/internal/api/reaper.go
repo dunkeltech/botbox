@@ -47,6 +47,15 @@ func (rt *Runtime) ExpireStaleTurns(ctx context.Context) (int, error) {
 	return rt.srv.expireStaleTurns(ctx)
 }
 
+// ReapExpiredDraftAttachments deletes unattached user draft image uploads older than 24 hours.
+func (rt *Runtime) ReapExpiredDraftAttachments(ctx context.Context) (int64, error) {
+	if rt == nil || rt.srv == nil || rt.srv.queries == nil {
+		return 0, nil
+	}
+	cutoff := rt.srv.now().UTC().Add(-24 * time.Hour)
+	return rt.srv.queries.DeleteExpiredDraftChatAttachments(ctx, toPGTimestamptz(cutoff))
+}
+
 func (s *server) expireStaleTurns(ctx context.Context) (int, error) {
 	if s.pool == nil || s.queries == nil {
 		return 0, nil

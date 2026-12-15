@@ -45,6 +45,12 @@ service AgentService {
   // WriteFile writes file bytes strictly under /home/bot.
   rpc WriteFile(WriteFileRequest) returns (WriteFileResponse);
 
+  // StageAttachment writes a chat image attachment under /home/bot/.botbox/attachments.
+  rpc StageAttachment(StageAttachmentRequest) returns (StageAttachmentResponse);
+
+  // ReadImageFile reads a validated image file strictly under /home/bot.
+  rpc ReadImageFile(ReadImageFileRequest) returns (ReadImageFileResponse);
+
   // DesktopAction runs one computer-use or browser action on the shared desktop.
   rpc DesktopAction(DesktopActionRequest) returns (DesktopActionResponse);
 
@@ -171,6 +177,32 @@ message WriteFileResponse {
   int64 size_bytes = 2;
 }
 
+message StageAttachmentRequest {
+  string filename = 1;
+  bytes content = 2;
+}
+
+message StageAttachmentResponse {
+  string path = 1;
+  int64 size_bytes = 2;
+}
+
+message ReadImageFileRequest {
+  string path = 1;
+}
+
+message ReadImageFileResponse {
+  string path = 1;
+  bytes content = 2;
+  string mime_type = 3;
+  int64 size_bytes = 4;
+}
+
+message CLIImage {
+  string path = 1;
+  string mime_type = 2;
+}
+
 message RunCLIRequest {
  string cli = 1;
  string prompt = 2;
@@ -196,12 +228,15 @@ message RunCLIRequest {
  // effort is low, medium or high in summary mode, or empty for the CLI's
  // default.
  string effort = 13;
- // pin_helper_models makes Claude Code use model for its background and
- // subagent requests too. Behind an AI gateway its default helper models
- // have other IDs and usually no price, so the proxy would refuse them
- // (ADR-0064). An older agent ignores the field and those requests fail
- // closed at admission.
- bool pin_helper_models = 14;
+  // pin_helper_models makes Claude Code use model for its background and
+  // subagent requests too. Behind an AI gateway its default helper models
+  // have other IDs and usually no price, so the proxy would refuse them
+  // (ADR-0064). An older agent ignores the field and those requests fail
+  // closed at admission.
+  bool pin_helper_models = 14;
+  // images references staged image files under /home/bot/.botbox/attachments
+  // to attach as multimodal prompt input for the CLI turn.
+  repeated CLIImage images = 15;
 }
 message RunCLIResponse {
  bytes data = 1;

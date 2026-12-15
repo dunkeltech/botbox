@@ -6,6 +6,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
 	"strings"
 	"testing"
 
@@ -129,6 +132,47 @@ func TestACPApprovesOnlyAllowedToolsInTheActiveSession(t *testing.T) {
 			}, func(engine.Event) error { return nil })
 			if err != nil || !strings.Contains(output.String(), `"outcome":"`+tc.want+`"`) {
 				t.Fatalf("permission outcome %s, %v, want %s", output.String(), err, tc.want)
+			}
+		})
+	}
+}
+
+func TestACPPromptImagesCapability(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	img.Set(1, 1, color.RGBA{R: 50, G: 100, B: 200, A: 255})
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name      string
+		capable   bool
+		wantImage bool
+	}{
+		{"capable includes image block", true, true},
+		{"incapable omits image block", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			initLine := `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"promptCapabilities":{"image":false}}}}`
+			if tc.capable {
+				initLine = `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"promptCapabilities":{"image":true}}}}`
+			}
+			resp := initLine + "\n" +
+				`{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1"}}` + "\n" +
+				`{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}` + "\n"
+			var output bytes.Buffer
+			err := engine.RunACP(strings.NewReader(resp), &output, engine.ACPTurn{
+				Directory: "/workspace",
+				Prompt:    "check picture",
+				Images:    []engine.ACPImage{{MIME: "image/png", Data: pngBuf.Bytes()}},
+			}, func(engine.Event) error { return nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+			hasImg := strings.Contains(output.String(), `"type":"image"`)
+			if hasImg != tc.wantImage {
+				t.Fatalf("output hasImg=%v want %v: %s", hasImg, tc.wantImage, output.String())
 			}
 		})
 	}

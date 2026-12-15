@@ -42,7 +42,7 @@ func Stream(ctx context.Context, cli string, stdout, stderr io.ReadCloser, emit 
 		decode = codex.parseLine
 	case "pi":
 		// Keep Pi's state for the full turn to distinguish transient and terminal errors.
-		decode = pi.parseLine
+		decode, payload = pi.parseLine, piPayload
 	case "agy":
 		decode = agy.parseLine
 	default:

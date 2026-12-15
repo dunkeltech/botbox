@@ -18,6 +18,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/dunkeltech/botbox/backend/internal/chatattachments"
 	agentv1 "github.com/dunkeltech/botbox/backend/internal/gen/proto/agent/v1"
 )
 
@@ -379,6 +380,122 @@ func (s *Server) WriteFile(ctx context.Context, req *agentv1.WriteFileRequest) (
 		Path:      ToVirtualHomePath(s.homeDir, resolvedPath),
 		SizeBytes: int64(len(req.Content)),
 	}, nil
+}
+
+// StageAttachment writes a validated chat image attachment under /home/bot/.botbox/attachments.
+func (s *Server) StageAttachment(ctx context.Context, req *agentv1.StageAttachmentRequest) (*agentv1.StageAttachmentResponse, error) {
+	if err := checkRPCContext(ctx, "stage_attachment"); err != nil {
+		return nil, err
+	}
+	if req == nil || !validStagedAttachmentName(req.Filename) {
+		return nil, status.Error(codes.InvalidArgument, "valid attachment filename is required")
+	}
+	if len(req.Content) > chatattachments.MaxAttachmentBytes {
+		return nil, status.Errorf(codes.InvalidArgument, "attachment exceeds %d bytes", chatattachments.MaxAttachmentBytes)
+	}
+	if _, err := chatattachments.DetectAndInspect(req.Content); err != nil {
+		return nil, status.Error(codes.InvalidArgument, "invalid image attachment payload")
+	}
+
+	resolvedPath, err := ResolveHomePath(s.homeDir, filepath.Join(chatattachments.StagedRelDir, req.Filename))
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Dir(resolvedPath)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return nil, status.Errorf(codes.Internal, "create attachment directory: %v", err)
+	}
+	tmp, err := os.CreateTemp(dir, ".stage-*")
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "create temp attachment: %v", err)
+	}
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if _, err := tmp.Write(req.Content); err != nil {
+		_ = tmp.Close()
+		return nil, status.Errorf(codes.Internal, "write temp attachment: %v", err)
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return nil, status.Errorf(codes.Internal, "chmod temp attachment: %v", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return nil, status.Errorf(codes.Internal, "close temp attachment: %v", err)
+	}
+	if err := os.Rename(tmpName, resolvedPath); err != nil {
+		return nil, status.Errorf(codes.Internal, "publish attachment: %v", err)
+	}
+	cleanup = false
+
+	return &agentv1.StageAttachmentResponse{
+		Path:      ToVirtualHomePath(s.homeDir, resolvedPath),
+		SizeBytes: int64(len(req.Content)),
+	}, nil
+}
+
+// ReadImageFile reads and validates an image file up to MaxAttachmentBytes strictly under /home/bot.
+func (s *Server) ReadImageFile(ctx context.Context, req *agentv1.ReadImageFileRequest) (*agentv1.ReadImageFileResponse, error) {
+	if err := checkRPCContext(ctx, "read_image_file"); err != nil {
+		return nil, err
+	}
+	if req == nil || strings.TrimSpace(req.Path) == "" {
+		return nil, status.Error(codes.InvalidArgument, "image file path is required")
+	}
+	resolvedPath, err := ResolveHomePath(s.homeDir, req.Path)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(resolvedPath)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, status.Error(codes.NotFound, "file not found")
+		}
+		return nil, status.Errorf(codes.Internal, "stat image file: %v", err)
+	}
+	if info.IsDir() {
+		return nil, status.Error(codes.InvalidArgument, "cannot read a directory")
+	}
+	if info.Size() > chatattachments.MaxAttachmentBytes {
+		return nil, status.Errorf(codes.ResourceExhausted, "image exceeds %d bytes", chatattachments.MaxAttachmentBytes)
+	}
+	//nolint:gosec // resolvedPath is strictly confined under sandbox homeDir by ResolveHomePath
+	data, err := os.ReadFile(resolvedPath)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "read image file: %v", err)
+	}
+	imgInfo, err := chatattachments.DetectAndInspect(data)
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, "file is not a supported image")
+	}
+	return &agentv1.ReadImageFileResponse{
+		Path:      ToVirtualHomePath(s.homeDir, resolvedPath),
+		Content:   data,
+		MimeType:  imgInfo.MIME,
+		SizeBytes: int64(len(data)),
+	}, nil
+}
+
+func validStagedAttachmentName(name string) bool {
+	if name == "" || len(name) > 128 || strings.ContainsAny(name, `/\`) || strings.ContainsRune(name, 0) || name == "." || name == ".." {
+		return false
+	}
+	ext := strings.ToLower(filepath.Ext(name))
+	switch ext {
+	case ".png", ".jpg", ".jpeg", ".webp", ".gif":
+	default:
+		return false
+	}
+	for _, r := range name {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '-' && r != '_' && r != '.' {
+			return false
+		}
+	}
+	return true
 }
 
 func sanitizedSandboxEnv(homeDir string) []string {

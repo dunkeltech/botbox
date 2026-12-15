@@ -237,6 +237,54 @@ export async function requestBlob(
   return response.blob();
 }
 
+/** Uploads a single multipart image attachment draft with CSRF and 401 refresh support. */
+export async function uploadChatAttachment(
+  path: string,
+  file: File,
+  signal?: AbortSignal,
+): Promise<components['schemas']['ChatAttachment']> {
+  const send = () => {
+    const form = new FormData();
+    form.append('file', file, file.name || 'image');
+    const headers = new Headers();
+    headers.set('X-BotBox-CSRF', '1');
+    if (accessToken) {
+      headers.set('Authorization', `Bearer ${accessToken}`);
+    }
+    return fetch(path, {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+      signal,
+      body: form,
+    });
+  };
+
+  let response = await send();
+  if (response.status === 401) {
+    try {
+      const refreshed = await refreshSession();
+      sessionCallbacks.onRefreshed?.(refreshed);
+      response = await send();
+    } catch {
+      accessToken = null;
+      sessionCallbacks.onCleared?.();
+      throw await readError(response);
+    }
+  }
+
+  if (!response.ok) {
+    throw await readError(response);
+  }
+
+  return (await response.json()) as components['schemas']['ChatAttachment'];
+}
+
+/** Deletes an unattached draft chat image upload. */
+export function deleteChatAttachment(path: string): Promise<void> {
+  return requestJson<void>(path, { method: 'DELETE' });
+}
+
 /**
  * Checks whether first-run setup is still pending.
  * Returns { setupRequired: false } when setup is already completed (HTTP 404).

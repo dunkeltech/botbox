@@ -391,6 +391,9 @@ func runMaintenanceLoops(
 				if err == nil && expired > 0 && logger != nil {
 					logger.Info("expired stale running turns", "count", expired)
 				}
+				if _, draftErr := rt.ReapExpiredDraftAttachments(passCtx); draftErr != nil && err == nil {
+					err = draftErr
+				}
 				return err
 			}, logger)
 		}()

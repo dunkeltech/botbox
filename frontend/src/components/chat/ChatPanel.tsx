@@ -42,6 +42,7 @@ import {
   type DirectMessageDraftStore,
 } from '@/components/chat/DirectMessageComposer';
 import { LiveToolStatusBar } from '@/components/chat/LiveToolStatusBar';
+import { MessageAttachments } from '@/components/chat/MessageAttachments';
 import { StopTurnButton } from '@/components/chat/StopTurnButton';
 import { ToolCallsSidebar } from '@/components/chat/ToolCallsSidebar';
 import { ToolImage } from '@/components/chat/ToolImage';
@@ -532,7 +533,18 @@ export function ChatPanel({
         >
           <span className="sr-only">{t('you')}</span>
           <div className="max-w-[88%] rounded-[14px_14px_4px_14px] bg-dark px-3.5 py-2.5 text-[14px] leading-[1.5] text-paper">
-            <MarkdownMessage content={message.content} tone="dark" />
+            {message.content ? (
+              <MarkdownMessage content={message.content} tone="dark" />
+            ) : null}
+            <MessageAttachments
+              attachments={message.attachments}
+              basePath={
+                conversationId
+                  ? `${base}/conversations/${conversationId}/attachments`
+                  : undefined
+              }
+              tone="dark"
+            />
           </div>
           <ChatTimestamp
             iso={message.createdAt}
@@ -575,9 +587,20 @@ export function ChatPanel({
               className="text-[12px] text-muted"
             />
           </div>
-          <MarkdownMessage
-            content={message.content || t('toolCall')}
-            className="mt-0.5 text-[15px] leading-[1.55] text-ink"
+          {message.content ||
+          !(message.attachments && message.attachments.length > 0) ? (
+            <MarkdownMessage
+              content={message.content || t('toolCall')}
+              className="mt-0.5 text-[15px] leading-[1.55] text-ink"
+            />
+          ) : null}
+          <MessageAttachments
+            attachments={message.attachments}
+            basePath={
+              conversationId
+                ? `${base}/conversations/${conversationId}/attachments`
+                : undefined
+            }
           />
           {attachedTurn ? (
             <ChatTurnToolChip
@@ -873,14 +896,23 @@ export function ChatPanel({
           (selectedConversationId === undefined || Boolean(conversationId))
         }
         showPrivacyHint={isSlack}
+        attachmentsBasePath={
+          conversationId
+            ? `${base}/conversations/${conversationId}/attachments`
+            : undefined
+        }
         postMessage={
           conversationId
-            ? (content) =>
+            ? (content, attachmentIds) =>
                 requestJson(
                   `${base}/conversations/${conversationId}/messages`,
                   {
                     method: 'POST',
-                    body: { id: crypto.randomUUID(), content },
+                    body: {
+                      id: crypto.randomUUID(),
+                      content,
+                      ...(attachmentIds?.length ? { attachmentIds } : {}),
+                    },
                   },
                 )
             : undefined

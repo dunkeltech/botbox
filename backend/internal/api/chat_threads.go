@@ -120,14 +120,14 @@ func (s *server) threadSummaries(ctx context.Context, workspaceID, conversationI
 	return out, nil
 }
 
-func (s *server) sendThreadReply(w http.ResponseWriter, r *http.Request, workspaceID, conversationID, senderID, directBotID pgtype.UUID, req apigen.SendChatMessageRequest) {
+func (s *server) sendThreadReply(w http.ResponseWriter, r *http.Request, workspaceID, conversationID, senderID, directBotID pgtype.UUID, req apigen.SendChatMessageRequest, attachmentIDs []uuid.UUID) {
 	if *req.ThreadRootId == uuid.Nil {
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "invalid thread identifier")
 		return
 	}
 	ctx := r.Context()
 	messageID, rootID := toPGUUID(req.Id), toPGUUID(*req.ThreadRootId)
-	if s.replayThreadReply(w, r, workspaceID, conversationID, senderID, messageID, rootID, req.Content) {
+	if s.replayThreadReply(w, r, workspaceID, conversationID, senderID, messageID, rootID, req.Content, attachmentIDs) {
 		return
 	}
 	if !s.chatRL.Allow(fromPGUUID(workspaceID).String() + "/" + fromPGUUID(senderID).String()) {
@@ -151,9 +151,18 @@ func (s *server) sendThreadReply(w http.ResponseWriter, r *http.Request, workspa
 	})
 	if isUniqueViolation(err) {
 		_ = tx.Rollback(ctx)
-		if !s.replayThreadReply(w, r, workspaceID, conversationID, senderID, messageID, rootID, req.Content) {
+		if !s.replayThreadReply(w, r, workspaceID, conversationID, senderID, messageID, rootID, req.Content, attachmentIDs) {
 			writeError(w, s.logger, http.StatusConflict, "chat.id_conflict", "message id already used")
 		}
+		return
+	}
+	if err != nil {
+		s.chatFailure(w)
+		return
+	}
+	atts, err := bindUserMessageAttachments(ctx, q, workspaceID, conversationID, senderID, msg.ID, attachmentIDs)
+	if errors.Is(err, errInvalidMessageAttachment) {
+		writeError(w, s.logger, http.StatusBadRequest, "attachment.invalid", err.Error())
 		return
 	}
 	if err != nil {
@@ -167,10 +176,14 @@ func (s *server) sendThreadReply(w http.ResponseWriter, r *http.Request, workspa
 		s.chatFailure(w)
 		return
 	}
-	writeJSON(w, s.logger, http.StatusAccepted, chatMessage(msg))
+	out := chatMessage(msg)
+	if len(atts) > 0 {
+		out.Attachments = &atts
+	}
+	writeJSON(w, s.logger, http.StatusAccepted, out)
 }
 
-func (s *server) replayThreadReply(w http.ResponseWriter, r *http.Request, workspaceID, conversationID, senderID, messageID, rootID pgtype.UUID, content string) bool {
+func (s *server) replayThreadReply(w http.ResponseWriter, r *http.Request, workspaceID, conversationID, senderID, messageID, rootID pgtype.UUID, content string, attachmentIDs []uuid.UUID) bool {
 	previous, found, ok := s.existingChatMessage(w, r, workspaceID, messageID)
 	if !ok {
 		return true
@@ -180,9 +193,22 @@ func (s *server) replayThreadReply(w http.ResponseWriter, r *http.Request, works
 	}
 	if previous.ConversationID != conversationID || previous.SenderUserID != senderID || previous.ThreadRootID != rootID || previous.Content != content {
 		writeError(w, s.logger, http.StatusConflict, "chat.id_conflict", "message id already used")
-	} else {
-		writeJSON(w, s.logger, http.StatusAccepted, chatMessage(previous))
+		return true
 	}
+	atts, matched, attErr := attachmentsMatchIDs(r.Context(), s.queries, workspaceID, conversationID, previous.ID, attachmentIDs)
+	if attErr != nil {
+		s.chatFailure(w)
+		return true
+	}
+	if !matched {
+		writeError(w, s.logger, http.StatusConflict, "chat.id_conflict", "message id already used")
+		return true
+	}
+	out := chatMessage(previous)
+	if len(atts) > 0 {
+		out.Attachments = &atts
+	}
+	writeJSON(w, s.logger, http.StatusAccepted, out)
 	return true
 }
 
