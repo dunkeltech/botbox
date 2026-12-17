@@ -3,6 +3,7 @@
 package llmproxy_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -233,5 +234,59 @@ func TestOpenAICompatibleStreamStopsOnCancellation(t *testing.T) {
 	<-done
 	if len(settled) != 1 || settled[0].Known {
 		t.Fatalf("canceled stream must settle as unknown usage: %+v", settled)
+	}
+}
+
+type doneSpyRecorder struct {
+	*httptest.ResponseRecorder
+	onDone func()
+}
+
+func (r *doneSpyRecorder) Write(p []byte) (int, error) {
+	n, err := r.ResponseRecorder.Write(p)
+	if r.onDone != nil && bytes.Contains(r.Body.Bytes(), []byte("data: [DONE]")) {
+		r.onDone()
+		r.onDone = nil
+	}
+	return n, err
+}
+
+func TestOpenAICompatibleStreamDisconnectAfterDoneKeepsKnownUsage(t *testing.T) {
+	doneWritten := make(chan struct{})
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprint(w,
+			"data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n"+
+				"data: {\"usage\":{\"prompt_tokens\":120,\"completion_tokens\":8}}\n\n"+
+				"data: [DONE]\n\n",
+		)
+		w.(http.Flusher).Flush()
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+	var settled []llmproxy.Usage
+	handler := endpointHandler(t, &llmproxy.SecretConfig{UpstreamURL: srv.URL + "/v1", AuthKind: llmproxy.AuthKindNone}, endpointClient(), &settled)
+	ctx, cancel := context.WithCancel(context.Background())
+	req := httptest.NewRequest(http.MethodPost, "/llm/openai-compatible/chat/completions", strings.NewReader(endpointChatBody)).WithContext(ctx)
+	rec := &doneSpyRecorder{
+		ResponseRecorder: httptest.NewRecorder(),
+		onDone:           func() { close(doneWritten) },
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		handler.ServeHTTP(rec, req)
+	}()
+	<-doneWritten
+	// Cancel after the proxy forwarded data: [DONE], before upstream closes EOF.
+	cancel()
+	<-done
+	if len(settled) != 1 || !settled[0].Known || settled[0].Interrupted || settled[0].InputTokens != 120 || settled[0].OutputTokens != 8 {
+		t.Fatalf("post-DONE disconnect should keep known usage: %+v", settled)
 	}
 }

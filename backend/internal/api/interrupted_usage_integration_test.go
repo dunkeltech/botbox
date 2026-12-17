@@ -106,8 +106,8 @@ func (f *interruptedUsageFixture) usage(t *testing.T) usageRow {
 	return row
 }
 
-// A stream cut before the final usage report is charged from an estimate and
-// no longer blocks the bot. Admins still see it and can correct it (ADR-0063).
+// A stream cut before the final usage report is charged from an estimate,
+// blocks nothing, and does not require manual reconciliation.
 func TestInterruptedStreamIsChargedFromEstimate(t *testing.T) {
 	t.Parallel()
 	f := newInterruptedUsageFixture(t, 1_000_000)
@@ -130,46 +130,13 @@ func TestInterruptedStreamIsChargedFromEstimate(t *testing.T) {
 	r := f.h.request(http.MethodGet, listPath, nil, f.owner.AccessToken, nil, false)
 	var rows []apigen.UnresolvedSubscriptionUsage
 	r.decode(t, &rows)
-	if len(rows) != 1 || !rows[0].Estimated || rows[0].RequestId != row.requestID || rows[0].BillingKind != apigen.Metered ||
-		rows[0].InputTokens != row.input || rows[0].OutputTokens != row.output || rows[0].CacheTokens != 0 {
-		t.Fatalf("estimated rows: %+v", rows)
+	if len(rows) != 0 {
+		t.Fatalf("estimated row unexpectedly listed in unresolved usage: %+v", rows)
 	}
-
 	settlePath := f.base + "/subscription-usage/" + row.requestID.String() + "/reconcile"
 	correction := apigen.ReconcileSubscriptionUsageRequest{Provider: apigen.Openai, Basis: apigen.ProviderReport, InputTokens: 30, OutputTokens: 4, CacheTokens: 10}
-	member, _ := f.h.inviteAndAcceptNewUser(f.owner.AccessToken, f.ws, "member@example.com", "member", "Member", "CorrectHorse123!")
-	for _, tc := range []struct {
-		name, token string
-		status      int
-	}{
-		{"unauthenticated", "", http.StatusUnauthorized},
-		{"member", member.AccessToken, http.StatusForbidden},
-	} {
-		if r = f.h.request(http.MethodPost, settlePath, correction, tc.token, nil, true); r.status != tc.status {
-			t.Fatalf("%s correction: %d %s", tc.name, r.status, r.body)
-		}
-	}
-	other := f.h.request(http.MethodPost, "/api/workspaces", map[string]any{"name": "Other", "slug": "other"}, f.owner.AccessToken, nil, true)
-	var otherWS apigen.WorkspaceSummary
-	other.decode(t, &otherWS)
-	crossPath := "/api/workspaces/" + otherWS.Id.String() + "/subscription-usage/" + row.requestID.String() + "/reconcile"
-	if r = f.h.request(http.MethodPost, crossPath, correction, f.owner.AccessToken, nil, true); r.status != http.StatusNotFound {
-		t.Fatalf("cross-workspace correction: %d %s", r.status, r.body)
-	}
-	if r = f.h.request(http.MethodPost, settlePath, correction, f.owner.AccessToken, nil, true); r.status != http.StatusNoContent {
-		t.Fatalf("correction: %d %s", r.status, r.body)
-	}
-	row = f.usage(t)
-	if row.estimated || !row.known.Bool || row.input != 30 || row.output != 4 || row.cache != 10 || row.cost.Int64 != 34 {
-		t.Fatalf("corrected usage: %+v", row)
-	}
-	r = f.h.request(http.MethodGet, listPath, nil, f.owner.AccessToken, nil, false)
-	r.decode(t, &rows)
-	if len(rows) != 0 {
-		t.Fatalf("corrected row still listed: %+v", rows)
-	}
 	if r = f.h.request(http.MethodPost, settlePath, correction, f.owner.AccessToken, nil, true); r.status != http.StatusNotFound {
-		t.Fatalf("repeat correction: %d %s", r.status, r.body)
+		t.Fatalf("reconcile estimated row status=%d body=%s", r.status, r.body)
 	}
 }
 
