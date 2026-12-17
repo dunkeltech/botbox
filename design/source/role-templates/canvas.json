@@ -1,0 +1,80 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-17T18:32:15Z"
+ },
+ "title": "bot.Box role templates",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [
+  {
+   "id": "screens",
+   "name": "Screens"
+  },
+  {
+   "id": "components",
+   "name": "Components"
+  }
+ ],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 960,
+   "title": "Role templates",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Assign.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 960,
+   "title": "Assign a template to bots",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Bot.dc.html": {
+   "x": 0,
+   "y": 1080,
+   "w": 1440,
+   "h": 1230,
+   "title": "Bot settings \u00b7 role from a template",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BotOwn.dc.html": {
+   "x": 1520,
+   "y": 1080,
+   "w": 1440,
+   "h": 1230,
+   "title": "Bot settings \u00b7 own text, save as template",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Avatar.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 120,
+   "h": 120,
+   "title": "Avatar (component)",
+   "page": "components"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Assign.dc.html",
+  "Bot.dc.html",
+  "BotOwn.dc.html",
+  "Avatar.dc.html"
+ ],
+ "notes": {},
+ "designSystems": []
+}
