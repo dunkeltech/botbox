@@ -1,0 +1,130 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-17T20:00:00Z"
+ },
+ "title": "bot.Box build lines",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [
+  {
+   "id": "screens",
+   "name": "Screens"
+  },
+  {
+   "id": "components",
+   "name": "Components"
+  }
+ ],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1060,
+   "title": "Wizard 1 \u00b7 Basics",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WizardTeam.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1390,
+   "title": "Wizard 2 \u00b7 Team",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WizardWorkflow.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1560,
+   "title": "Wizard 3 \u00b7 Steps and gates",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WizardStart.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1350,
+   "title": "Wizard 4 \u00b7 Issue and start",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Run.dc.html": {
+   "x": 0,
+   "y": 2000,
+   "w": 1440,
+   "h": 1610,
+   "title": "A running build",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Chat.dc.html": {
+   "x": 1520,
+   "y": 2000,
+   "w": 1440,
+   "h": 1400,
+   "title": "Chat of a build line",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Builds.dc.html": {
+   "x": 3040,
+   "y": 2000,
+   "w": 1440,
+   "h": 820,
+   "title": "Build lines overview",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Avatar.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 120,
+   "h": 120,
+   "title": "Avatar (component)",
+   "page": "components"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "WizardTeam.dc.html",
+  "WizardWorkflow.dc.html",
+  "WizardStart.dc.html",
+  "Run.dc.html",
+  "Chat.dc.html",
+  "Builds.dc.html",
+  "Avatar.dc.html"
+ ],
+ "notes": {
+  "t1": {
+   "x": 0,
+   "y": -260,
+   "text": "Set up a build line",
+   "kind": "title1",
+   "maxW": 6000,
+   "page": "screens"
+  },
+  "t2": {
+   "x": 0,
+   "y": 1740,
+   "text": "Watch it work",
+   "kind": "title1",
+   "maxW": 4480,
+   "page": "screens"
+  }
+ },
+ "designSystems": []
+}
