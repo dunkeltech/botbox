@@ -1,13 +1,13 @@
 -- name: InsertGroup :one
 -- The client supplies the id so a replay of the same create is idempotent (ADR-0015).
 INSERT INTO conversations(
-    id, workspace_id, type, name, goal, lead_bot_id, bot_talk, turn_limit,
+    id, workspace_id, type, name, goal, lead_bot_id, bot_talk, turn_limit, handoff_limit,
     answer_policy, ask_before, budget_limit_micros
-) VALUES ($1, $2, 'group', $3, $4, $5, $6, $7, $8, $9, $10)
+) VALUES ($1, $2, 'group', $3, $4, $5, $6, $7, $8, $9, $10, $11)
 RETURNING *;
 
 -- name: GetGroupForMember :one
-SELECT c.id, c.workspace_id, c.name, c.goal, c.lead_bot_id, c.bot_talk, c.turn_limit,
+SELECT c.id, c.workspace_id, c.name, c.goal, c.lead_bot_id, c.bot_talk, c.turn_limit, c.handoff_limit,
        c.answer_policy, c.ask_before, c.budget_limit_micros, c.turns_since_human,
        c.paused, c.pause_reason, c.summary, c.rr_index, m.last_read_position,
        (SELECT count(*) FROM messages msg
@@ -21,7 +21,7 @@ JOIN conversation_members m
 WHERE c.workspace_id = $1 AND c.id = $2 AND c.type = 'group';
 
 -- name: ListGroupsForMember :many
-SELECT c.id, c.workspace_id, c.name, c.goal, c.lead_bot_id, c.bot_talk, c.turn_limit,
+SELECT c.id, c.workspace_id, c.name, c.goal, c.lead_bot_id, c.bot_talk, c.turn_limit, c.handoff_limit,
        c.answer_policy, c.ask_before, c.budget_limit_micros, c.turns_since_human,
        c.paused, c.pause_reason, c.summary, c.rr_index, m.last_read_position,
        (SELECT count(*) FROM messages msg
@@ -62,8 +62,8 @@ ORDER BY m.member_type, display_name;
 
 -- name: UpdateGroupSettings :execrows
 UPDATE conversations
-SET name = $3, goal = $4, lead_bot_id = $5, bot_talk = $6, turn_limit = $7,
-    answer_policy = $8, ask_before = $9, budget_limit_micros = $10
+SET name = $3, goal = $4, lead_bot_id = $5, bot_talk = $6, turn_limit = $7, handoff_limit = $8,
+    answer_policy = $9, ask_before = $10, budget_limit_micros = $11
 WHERE workspace_id = $1 AND id = $2 AND type = 'group';
 
 -- name: GetGroup :one
@@ -113,11 +113,16 @@ SET turns_since_human = turns_since_human + 1
 WHERE workspace_id = $1 AND id = $2 AND type = 'group';
 
 -- name: ListRecentGroupBotSpeakers :many
-SELECT sender_bot_id FROM messages
-WHERE workspace_id = $1 AND conversation_id = $2
-  AND sender_type = 'bot' AND kind = 'text' AND sender_bot_id IS NOT NULL AND thread_root_id IS NULL
-ORDER BY position DESC
-LIMIT 4;
+SELECT m.sender_bot_id FROM messages m
+WHERE m.workspace_id = $1 AND m.conversation_id = $2
+  AND m.sender_type = 'bot' AND m.kind = 'text' AND m.sender_bot_id IS NOT NULL AND m.thread_root_id IS NULL
+  AND m.position > COALESCE((
+      SELECT max(h.position) FROM messages h
+      WHERE h.workspace_id = $1 AND h.conversation_id = $2
+        AND h.sender_type = 'user' AND h.kind = 'text' AND h.thread_root_id IS NULL
+  ), 0)
+ORDER BY m.position DESC
+LIMIT sqlc.arg(speaker_limit)::int;
 
 -- name: ListGroupTranscript :many
 SELECT id, position, sender_type, sender_user_id, sender_bot_id, content, kind

@@ -136,6 +136,10 @@ func TestPhase6GroupConversationAPI(t *testing.T) {
 	}
 	limit := newGroupBody(uuid.New(), "Ok", atlas.Id, []any{groupBot(atlas.Id, "lead")})
 	limit["turnLimit"] = 0
+	negHandoff := newGroupBody(uuid.New(), "Ok", atlas.Id, []any{groupBot(atlas.Id, "lead")})
+	negHandoff["handoffLimit"] = -1
+	bigHandoff := newGroupBody(uuid.New(), "Ok", atlas.Id, []any{groupBot(atlas.Id, "lead")})
+	bigHandoff["handoffLimit"] = 101
 	policy := newGroupBody(uuid.New(), "Ok", atlas.Id, []any{groupBot(atlas.Id, "lead")})
 	policy["answerPolicy"] = "everyone"
 	goal := newGroupBody(uuid.New(), "Ok", atlas.Id, []any{groupBot(atlas.Id, "lead")})
@@ -146,7 +150,7 @@ func TestPhase6GroupConversationAPI(t *testing.T) {
 	budget["budgetLimitMicros"] = 0
 	shape := newGroupBody(uuid.New(), "Ok", atlas.Id, []any{groupBot(atlas.Id, "lead")})
 	shape["askBefore"] = map[string]any{"kind": "new_host"}
-	for _, bad := range []map[string]any{limit, policy, goal, custom, budget, shape} {
+	for _, bad := range []map[string]any{limit, negHandoff, bigHandoff, policy, goal, custom, budget, shape} {
 		if r := h.request(http.MethodPost, base+"/groups", bad, owner.AccessToken, nil, true); r.status != http.StatusBadRequest {
 			t.Fatalf("invalid settings=%d %s", r.status, r.body)
 		}

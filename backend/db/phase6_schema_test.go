@@ -62,6 +62,15 @@ func TestPhase6GroupSchema(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE conversations SET turn_limit=0 WHERE id=$1`, group); err == nil || !isCode(err, "23514") {
 		t.Fatalf("turn limit err=%v", err)
 	}
+	if _, err := pool.Exec(ctx, `UPDATE conversations SET handoff_limit=-1 WHERE id=$1`, group); err == nil || !isCode(err, "23514") {
+		t.Fatalf("negative handoff limit err=%v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE conversations SET handoff_limit=101 WHERE id=$1`, group); err == nil || !isCode(err, "23514") {
+		t.Fatalf("oversized handoff limit err=%v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE conversations SET handoff_limit=0 WHERE id=$1`, group); err != nil {
+		t.Fatalf("zero handoff limit err=%v", err)
+	}
 	if _, err := pool.Exec(ctx, `UPDATE conversation_members SET notify='shout' WHERE conversation_id=$1 AND member_id=$2`, group, user); err == nil || !isCode(err, "23514") {
 		t.Fatalf("notify err=%v", err)
 	}

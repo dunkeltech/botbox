@@ -299,6 +299,7 @@ type Conversation struct {
 	RrIndex           int32              `json:"rr_index"`
 	IsDefaultDm       bool               `json:"is_default_dm"`
 	ChatInstructions  pgtype.Text        `json:"chat_instructions"`
+	HandoffLimit      int32              `json:"handoff_limit"`
 }
 
 type ConversationMember struct {

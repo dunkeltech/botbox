@@ -21,6 +21,7 @@ type SandboxHTTPGrant = components['schemas']['SandboxHTTPGrant'];
 type Approval = components['schemas']['Approval'];
 
 const PRESET_TURNS = [10, 20, 50];
+const PRESET_HANDOFFS = [3, 6, 10, 20];
 
 function statusKey(
   status: BotStatus,
@@ -75,6 +76,7 @@ export function GroupDetails({
   onPatch: (patch: {
     botTalk?: boolean;
     turnLimit?: number;
+    handoffLimit?: number;
     answerPolicy?: Policy;
     askBefore?: AskBefore[];
   }) => void;
@@ -84,6 +86,11 @@ export function GroupDetails({
   const turnOptions = PRESET_TURNS.includes(group.turnLimit)
     ? PRESET_TURNS
     : [...PRESET_TURNS, group.turnLimit].sort((a, b) => a - b);
+  const handoffNumericOptions =
+    group.handoffLimit === 0 || PRESET_HANDOFFS.includes(group.handoffLimit)
+      ? PRESET_HANDOFFS
+      : [...PRESET_HANDOFFS, group.handoffLimit].sort((a, b) => a - b);
+  const handoffOptions = [...handoffNumericOptions, 0];
   const botMembers = group.members.filter((member) => member.type === 'bot');
   const groupBotIds = new Set(botMembers.map((member) => member.id));
   const relevantGrants = sandboxGrants.filter(
@@ -212,6 +219,29 @@ export function GroupDetails({
           <p className="text-[14px]">
             <span className="font-bold">{t('turnLimit')}</span>
             {` · ${t('turns', { count: group.turnLimit })}`}
+          </p>
+        )}
+        {canEdit ? (
+          <label className="flex flex-col gap-1.5 text-[14px] font-bold">
+            {t('handoffLimit')}
+            <select
+              className="min-h-11 rounded-sm border-[1.5px] border-line-strong bg-paper px-3 text-[15px] font-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green"
+              value={String(group.handoffLimit)}
+              onChange={(event) =>
+                onPatch({ handoffLimit: Number(event.target.value) })
+              }
+            >
+              {handoffOptions.map((count) => (
+                <option key={count} value={count}>
+                  {count === 0 ? t('handoffsOff') : t('handoffs', { count })}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <p className="text-[14px]">
+            <span className="font-bold">{t('handoffLimit')}</span>
+            {` · ${group.handoffLimit === 0 ? t('handoffsOff') : t('handoffs', { count: group.handoffLimit })}`}
           </p>
         )}
         {canEdit ? (

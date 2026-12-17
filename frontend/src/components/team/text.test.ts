@@ -45,6 +45,7 @@ describe('team text helpers', () => {
       leadBotId: 'bot-1',
       botTalk: false,
       turnLimit: 20,
+      handoffLimit: 3,
       answerPolicy: 'mentioned_else_lead',
       askBefore: [{ kind: 'custom', label: 'ship the release' }],
       budgetLimitMicros: 100,
@@ -66,6 +67,8 @@ describe('team text helpers', () => {
     ]);
     expect(body.budgetLimitMicros).toBe(100);
     expect(body.turnLimit).toBe(20);
+    expect(body.handoffLimit).toBe(3);
+    expect(groupSettingsBody(group, { handoffLimit: 0 }).handoffLimit).toBe(0);
   });
 
   it('marks broadcast mentions but ignores longer words and email addresses', () => {

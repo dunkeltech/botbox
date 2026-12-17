@@ -69,6 +69,7 @@ type Request struct {
 	Policy            AnswerPolicy
 	LeadBotID         uuid.UUID
 	TurnLimit         int
+	HandoffLimit      int
 	TurnsSinceHuman   int
 	RoundIndex        int
 	Paused            bool
@@ -109,6 +110,7 @@ type ContextInput struct {
 	Members       []Member
 	BotTalk       bool
 	TurnLimit     int
+	HandoffLimit  int
 	Policy        AnswerPolicy
 	AskBefore     []AskRule
 	Summary       string
@@ -249,7 +251,7 @@ func Route(req Request) Plan {
 			return plan
 		}
 		selected := inputRecipients(req, inputNames)
-		if pingPong(req.RecentBotSpeakers, selected) {
+		if pingPong(req.RecentBotSpeakers, selected, req.HandoffLimit) {
 			plan.Pause = true
 			plan.Reason = PauseLoop
 			return plan
@@ -291,7 +293,7 @@ func BuildContextSized(in ContextInput) (string, ContextSizes) {
 			fmt.Fprintf(&identity, "Group lead: %s.\n", member.Name)
 		}
 	}
-	rulesLine := fmt.Sprintf("Rules: bot_talk=%t turn_limit=%d answer_policy=%s\n", in.BotTalk, in.TurnLimit, in.Policy)
+	rulesLine := fmt.Sprintf("Rules: bot_talk=%t turn_limit=%d handoff_limit=%d answer_policy=%s\n", in.BotTalk, in.TurnLimit, in.HandoffLimit, in.Policy)
 	header, headerTrimmed := buildRosterHeader(identity.String(), rulesLine, in)
 	return boundedContext(header, headerTrimmed, in)
 }
@@ -618,16 +620,33 @@ func contains(ids []uuid.UUID, id uuid.UUID) bool {
 	return false
 }
 
-func pingPong(recent, next []uuid.UUID) bool {
-	if len(next) == 0 || len(recent) < 4 {
+func pingPong(recent, next []uuid.UUID, limit int) bool {
+	if len(next) == 0 || limit <= 0 {
 		return false
 	}
-	n := len(recent)
-	a, b := recent[n-4], recent[n-3]
-	if a == b || recent[n-2] != a || recent[n-1] != b {
+	need := limit + 1
+	if len(recent) < need {
 		return false
 	}
-	return next[0] == a
+	tail := recent[len(recent)-need:]
+	a, b := tail[0], tail[1]
+	if a == b {
+		return false
+	}
+	for i := 2; i < len(tail); i++ {
+		expected := a
+		if i%2 == 1 {
+			expected = b
+		}
+		if tail[i] != expected {
+			return false
+		}
+	}
+	expectedNext := a
+	if len(tail)%2 == 1 {
+		expectedNext = b
+	}
+	return next[0] == expectedNext
 }
 
 func hasPrefixFold(s, prefix string) bool {

@@ -26,10 +26,11 @@ import (
 )
 
 const (
-	maxGroupMembers   = 50
-	maxAskBeforeRules = 20
-	maxAskLabelRunes  = 200
-	maxGroupBudget    = 1_000_000_000_000
+	maxGroupMembers          = 50
+	maxAskBeforeRules        = 20
+	maxAskLabelRunes         = 200
+	maxGroupBudget           = 1_000_000_000_000
+	defaultGroupHandoffLimit = 3
 )
 
 // storedAskRule is the canonical ask-before object. Label is always present so
@@ -46,15 +47,16 @@ type groupMemberSpec struct {
 }
 
 type groupSpec struct {
-	name      string
-	goal      string
-	lead      pgtype.UUID
-	botTalk   bool
-	turnLimit int32
-	policy    string
-	askBefore []byte
-	budget    *int64
-	members   []groupMemberSpec
+	name         string
+	goal         string
+	lead         pgtype.UUID
+	botTalk      bool
+	turnLimit    int32
+	handoffLimit int32
+	policy       string
+	askBefore    []byte
+	budget       *int64
+	members      []groupMemberSpec
 }
 
 func (s *server) handleListGroups(w http.ResponseWriter, r *http.Request) {
@@ -97,9 +99,13 @@ func (s *server) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "group id is required")
 		return
 	}
+	handoffLimit := defaultGroupHandoffLimit
+	if req.HandoffLimit != nil {
+		handoffLimit = *req.HandoffLimit
+	}
 	spec, ok := s.parseGroupSpec(w, r, ws.ID, claims.Subject, groupBody{
 		name: req.Name, goal: req.Goal, lead: &req.LeadBotId, botTalk: req.BotTalk,
-		turnLimit: req.TurnLimit, policy: string(req.AnswerPolicy), ask: req.AskBefore,
+		turnLimit: req.TurnLimit, handoffLimit: handoffLimit, policy: string(req.AnswerPolicy), ask: req.AskBefore,
 		budget: req.BudgetLimitMicros, members: req.Members,
 	})
 	if !ok {
@@ -124,6 +130,7 @@ func (s *server) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
 		LeadBotID:         spec.lead,
 		BotTalk:           spec.botTalk,
 		TurnLimit:         spec.turnLimit,
+		HandoffLimit:      spec.handoffLimit,
 		AnswerPolicy:      spec.policy,
 		AskBefore:         spec.askBefore,
 		BudgetLimitMicros: budgetParam(spec.budget),
@@ -178,9 +185,13 @@ func (s *server) handleUpdateGroup(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, s.logger, &req) {
 		return
 	}
+	handoffLimit := int(row.HandoffLimit)
+	if req.HandoffLimit != nil {
+		handoffLimit = *req.HandoffLimit
+	}
 	spec, ok := s.parseGroupSpec(w, r, row.WorkspaceID, claims.Subject, groupBody{
 		name: req.Name, goal: req.Goal, lead: req.LeadBotId, botTalk: req.BotTalk,
-		turnLimit: req.TurnLimit, policy: string(req.AnswerPolicy), ask: req.AskBefore,
+		turnLimit: req.TurnLimit, handoffLimit: handoffLimit, policy: string(req.AnswerPolicy), ask: req.AskBefore,
 		budget: req.BudgetLimitMicros, members: req.Members, allowNoLead: !row.LeadBotID.Valid,
 	})
 	if !ok {
@@ -202,6 +213,7 @@ func (s *server) handleUpdateGroup(w http.ResponseWriter, r *http.Request) {
 		LeadBotID:         spec.lead,
 		BotTalk:           spec.botTalk,
 		TurnLimit:         spec.turnLimit,
+		HandoffLimit:      spec.handoffLimit,
 		AnswerPolicy:      spec.policy,
 		AskBefore:         spec.askBefore,
 		BudgetLimitMicros: budgetParam(spec.budget),
@@ -560,16 +572,17 @@ func (s *server) groupForMember(w http.ResponseWriter, r *http.Request, mutate b
 }
 
 type groupBody struct {
-	name        string
-	goal        *string
-	lead        *uuid.UUID
-	botTalk     bool
-	turnLimit   int
-	policy      string
-	ask         []apigen.AskBeforeRule
-	budget      *int64
-	members     []apigen.GroupMember
-	allowNoLead bool
+	name         string
+	goal         *string
+	lead         *uuid.UUID
+	botTalk      bool
+	turnLimit    int
+	handoffLimit int
+	policy       string
+	ask          []apigen.AskBeforeRule
+	budget       *int64
+	members      []apigen.GroupMember
+	allowNoLead  bool
 }
 
 func (s *server) parseGroupSpec(w http.ResponseWriter, r *http.Request, workspaceID pgtype.UUID, caller uuid.UUID, body groupBody) (groupSpec, bool) {
@@ -589,6 +602,10 @@ func (s *server) parseGroupSpec(w http.ResponseWriter, r *http.Request, workspac
 	}
 	if body.turnLimit < 1 || body.turnLimit > 100 {
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "turn limit must be 1..100")
+		return zero, false
+	}
+	if body.handoffLimit < 0 || body.handoffLimit > 100 {
+		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "handoff limit must be 0..100")
 		return zero, false
 	}
 	switch body.policy {
@@ -638,7 +655,7 @@ func (s *server) parseGroupSpec(w http.ResponseWriter, r *http.Request, workspac
 	}
 	return groupSpec{
 		name: name, goal: goal, lead: lead, botTalk: body.botTalk,
-		turnLimit: int32(body.turnLimit), policy: body.policy, askBefore: ask,
+		turnLimit: int32(body.turnLimit), handoffLimit: int32(body.handoffLimit), policy: body.policy, askBefore: ask,
 		budget: body.budget, members: members,
 	}, true
 }
@@ -790,7 +807,7 @@ func sameGroupSpec(row db.GetGroupForMemberRow, stored []db.ListGroupMemberRowsR
 	if row.Name.String != spec.name || row.Goal != spec.goal || row.LeadBotID != spec.lead {
 		return false
 	}
-	if row.BotTalk != spec.botTalk || row.TurnLimit != spec.turnLimit || row.AnswerPolicy != spec.policy {
+	if row.BotTalk != spec.botTalk || row.TurnLimit != spec.turnLimit || row.HandoffLimit != spec.handoffLimit || row.AnswerPolicy != spec.policy {
 		return false
 	}
 	if !budgetEqual(row.BudgetLimitMicros, spec.budget) || !askEqual(row.AskBefore, spec.askBefore) {
@@ -892,26 +909,27 @@ func (s *server) writeGroupStoreError(w http.ResponseWriter, err error) {
 }
 
 type groupHead struct {
-	id        pgtype.UUID
-	workspace pgtype.UUID
-	name      pgtype.Text
-	goal      string
-	lead      pgtype.UUID
-	botTalk   bool
-	turnLimit int32
-	policy    string
-	askBefore []byte
-	budget    pgtype.Int8
-	turns     int32
-	paused    bool
-	pause     string
-	unread    int64
+	id           pgtype.UUID
+	workspace    pgtype.UUID
+	name         pgtype.Text
+	goal         string
+	lead         pgtype.UUID
+	botTalk      bool
+	turnLimit    int32
+	handoffLimit int32
+	policy       string
+	askBefore    []byte
+	budget       pgtype.Int8
+	turns        int32
+	paused       bool
+	pause        string
+	unread       int64
 }
 
 func groupHeadFromGet(row db.GetGroupForMemberRow) groupHead {
 	return groupHead{
 		id: row.ID, workspace: row.WorkspaceID, name: row.Name, goal: row.Goal, lead: row.LeadBotID,
-		botTalk: row.BotTalk, turnLimit: row.TurnLimit, policy: row.AnswerPolicy, askBefore: row.AskBefore,
+		botTalk: row.BotTalk, turnLimit: row.TurnLimit, handoffLimit: row.HandoffLimit, policy: row.AnswerPolicy, askBefore: row.AskBefore,
 		budget: row.BudgetLimitMicros, turns: row.TurnsSinceHuman, paused: row.Paused, pause: row.PauseReason, unread: row.Unread,
 	}
 }
@@ -919,7 +937,7 @@ func groupHeadFromGet(row db.GetGroupForMemberRow) groupHead {
 func groupHeadFromList(row db.ListGroupsForMemberRow) groupHead {
 	return groupHead{
 		id: row.ID, workspace: row.WorkspaceID, name: row.Name, goal: row.Goal, lead: row.LeadBotID,
-		botTalk: row.BotTalk, turnLimit: row.TurnLimit, policy: row.AnswerPolicy, askBefore: row.AskBefore,
+		botTalk: row.BotTalk, turnLimit: row.TurnLimit, handoffLimit: row.HandoffLimit, policy: row.AnswerPolicy, askBefore: row.AskBefore,
 		budget: row.BudgetLimitMicros, turns: row.TurnsSinceHuman, paused: row.Paused, pause: row.PauseReason, unread: row.Unread,
 	}
 }
@@ -968,6 +986,7 @@ func (s *server) presentGroup(ctx context.Context, head groupHead) (apigen.Group
 		LeadBotId:         lead,
 		BotTalk:           head.botTalk,
 		TurnLimit:         int(head.turnLimit),
+		HandoffLimit:      int(head.handoffLimit),
 		AnswerPolicy:      apigen.GroupAnswerPolicy(head.policy),
 		AskBefore:         rules,
 		BudgetLimitMicros: budget,

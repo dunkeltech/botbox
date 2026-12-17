@@ -1774,12 +1774,14 @@ type BotMCPConfigResponse struct {
 
 // BotMCPServerPolicy defines model for BotMCPServerPolicy.
 type BotMCPServerPolicy struct {
-	AcknowledgedRevision int64                   `json:"acknowledgedRevision"`
-	AuthScheme           MCPAuthScheme           `json:"authScheme"`
-	DefaultPolicy        MCPToolPolicyMode       `json:"defaultPolicy"`
-	Enabled              bool                    `json:"enabled"`
-	EndpointUrl          string                  `json:"endpointUrl"`
-	EnforcementStatus    EgressEnforcementStatus `json:"enforcementStatus"`
+	AcknowledgedRevision int64             `json:"acknowledgedRevision"`
+	AuthScheme           MCPAuthScheme     `json:"authScheme"`
+	DefaultPolicy        MCPToolPolicyMode `json:"defaultPolicy"`
+	Enabled              bool              `json:"enabled"`
+
+	// EndpointUrl Canonical MCP server endpoint URL. Public hosts require https on port 443; local and private hosts allow http/https and custom ports.
+	EndpointUrl       string                  `json:"endpointUrl"`
+	EnforcementStatus EgressEnforcementStatus `json:"enforcementStatus"`
 
 	// HasBotSecret This bot has its own credential for the MCP server.
 	HasBotSecret bool `json:"hasBotSecret"`
@@ -2266,6 +2268,7 @@ type CreateGroupRequest struct {
 	BotTalk           bool                           `json:"botTalk"`
 	BudgetLimitMicros *int64                         `json:"budgetLimitMicros,omitempty"`
 	Goal              *string                        `json:"goal,omitempty"`
+	HandoffLimit      *int                           `json:"handoffLimit,omitempty"`
 	Id                openapi_types.UUID             `json:"id"`
 	LeadBotId         openapi_types.UUID             `json:"leadBotId"`
 	Members           []GroupMember                  `json:"members"`
@@ -2315,14 +2318,16 @@ type CreateLLMEndpointRequest struct {
 
 // CreateMCPServerRequest defines model for CreateMCPServerRequest.
 type CreateMCPServerRequest struct {
-	AuthHeaderName *string                   `json:"authHeaderName,omitempty"`
-	AuthScheme     MCPAuthScheme             `json:"authScheme"`
-	AuthUsername   *string                   `json:"authUsername,omitempty"`
-	EndpointUrl    string                    `json:"endpointUrl"`
-	Name           string                    `json:"name"`
-	SecretValue    *string                   `json:"secretValue,omitempty"`
-	Slug           string                    `json:"slug"`
-	Tools          *[]MCPToolDefinitionInput `json:"tools,omitempty"`
+	AuthHeaderName *string       `json:"authHeaderName,omitempty"`
+	AuthScheme     MCPAuthScheme `json:"authScheme"`
+	AuthUsername   *string       `json:"authUsername,omitempty"`
+
+	// EndpointUrl Canonical MCP server endpoint URL. Public hosts require https on port 443; local and private hosts allow http/https and custom ports.
+	EndpointUrl string                    `json:"endpointUrl"`
+	Name        string                    `json:"name"`
+	SecretValue *string                   `json:"secretValue,omitempty"`
+	Slug        string                    `json:"slug"`
+	Tools       *[]MCPToolDefinitionInput `json:"tools,omitempty"`
 }
 
 // CreateSandboxHTTPGrantRequest defines model for CreateSandboxHTTPGrantRequest.
@@ -2604,12 +2609,15 @@ type GiteaInstanceOrigin struct {
 
 // Group defines model for Group.
 type Group struct {
-	AnswerPolicy      GroupAnswerPolicy  `json:"answerPolicy"`
-	AskBefore         []AskBeforeRule    `json:"askBefore"`
-	BotTalk           bool               `json:"botTalk"`
-	BudgetLimitMicros *int64             `json:"budgetLimitMicros,omitempty"`
-	Goal              string             `json:"goal"`
-	Id                openapi_types.UUID `json:"id"`
+	AnswerPolicy      GroupAnswerPolicy `json:"answerPolicy"`
+	AskBefore         []AskBeforeRule   `json:"askBefore"`
+	BotTalk           bool              `json:"botTalk"`
+	BudgetLimitMicros *int64            `json:"budgetLimitMicros,omitempty"`
+	Goal              string            `json:"goal"`
+
+	// HandoffLimit Maximum consecutive back-and-forth handoffs between the same pair of bots before pausing; 0 disables loop detection.
+	HandoffLimit int                `json:"handoffLimit"`
+	Id           openapi_types.UUID `json:"id"`
 
 	// LeadBotId Null when the lead bot has been deleted.
 	LeadBotId       *openapi_types.UUID `json:"leadBotId"`
@@ -2867,21 +2875,23 @@ type MCPCallLogListResponse struct {
 
 // MCPServer defines model for MCPServer.
 type MCPServer struct {
-	AuthHeaderName string             `json:"authHeaderName"`
-	AuthScheme     MCPAuthScheme      `json:"authScheme"`
-	AuthUsername   string             `json:"authUsername"`
-	CreatedAt      time.Time          `json:"createdAt"`
-	EndpointUrl    string             `json:"endpointUrl"`
-	HasSecret      bool               `json:"hasSecret"`
-	Id             openapi_types.UUID `json:"id"`
-	LastSyncError  string             `json:"lastSyncError"`
-	LastSyncedAt   *time.Time         `json:"lastSyncedAt"`
-	MaskedPreview  string             `json:"maskedPreview"`
-	Name           string             `json:"name"`
-	Slug           string             `json:"slug"`
-	Tools          []MCPServerTool    `json:"tools"`
-	UpdatedAt      time.Time          `json:"updatedAt"`
-	WorkspaceId    openapi_types.UUID `json:"workspaceId"`
+	AuthHeaderName string        `json:"authHeaderName"`
+	AuthScheme     MCPAuthScheme `json:"authScheme"`
+	AuthUsername   string        `json:"authUsername"`
+	CreatedAt      time.Time     `json:"createdAt"`
+
+	// EndpointUrl Canonical MCP server endpoint URL. Public hosts require https on port 443; local and private hosts allow http/https and custom ports.
+	EndpointUrl   string             `json:"endpointUrl"`
+	HasSecret     bool               `json:"hasSecret"`
+	Id            openapi_types.UUID `json:"id"`
+	LastSyncError string             `json:"lastSyncError"`
+	LastSyncedAt  *time.Time         `json:"lastSyncedAt"`
+	MaskedPreview string             `json:"maskedPreview"`
+	Name          string             `json:"name"`
+	Slug          string             `json:"slug"`
+	Tools         []MCPServerTool    `json:"tools"`
+	UpdatedAt     time.Time          `json:"updatedAt"`
+	WorkspaceId   openapi_types.UUID `json:"workspaceId"`
 }
 
 // MCPServerList defines model for MCPServerList.
@@ -3333,6 +3343,7 @@ type UpdateGroupRequest struct {
 	BotTalk           bool                           `json:"botTalk"`
 	BudgetLimitMicros *int64                         `json:"budgetLimitMicros,omitempty"`
 	Goal              *string                        `json:"goal,omitempty"`
+	HandoffLimit      *int                           `json:"handoffLimit,omitempty"`
 
 	// LeadBotId Required when the group already has a lead.
 	LeadBotId *openapi_types.UUID `json:"leadBotId,omitempty"`
@@ -3392,13 +3403,15 @@ type UpdateLLMEndpointRequest struct {
 
 // UpdateMCPServerRequest defines model for UpdateMCPServerRequest.
 type UpdateMCPServerRequest struct {
-	AuthHeaderName *string                   `json:"authHeaderName,omitempty"`
-	AuthScheme     *MCPAuthScheme            `json:"authScheme,omitempty"`
-	AuthUsername   *string                   `json:"authUsername,omitempty"`
-	EndpointUrl    *string                   `json:"endpointUrl,omitempty"`
-	Name           *string                   `json:"name,omitempty"`
-	SecretValue    *string                   `json:"secretValue,omitempty"`
-	Tools          *[]MCPToolDefinitionInput `json:"tools,omitempty"`
+	AuthHeaderName *string        `json:"authHeaderName,omitempty"`
+	AuthScheme     *MCPAuthScheme `json:"authScheme,omitempty"`
+	AuthUsername   *string        `json:"authUsername,omitempty"`
+
+	// EndpointUrl Canonical MCP server endpoint URL. Public hosts require https on port 443; local and private hosts allow http/https and custom ports.
+	EndpointUrl *string                   `json:"endpointUrl,omitempty"`
+	Name        *string                   `json:"name,omitempty"`
+	SecretValue *string                   `json:"secretValue,omitempty"`
+	Tools       *[]MCPToolDefinitionInput `json:"tools,omitempty"`
 }
 
 // UpdateMemberRoleRequest defines model for UpdateMemberRoleRequest.
