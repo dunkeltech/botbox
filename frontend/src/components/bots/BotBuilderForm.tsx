@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { MissingModelPriceNotice } from '@/components/bots/MissingModelPriceNotice';
 import {
@@ -23,8 +23,12 @@ import {
   Input,
   RadioCardGroup,
   Select,
-  Textarea,
 } from '@/components/ui';
+import {
+  BotRoleField,
+  roleDraftFromBot,
+  roleRequestFields,
+} from '@/components/roles/BotRoleField';
 import { useAuth } from '@/context/AuthContext';
 import {
   createBot,
@@ -111,6 +115,7 @@ export function BotBuilderForm({
   const tErrors = useTranslations('errors');
 
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { user } = useAuth();
 
   const canEdit =
@@ -119,7 +124,8 @@ export function BotBuilderForm({
       : canManageBot(workspace.role, user?.id, bot);
 
   const [name, setName] = useState(bot?.name ?? '');
-  const [description, setDescription] = useState(bot?.description ?? '');
+  const [role, setRole] = useState(() => roleDraftFromBot(bot));
+  const [roleLinked, setRoleLinked] = useState(!!bot?.roleTemplateId);
   const [avatarSeed, setAvatarSeed] = useState(bot?.avatarSeed ?? 'atlas-005a');
   const [previewMood, setPreviewMood] = useState<AvatarMood>(
     bot?.mood ?? 'idle',
@@ -325,6 +331,13 @@ export function BotBuilderForm({
     replyLanguage as (typeof STANDARD_LANGUAGES)[number],
   );
 
+  // The templates list which bots use them, so a saved bot makes them old.
+  function refreshRoleTemplates() {
+    void queryClient.invalidateQueries({
+      queryKey: ['role-templates', workspace.id],
+    });
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canEdit || !canSaveModel) {
@@ -338,7 +351,7 @@ export function BotBuilderForm({
       if (mode === 'create') {
         const created = await createBot(workspace.id, {
           name: name.trim(),
-          description: description.trim(),
+          ...roleRequestFields(role, false),
           avatarSeed: avatarSeed.trim(),
           llmMode: 'cli',
           llmProvider,
@@ -353,6 +366,7 @@ export function BotBuilderForm({
           turnTimeoutMinutes: Number(turnTimeoutMinutes),
           askBefore,
         });
+        refreshRoleTemplates();
         router.push(`/bots/${created.id}`);
       } else if (bot) {
         const brainChanged =
@@ -362,7 +376,7 @@ export function BotBuilderForm({
             trimmedGoogleCloudProject !== savedGoogleCloudProject);
         const updated = await updateBot(workspace.id, bot.id, {
           name: name.trim(),
-          description: description.trim(),
+          ...roleRequestFields(role, roleLinked),
           avatarSeed: avatarSeed.trim(),
           llmMode: 'cli',
           ...(brainChanged
@@ -383,7 +397,9 @@ export function BotBuilderForm({
           askBefore,
         });
         setName(updated.name);
-        setDescription(updated.description);
+        refreshRoleTemplates();
+        setRole(roleDraftFromBot(updated));
+        setRoleLinked(!!updated.roleTemplateId);
         setAvatarSeed(updated.avatarSeed);
         setTurnTimeoutMinutes(String(updated.turnTimeoutMinutes));
         setAskBefore(updated.askBefore ?? []);
@@ -500,7 +516,7 @@ export function BotBuilderForm({
           </h2>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-4">
           <Input
             label={t('nameLabel')}
             placeholder={t('namePlaceholder')}
@@ -509,15 +525,13 @@ export function BotBuilderForm({
             required
             onChange={(event) => setName(event.target.value)}
           />
-          <Textarea
-            label={t('descriptionLabel')}
-            placeholder={t('descriptionPlaceholder')}
-            helperText={t('descriptionHelp')}
-            value={description}
+          <BotRoleField
+            workspace={workspace}
+            botId={bot?.id}
+            botName={name}
+            draft={role}
+            onChange={setRole}
             disabled={!canEdit}
-            rows={5}
-            maxLength={4000}
-            onChange={(event) => setDescription(event.target.value)}
           />
         </div>
 

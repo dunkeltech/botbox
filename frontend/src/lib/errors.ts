@@ -78,6 +78,12 @@ export type ErrorTranslationKey =
   | 'knowledgeAlreadyDecided'
   | 'knowledgeAlwaysBudgetExceeded'
   | 'knowledgeLimitReached'
+  | 'roleTemplateNotFound'
+  | 'roleTemplateSecretRejected'
+  | 'roleTemplateNameTaken'
+  | 'roleTemplateVersionConflict'
+  | 'roleTemplateLimitReached'
+  | 'roleTemplateRoleTooLong'
   | 'guardrailRuleConflict'
   | 'guardrailRuleLimit'
   | 'guardrailRuleNotFound'
@@ -161,6 +167,12 @@ const ERROR_CODE_TO_KEY: Record<string, ErrorTranslationKey> = {
   'knowledge.already_decided': 'knowledgeAlreadyDecided',
   'knowledge.always_budget_exceeded': 'knowledgeAlwaysBudgetExceeded',
   'knowledge.limit_reached': 'knowledgeLimitReached',
+  'role_template.not_found': 'roleTemplateNotFound',
+  'role_template.secret_rejected': 'roleTemplateSecretRejected',
+  'role_template.name_taken': 'roleTemplateNameTaken',
+  'role_template.version_conflict': 'roleTemplateVersionConflict',
+  'role_template.limit_reached': 'roleTemplateLimitReached',
+  'role_template.role_too_long': 'roleTemplateRoleTooLong',
   'guardrail.rule_conflict': 'guardrailRuleConflict',
   'guardrail.rule_limit': 'guardrailRuleLimit',
   'guardrail.rule_not_found': 'guardrailRuleNotFound',
