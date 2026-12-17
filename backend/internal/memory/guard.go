@@ -4,13 +4,13 @@ package memory
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"strings"
 
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/secrets"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const minStoredSecretMatchLen = 8
@@ -35,10 +35,18 @@ var secretPatterns = []*regexp.Regexp{
 // CheckZeroSecret ensures no credential patterns or decrypted workspace/bot secrets
 // enter the bot knowledge base (AGENTS.md §7). Error values never echo matched text.
 func CheckZeroSecret(ctx context.Context, q *db.Queries, ring *secrets.KeyRing, workspaceID, botID uuid.UUID, fields ...string) error {
+	return checkZeroSecret(ctx, q, ring, workspaceID, botID, fields)
+}
+
+// CheckWorkspaceZeroSecret is the guard for text that every bot in the workspace
+// can read. It compares the text with the secrets of all bots, because a value
+// that one bot may use must not reach the others (ADR-0068).
+func CheckWorkspaceZeroSecret(ctx context.Context, q *db.Queries, ring *secrets.KeyRing, workspaceID uuid.UUID, fields ...string) error {
+	return checkZeroSecret(ctx, q, ring, workspaceID, uuid.Nil, fields)
+}
+
+func checkZeroSecret(ctx context.Context, q *db.Queries, ring *secrets.KeyRing, workspaceID, botID uuid.UUID, fields []string) error {
 	for _, field := range fields {
-		if field == "" {
-			continue
-		}
 		for _, re := range secretPatterns {
 			if re.MatchString(field) {
 				return ErrSecretDetected
@@ -65,61 +73,75 @@ func CheckZeroSecret(ctx context.Context, q *db.Queries, ring *secrets.KeyRing, 
 	return nil
 }
 
+// collectStoredSecrets decrypts every credential that could appear in an entry.
+// A nil botID selects the credentials of all bots in the workspace.
 func collectStoredSecrets(ctx context.Context, q *db.Queries, ring *secrets.KeyRing, workspaceID, botID uuid.UUID) ([]string, error) {
-	wsPG := pgtype.UUID{Bytes: workspaceID, Valid: true}
+	wsPG := pgID(workspaceID)
 	var values []string
-
-	if botID != uuid.Nil {
-		botSecrets, err := q.ListBotSecretsByWorkspaceAndBot(ctx, db.ListBotSecretsByWorkspaceAndBotParams{
-			WorkspaceID: wsPG,
-			BotID:       pgtype.UUID{Bytes: botID, Valid: true},
-		})
+	// A value that cannot be decrypted is skipped, so one broken envelope does
+	// not block every write.
+	open := func(kekID string, wrapped, ciphertext, aad []byte) []byte {
+		plain, err := ring.Decrypt(secrets.EnvelopeCiphertext{KeyID: kekID, WrappedDEK: wrapped, Ciphertext: ciphertext}, aad)
 		if err != nil {
-			return nil, err
+			return nil
 		}
-		for _, s := range botSecrets {
-			plain, decErr := ring.Decrypt(secrets.EnvelopeCiphertext{
-				KeyID:      s.KekID,
-				WrappedDEK: s.WrappedDek,
-				Ciphertext: s.EncryptedValue,
-			}, secrets.SecretAAD(workspaceID, "bot", uuid.UUID(s.ID.Bytes)))
-			if decErr == nil && len(plain) > 0 {
-				values = append(values, secrets.ExtractSecretMatchValues(s.AuthKind, plain)...)
-			}
-		}
+		return plain
+	}
+
+	var botSecrets []db.BotSecret
+	var err error
+	if botID == uuid.Nil {
+		botSecrets, err = q.ListBotSecretsByWorkspace(ctx, wsPG)
+	} else {
+		botSecrets, err = q.ListBotSecretsByWorkspaceAndBot(ctx, db.ListBotSecretsByWorkspaceAndBotParams{WorkspaceID: wsPG, BotID: pgID(botID)})
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list bot secrets: %w", err)
+	}
+	for _, s := range botSecrets {
+		plain := open(s.KekID, s.WrappedDek, s.EncryptedValue, secrets.SecretAAD(workspaceID, "bot", uuid.UUID(s.ID.Bytes)))
+		values = append(values, secrets.ExtractSecretMatchValues(s.AuthKind, plain)...)
 	}
 
 	wsSecrets, err := q.ListWorkspaceSecretsByWorkspace(ctx, wsPG)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list workspace secrets: %w", err)
 	}
 	for _, s := range wsSecrets {
-		plain, decErr := ring.Decrypt(secrets.EnvelopeCiphertext{
-			KeyID:      s.KekID,
-			WrappedDEK: s.WrappedDek,
-			Ciphertext: s.EncryptedValue,
-		}, secrets.SecretAAD(workspaceID, "workspace", uuid.UUID(s.ID.Bytes)))
-		if decErr == nil && len(plain) > 0 {
-			values = append(values, secrets.ExtractSecretMatchValues(s.AuthKind, plain)...)
-		}
+		plain := open(s.KekID, s.WrappedDek, s.EncryptedValue, secrets.SecretAAD(workspaceID, "workspace", uuid.UUID(s.ID.Bytes)))
+		values = append(values, secrets.ExtractSecretMatchValues(s.AuthKind, plain)...)
 	}
 
 	mcpServers, err := q.ListMCPServers(ctx, wsPG)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list MCP servers: %w", err)
 	}
 	for _, srv := range mcpServers {
 		if len(srv.EncryptedValue) == 0 || srv.KekID == "" {
 			continue
 		}
-		plain, decErr := ring.Decrypt(secrets.EnvelopeCiphertext{
-			KeyID:      srv.KekID,
-			WrappedDEK: srv.WrappedDek,
-			Ciphertext: srv.EncryptedValue,
-		}, secrets.SecretAAD(workspaceID, "mcp_server", uuid.UUID(srv.ID.Bytes)))
-		if decErr == nil && len(plain) > 0 {
-			values = append(values, string(plain))
+		values = append(values, string(open(srv.KekID, srv.WrappedDek, srv.EncryptedValue, secrets.SecretAAD(workspaceID, "mcp_server", uuid.UUID(srv.ID.Bytes)))))
+	}
+
+	botTokens, err := q.ListBotMCPCredentials(ctx, db.ListBotMCPCredentialsParams{WorkspaceID: wsPG, BotID: pgNullableUUID(botID)})
+	if err != nil {
+		return nil, fmt.Errorf("list bot MCP credentials: %w", err)
+	}
+	for _, token := range botTokens {
+		aad := secrets.BotMCPCredentialAAD(workspaceID, uuid.UUID(token.BotID.Bytes), uuid.UUID(token.ServerID.Bytes))
+		values = append(values, string(open(token.KekID, token.WrappedDek, token.EncryptedValue, aad)))
+	}
+
+	endpoints, err := q.ListLLMEndpoints(ctx, wsPG)
+	if err != nil {
+		return nil, fmt.Errorf("list LLM endpoints: %w", err)
+	}
+	for _, endpoint := range endpoints {
+		if len(endpoint.EncryptedValue) == 0 {
+			continue
 		}
+		aad := secrets.SecretAAD(workspaceID, secrets.LLMEndpointAADScope, uuid.UUID(endpoint.ID.Bytes))
+		values = append(values, string(open(endpoint.KekID, endpoint.WrappedDek, endpoint.EncryptedValue, aad)))
 	}
 
 	return values, nil

@@ -108,6 +108,13 @@ SELECT * FROM bot_mcp_assignments
 WHERE workspace_id = $1 AND bot_id = $2
 ORDER BY server_id ASC;
 
+-- name: ListBotMCPCredentials :many
+SELECT bot_id, server_id, kek_id, wrapped_dek, encrypted_value
+FROM bot_mcp_assignments
+WHERE workspace_id = $1
+  AND (sqlc.narg(bot_id)::uuid IS NULL OR bot_id = sqlc.narg(bot_id)::uuid)
+  AND encrypted_value IS NOT NULL;
+
 -- name: UpsertBotMCPAssignment :one
 INSERT INTO bot_mcp_assignments (
     workspace_id,

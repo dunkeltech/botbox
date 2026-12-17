@@ -25,6 +25,12 @@ FROM bot_secrets
 WHERE workspace_id = $1 AND bot_id = $2
 ORDER BY created_at ASC, name ASC;
 
+-- name: ListBotSecretsByWorkspace :many
+SELECT *
+FROM bot_secrets
+WHERE workspace_id = $1
+ORDER BY created_at ASC, id ASC;
+
 -- name: GetBotSecretByWorkspaceBotAndID :one
 SELECT *
 FROM bot_secrets

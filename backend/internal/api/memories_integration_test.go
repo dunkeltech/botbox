@@ -13,6 +13,7 @@ import (
 	"time"
 
 	apigen "github.com/dunkeltech/botbox/backend/internal/gen/api"
+	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/memory"
 	"github.com/google/uuid"
 )
@@ -408,5 +409,89 @@ func TestBotKnowledgeBaseAPIAndMemoryTools(t *testing.T) {
 		if strings.Contains(logText, s) {
 			t.Fatalf("secret %q leaked into logs", s)
 		}
+	}
+}
+
+// The guard must know every stored credential. An endpoint key or a token set for
+// one bot does not match a public token pattern, so only the comparison with the
+// stored values can catch it.
+func TestMemoryGuardCoversEndpointKeysAndBotMCPTokens(t *testing.T) {
+	h := newTestHarness(t, nil, harnessOpts{})
+	owner, _ := h.completeSetup("guard-owner@example.com", "CorrectHorse123!", "Owner", "Guard", "guard-ws")
+	ws := owner.ActiveWorkspace.Id
+	base := "/api/workspaces/" + ws.String()
+	atlas := createPiBot(t, h, base, owner.AccessToken, "Atlas", "atlas-guard")
+	mia := createPiBot(t, h, base, owner.AccessToken, "Mia", "mia-guard")
+
+	const (
+		endpointKey = "endpoint-key-value-424242"   // #nosec G101 -- synthetic fixture value
+		serverToken = "server-token-value-515151"   // #nosec G101 -- synthetic fixture value
+		miaToken    = "mia-only-token-value-616161" // #nosec G101 -- synthetic fixture value
+		miaSecret   = "mia-only-secret-value-7171"  // #nosec G101 -- synthetic fixture value
+		otherSecret = "other-workspace-value-8181"  // #nosec G101 -- synthetic fixture value
+	)
+	must := func(status int, r apiResponse) apiResponse {
+		t.Helper()
+		if r.status != status {
+			t.Fatalf("status = %d %s, want %d", r.status, r.body, status)
+		}
+		return r
+	}
+	must(http.StatusCreated, h.request(http.MethodPost, base+"/llm-endpoints", map[string]any{
+		"name": "Gateway", "baseUrl": "https://gateway.example/v1", "apiKey": endpointKey,
+	}, owner.AccessToken, nil, true))
+	var server apigen.MCPServer
+	must(http.StatusCreated, h.request(http.MethodPost, base+"/mcp-servers", map[string]any{
+		"name": "Linear", "slug": "linear-guard", "endpointUrl": "https://mcp.linear.app/mcp", "authScheme": "bearer", "secretValue": serverToken,
+	}, owner.AccessToken, nil, true)).decode(t, &server)
+	must(http.StatusOK, h.request(http.MethodPut, base+"/bots/"+mia.Id.String()+"/mcp/"+server.Id.String(), map[string]any{
+		"enabled": true, "secretValue": miaToken,
+	}, owner.AccessToken, nil, true))
+	must(http.StatusCreated, h.request(http.MethodPost, base+"/bots/"+mia.Id.String()+"/secrets", map[string]any{
+		"name": "Mia_Key", "domainMatch": "git.example.com", "authScheme": "bearer", "value": miaSecret,
+	}, owner.AccessToken, nil, true))
+
+	var other apigen.WorkspaceSummary
+	must(http.StatusCreated, h.request(http.MethodPost, "/api/workspaces", map[string]any{"name": "Other", "slug": "guard-other"}, owner.AccessToken, nil, true)).decode(t, &other)
+	must(http.StatusCreated, h.request(http.MethodPost, "/api/workspaces/"+other.Id.String()+"/secrets", map[string]any{
+		"name": "Other_Key", "domainMatch": "api.example.com", "authScheme": "bearer", "value": otherSecret,
+	}, owner.AccessToken, nil, true))
+
+	ctx := context.Background()
+	q := db.New(h.pool)
+	for _, tc := range []struct {
+		name, value        string
+		atlas, mia, shared bool
+	}{
+		{"endpoint key", endpointKey, true, true, true},
+		{"server token", serverToken, true, true, true},
+		{"token of one bot", miaToken, false, true, true},
+		{"secret of one bot", miaSecret, false, true, true},
+		{"secret of another workspace", otherSecret, false, false, false},
+	} {
+		text := "Use " + tc.value + " for the request."
+		for _, check := range []struct {
+			scope  string
+			reject bool
+			err    error
+		}{
+			{"atlas", tc.atlas, memory.CheckZeroSecret(ctx, q, h.keyRing, ws, atlas.Id, text)},
+			{"mia", tc.mia, memory.CheckZeroSecret(ctx, q, h.keyRing, ws, mia.Id, text)},
+			{"workspace", tc.shared, memory.CheckWorkspaceZeroSecret(ctx, q, h.keyRing, ws, text)},
+		} {
+			if got := errors.Is(check.err, memory.ErrSecretDetected); got != check.reject || (!got && check.err != nil) {
+				t.Errorf("%s in %s entry: err = %v, want rejected %v", tc.name, check.scope, check.err, check.reject)
+			}
+			if check.err != nil && strings.Contains(check.err.Error(), tc.value) {
+				t.Errorf("%s: error contains the matched value", tc.name)
+			}
+		}
+	}
+
+	// A failed lookup must not count as "no secret found".
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := memory.CheckWorkspaceZeroSecret(cancelled, q, h.keyRing, ws, "Plain text."); err == nil {
+		t.Fatal("guard passed although the stored secrets could not be read")
 	}
 }

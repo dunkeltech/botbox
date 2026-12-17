@@ -603,6 +603,55 @@ func (q *Queries) GetWorkspaceSecretByWorkspaceAndName(ctx context.Context, arg 
 	return i, err
 }
 
+const listBotSecretsByWorkspace = `-- name: ListBotSecretsByWorkspace :many
+SELECT id, workspace_id, bot_id, name, domain_match, match_subdomains, path_prefix, auth_scheme, header_name, username, kek_id, wrapped_dek, encrypted_value, masked_preview, used_count, last_used_at, created_by, created_at, updated_at, adapter_id, auth_kind
+FROM bot_secrets
+WHERE workspace_id = $1
+ORDER BY created_at ASC, id ASC
+`
+
+func (q *Queries) ListBotSecretsByWorkspace(ctx context.Context, workspaceID pgtype.UUID) ([]BotSecret, error) {
+	rows, err := q.db.Query(ctx, listBotSecretsByWorkspace, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BotSecret
+	for rows.Next() {
+		var i BotSecret
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.BotID,
+			&i.Name,
+			&i.DomainMatch,
+			&i.MatchSubdomains,
+			&i.PathPrefix,
+			&i.AuthScheme,
+			&i.HeaderName,
+			&i.Username,
+			&i.KekID,
+			&i.WrappedDek,
+			&i.EncryptedValue,
+			&i.MaskedPreview,
+			&i.UsedCount,
+			&i.LastUsedAt,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.AdapterID,
+			&i.AuthKind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listBotSecretsByWorkspaceAndBot = `-- name: ListBotSecretsByWorkspaceAndBot :many
 SELECT id, workspace_id, bot_id, name, domain_match, match_subdomains, path_prefix, auth_scheme, header_name, username, kek_id, wrapped_dek, encrypted_value, masked_preview, used_count, last_used_at, created_by, created_at, updated_at, adapter_id, auth_kind
 FROM bot_secrets
