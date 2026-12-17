@@ -75,4 +75,26 @@ describe('Robot avatar generator parity & rendering', () => {
     const svg = container.querySelector('svg');
     expect(svg).toHaveAttribute('aria-hidden', 'true');
   });
+
+  it('renders a separate amber warning badge alongside the active status dot', () => {
+    const { container } = render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <BotAvatar
+          seed="jarjar-001a"
+          mood="action"
+          showStatusDot
+          warningBadgeLabel="2 unresolved usage records"
+          decorative
+        />
+      </NextIntlClientProvider>,
+    );
+
+    const badge = container.querySelector('[data-avatar-badge="warning"]');
+    expect(badge).not.toBeNull();
+    expect(badge).toHaveAttribute('role', 'img');
+    expect(badge).toHaveAttribute('aria-label', '2 unresolved usage records');
+    expect(badge).toHaveAttribute('title', '2 unresolved usage records');
+    expect(badge).toHaveTextContent('!');
+    expect(container.querySelector('.bg-green')).not.toBeNull();
+  });
 });

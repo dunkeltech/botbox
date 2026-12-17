@@ -13,6 +13,7 @@ export interface BotAvatarProps {
   mood?: AvatarMood;
   tile?: boolean;
   showStatusDot?: boolean;
+  warningBadgeLabel?: string;
   decorative?: boolean;
   ariaLabel?: string;
   className?: string;
@@ -34,6 +35,7 @@ export function BotAvatar({
   mood = 'idle',
   tile = true,
   showStatusDot = false,
+  warningBadgeLabel,
   decorative = false,
   ariaLabel,
   className = '',
@@ -52,6 +54,8 @@ export function BotAvatar({
 
   const resolvedLabel = ariaLabel ?? t('ariaLabel', { seed: spec.seed, mood });
 
+  const hasOverlay = showStatusDot || Boolean(warningBadgeLabel);
+
   const svg = (
     <svg
       width={size}
@@ -60,7 +64,7 @@ export function BotAvatar({
       role={decorative ? undefined : 'img'}
       aria-label={decorative ? undefined : resolvedLabel}
       aria-hidden={decorative ? true : undefined}
-      className={showStatusDot ? 'block' : `block shrink-0 ${className}`.trim()}
+      className={hasOverlay ? 'block' : `block shrink-0 ${className}`.trim()}
     >
       <rect
         x="0"
@@ -512,17 +516,30 @@ export function BotAvatar({
     </svg>
   );
 
-  if (!showStatusDot) {
+  if (!hasOverlay) {
     return svg;
   }
 
   return (
     <span className={`relative inline-block shrink-0 ${className}`.trim()}>
       {svg}
-      <span
-        aria-hidden="true"
-        className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-pill ring-2 ring-paper ${DOT_COLOR_BY_MOOD[mood]}`}
-      />
+      {warningBadgeLabel ? (
+        <span
+          role="img"
+          aria-label={warningBadgeLabel}
+          title={warningBadgeLabel}
+          data-avatar-badge="warning"
+          className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-pill bg-amber px-0.5 text-[10px] font-black leading-none text-paper ring-2 ring-paper"
+        >
+          !
+        </span>
+      ) : null}
+      {showStatusDot ? (
+        <span
+          aria-hidden="true"
+          className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-pill ring-2 ring-paper ${DOT_COLOR_BY_MOOD[mood]}`}
+        />
+      ) : null}
     </span>
   );
 }

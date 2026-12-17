@@ -23,6 +23,7 @@ import (
 	"github.com/dunkeltech/botbox/backend/internal/engine"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/secrets"
+	"github.com/dunkeltech/botbox/backend/internal/secrets/llmproxy"
 	"github.com/dunkeltech/botbox/backend/internal/testutil/pgtest"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -633,10 +634,9 @@ func TestAgyGoogleCloudPreflight(t *testing.T) {
 	}
 }
 
-// A settled budgeted request without a cost blocks budgets. The turn must say
-// so with its own code instead of the generic turn failure, and must not start
-// the CLI.
-func TestCLITurnReportsUnresolvedUsage(t *testing.T) {
+// A settled budgeted request without a cost does not block other turns or the
+// bot itself; monetary budget limits still apply normally.
+func TestCLITurnRunsWithUnresolvedUsage(t *testing.T) {
 	pool := pgtest.Open(t)
 	q := db.New(pool)
 	ctx := context.Background()
@@ -652,7 +652,7 @@ func TestCLITurnReportsUnresolvedUsage(t *testing.T) {
 	if _, err := pool.Exec(ctx, "INSERT INTO environments(bot_id,driver,env_id,status) VALUES($1,'docker','usage-id','running')", bot); err != nil {
 		t.Fatal(err)
 	}
-	// A workspace-wide budget sees unresolved usage of every bot.
+	// A workspace-wide budget remains active, while unresolved usage does not block runs.
 	if _, err := pool.Exec(ctx, "INSERT INTO budgets(workspace_id,period,limit_micros) VALUES($1,'month',1000000)", ws); err != nil {
 		t.Fatal(err)
 	}
@@ -669,10 +669,20 @@ func TestCLITurnReportsUnresolvedUsage(t *testing.T) {
 	computer := &preflightComputer{}
 	session := engine.Session{WorkspaceID: ws, BotID: bot, ConversationID: uuid.New(), Bot: config, Messages: []db.Message{{Content: "hi"}}}
 	err = runCLITurn(ctx, pool, q, nil, computer, session, func(engine.Event) error { return nil })
-	if got := engine.TurnFailureCode(err); got != engine.FailureUsageReconciliation {
-		t.Fatalf("failure=%s want=%s", got, engine.FailureUsageReconciliation)
+	if !errors.Is(err, llmproxy.ErrSecretNotFound) && engine.TurnFailureCode(err) != engine.FailureCredentialsMissing {
+		t.Fatalf("unexpected unresolved usage failure=%v code=%s", err, engine.TurnFailureCode(err))
+	}
+	// Adding an actual exhausted spend still blocks via budget check.
+	if _, err := pool.Exec(ctx, `INSERT INTO usage_records
+		(workspace_id, bot_id, request_id, source, provider, model, billing_kind, usage_known, cost_micros, input_tokens, output_tokens, cache_tokens, created_at)
+		VALUES ($1, $2, $3, 'proxy_meter', 'openai', 'gpt-5', 'metered', true, 1000000, 10, 10, 0, now())`, ws, bot, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	err = runCLITurn(ctx, pool, q, nil, computer, session, func(engine.Event) error { return nil })
+	if !errors.Is(err, llmproxy.ErrBudgetExceeded) {
+		t.Fatalf("exhausted budget err=%v want ErrBudgetExceeded", err)
 	}
 	if computer.calls != 0 {
-		t.Fatal("CLI ran while usage was unresolved")
+		t.Fatal("CLI ran while budget was exhausted")
 	}
 }

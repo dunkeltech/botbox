@@ -127,6 +127,23 @@ WHERE workspace_id = $1 AND request_id = $2 AND source = 'proxy_meter'
   AND billing_kind = 'metered' AND internal_charge_micros IS NULL AND reserved_micros IS NULL
   AND NOT usage_estimated AND usage_known IS NOT NULL AND cost_micros IS NULL;
 
+-- name: CountUnresolvedUsageByWorkspaceBots :many
+SELECT u.bot_id, count(*)::bigint AS unresolved_count
+FROM usage_records u
+WHERE u.workspace_id = $1 AND u.source = 'proxy_meter' AND u.reserved_micros IS NULL
+  AND NOT u.usage_estimated AND u.internal_charge_micros IS NULL
+  AND ((u.subscription_budgeted AND u.usage_known IS FALSE)
+       OR (u.billing_kind = 'metered' AND u.usage_known IS NOT NULL AND u.cost_micros IS NULL))
+GROUP BY u.bot_id;
+
+-- name: CountUnresolvedUsageForBot :one
+SELECT count(*)::bigint AS unresolved_count
+FROM usage_records u
+WHERE u.workspace_id = $1 AND u.bot_id = $2 AND u.source = 'proxy_meter' AND u.reserved_micros IS NULL
+  AND NOT u.usage_estimated AND u.internal_charge_micros IS NULL
+  AND ((u.subscription_budgeted AND u.usage_known IS FALSE)
+       OR (u.billing_kind = 'metered' AND u.usage_known IS NOT NULL AND u.cost_micros IS NULL));
+
 -- name: GetRunningBotTurn :one
 SELECT t.* FROM bot_turns t WHERE t.workspace_id=$1 AND t.bot_id=$2 AND t.status='running';
 

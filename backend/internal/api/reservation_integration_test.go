@@ -14,6 +14,7 @@ import (
 
 	"github.com/dunkeltech/botbox/backend/internal/budgets"
 	"github.com/dunkeltech/botbox/backend/internal/engine"
+	apigen "github.com/dunkeltech/botbox/backend/internal/gen/api"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/secrets/llmproxy"
 	"github.com/google/uuid"
@@ -166,8 +167,13 @@ func TestUncertainReservedRequestBlocksFurtherSpend(t *testing.T) {
 	if reserved != 0 || unknown != 1 {
 		t.Fatalf("reserved=%d unknown=%d", reserved, unknown)
 	}
-	if err := budgets.CheckSerialized(context.Background(), h.pool, ws, bot.Id, h.clock.Now()); err == nil {
-		t.Fatal("unknown cost reopened the workspace budget")
+	if err := budgets.CheckSerialized(context.Background(), h.pool, ws, bot.Id, h.clock.Now()); err != nil {
+		t.Fatalf("unresolved request after released reservation should not block spend: %v", err)
+	}
+	var gotBot apigen.Bot
+	h.request(http.MethodGet, base+"/bots/"+bot.Id.String(), nil, owner.AccessToken, nil, false).decode(t, &gotBot)
+	if gotBot.UnresolvedUsageCount == nil || *gotBot.UnresolvedUsageCount != 1 {
+		t.Fatalf("unresolvedUsageCount=%v want=1", gotBot.UnresolvedUsageCount)
 	}
 }
 

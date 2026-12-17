@@ -15,6 +15,7 @@ import { useParams } from 'next/navigation';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
+import { UnresolvedUsageNotice } from '@/components/bots/UnresolvedUsageNotice';
 import { AppShell } from '@/components/shell/AppShell';
 import {
   Alert,
@@ -27,7 +28,7 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { getBot } from '@/lib/api-client';
 import { type ErrorTranslationKey, resolveErrorKey } from '@/lib/errors';
-import { canManageBot } from '@/lib/rbac';
+import { canManageBot, canManageMembers } from '@/lib/rbac';
 import type { Bot, WorkspaceSummary } from '@/types/api';
 
 export type BotSettingsSection =
@@ -150,6 +151,13 @@ export function BotSettingsShell({
             mood={bot.mood ?? 'idle'}
             size={32}
             tile
+            warningBadgeLabel={
+              (bot.unresolvedUsageCount ?? 0) > 0
+                ? tFleet('unresolvedUsageBadge', {
+                    count: bot.unresolvedUsageCount ?? 0,
+                  })
+                : undefined
+            }
             decorative
           />
           <span className="text-[14px] font-black text-ink">{botName}</span>
@@ -163,6 +171,13 @@ export function BotSettingsShell({
           </span>
         </div>
       </div>
+
+      {(bot.unresolvedUsageCount ?? 0) > 0 ? (
+        <UnresolvedUsageNotice
+          count={bot.unresolvedUsageCount ?? 0}
+          canManageBudgets={canManageMembers(workspace.role)}
+        />
+      ) : null}
 
       <div className="grid gap-6 lg:grid-cols-[256px_minmax(0,1fr)] lg:items-start">
         <aside className="lg:sticky lg:top-6">

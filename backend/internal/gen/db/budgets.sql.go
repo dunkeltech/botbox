@@ -11,6 +11,62 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countUnresolvedUsageByWorkspaceBots = `-- name: CountUnresolvedUsageByWorkspaceBots :many
+SELECT u.bot_id, count(*)::bigint AS unresolved_count
+FROM usage_records u
+WHERE u.workspace_id = $1 AND u.source = 'proxy_meter' AND u.reserved_micros IS NULL
+  AND NOT u.usage_estimated AND u.internal_charge_micros IS NULL
+  AND ((u.subscription_budgeted AND u.usage_known IS FALSE)
+       OR (u.billing_kind = 'metered' AND u.usage_known IS NOT NULL AND u.cost_micros IS NULL))
+GROUP BY u.bot_id
+`
+
+type CountUnresolvedUsageByWorkspaceBotsRow struct {
+	BotID           pgtype.UUID `json:"bot_id"`
+	UnresolvedCount int64       `json:"unresolved_count"`
+}
+
+func (q *Queries) CountUnresolvedUsageByWorkspaceBots(ctx context.Context, workspaceID pgtype.UUID) ([]CountUnresolvedUsageByWorkspaceBotsRow, error) {
+	rows, err := q.db.Query(ctx, countUnresolvedUsageByWorkspaceBots, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountUnresolvedUsageByWorkspaceBotsRow
+	for rows.Next() {
+		var i CountUnresolvedUsageByWorkspaceBotsRow
+		if err := rows.Scan(&i.BotID, &i.UnresolvedCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countUnresolvedUsageForBot = `-- name: CountUnresolvedUsageForBot :one
+SELECT count(*)::bigint AS unresolved_count
+FROM usage_records u
+WHERE u.workspace_id = $1 AND u.bot_id = $2 AND u.source = 'proxy_meter' AND u.reserved_micros IS NULL
+  AND NOT u.usage_estimated AND u.internal_charge_micros IS NULL
+  AND ((u.subscription_budgeted AND u.usage_known IS FALSE)
+       OR (u.billing_kind = 'metered' AND u.usage_known IS NOT NULL AND u.cost_micros IS NULL))
+`
+
+type CountUnresolvedUsageForBotParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	BotID       pgtype.UUID `json:"bot_id"`
+}
+
+func (q *Queries) CountUnresolvedUsageForBot(ctx context.Context, arg CountUnresolvedUsageForBotParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countUnresolvedUsageForBot, arg.WorkspaceID, arg.BotID)
+	var unresolved_count int64
+	err := row.Scan(&unresolved_count)
+	return unresolved_count, err
+}
+
 const createBudgetApproval = `-- name: CreateBudgetApproval :one
 INSERT INTO approvals(workspace_id,bot_id,budget_id) VALUES($1,$2,$3)
 ON CONFLICT(workspace_id,budget_id) WHERE status='pending' DO NOTHING

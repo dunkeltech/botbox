@@ -512,6 +512,13 @@ function FleetContent() {
                           mood={bot.mood}
                           size={60}
                           tile
+                          warningBadgeLabel={
+                            (bot.unresolvedUsageCount ?? 0) > 0
+                              ? t('unresolvedUsageBadge', {
+                                  count: bot.unresolvedUsageCount ?? 0,
+                                })
+                              : undefined
+                          }
                           decorative
                         />
                         <div className="flex min-w-0 flex-col gap-1">

@@ -564,7 +564,7 @@ func TestAbortedZeroPricedStreamDoesNotBlockBudgets(t *testing.T) {
 	abort = false
 	call(http.StatusOK)
 
-	// With a real price, unknown usage still blocks budgets until reviewed.
+	// With a real price, unknown usage surfaces as unresolved without blocking the bot.
 	if r := h.request(http.MethodPut, base+"/model-prices", map[string]any{
 		"provider": "openai-compatible", "model": "qwen2.5-coder:7b",
 		"inputMicrosPerMillion": 1000000, "outputMicrosPerMillion": 1000000, "cacheMicrosPerMillion": 0,
@@ -576,6 +576,11 @@ func TestAbortedZeroPricedStreamDoesNotBlockBudgets(t *testing.T) {
 	if n := unresolved(); n != 1 {
 		t.Fatalf("priced unknown usage records=%d, want 1", n)
 	}
+	var gotBot apigen.Bot
+	h.request(http.MethodGet, base+"/bots/"+bot.Id.String(), nil, owner.AccessToken, nil, false).decode(t, &gotBot)
+	if gotBot.UnresolvedUsageCount == nil || *gotBot.UnresolvedUsageCount != 1 {
+		t.Fatalf("unresolvedUsageCount=%v want=1", gotBot.UnresolvedUsageCount)
+	}
 	abort = false
-	call(http.StatusServiceUnavailable)
+	call(http.StatusOK)
 }

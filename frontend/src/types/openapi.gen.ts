@@ -2856,6 +2856,8 @@ export interface components {
     };
     Bot: {
       missingModelPrice?: components['schemas']['MissingModelPrice'];
+      /** @description Number of settled requests for this bot whose cost could not be determined automatically. Does not block turns. */
+      unresolvedUsageCount?: number;
       /** Format: uuid */
       id: string;
       /** Format: uuid */

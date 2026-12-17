@@ -332,8 +332,22 @@ func TestPhase4BudgetsAndApprovals(t *testing.T) {
 	if err := worker.Process(context.Background(), queue.jobs[1]); err != nil {
 		t.Fatal(err)
 	}
-	if err := budgets.Check(context.Background(), h.queries, ws, bot.Id, h.clock.Now()); err == nil {
-		t.Fatal("unreconciled API spend allowed another request")
+	if err := budgets.Check(context.Background(), h.queries, ws, bot.Id, h.clock.Now()); err != nil {
+		t.Fatalf("unreconciled API spend should remain non-blocking, got: %v", err)
+	}
+	var gotBot apigen.Bot
+	h.request(http.MethodGet, base+"/bots/"+bot.Id.String(), nil, owner.AccessToken, nil, false).decode(t, &gotBot)
+	if gotBot.UnresolvedUsageCount == nil || *gotBot.UnresolvedUsageCount != 1 {
+		t.Fatalf("unresolvedUsageCount=%v want=1", gotBot.UnresolvedUsageCount)
+	}
+	unresolvedResp := h.request(http.MethodGet, base+"/subscription-usage/unresolved", nil, owner.AccessToken, nil, false)
+	if unresolvedResp.status != http.StatusOK {
+		t.Fatalf("list unresolved=%d %s", unresolvedResp.status, unresolvedResp.body)
+	}
+	var unresolved []apigen.UnresolvedSubscriptionUsage
+	unresolvedResp.decode(t, &unresolved)
+	if len(unresolved) != 1 || unresolved[0].BotName != bot.Name {
+		t.Fatalf("expected unreconciled item to remain visible for reconciliation, got %+v", unresolved)
 	}
 
 }
