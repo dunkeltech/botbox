@@ -235,6 +235,31 @@ type Budget struct {
 	LimitMicros int64       `json:"limit_micros"`
 }
 
+type BuildLine struct {
+	ID                  pgtype.UUID        `json:"id"`
+	WorkspaceID         pgtype.UUID        `json:"workspace_id"`
+	ConversationID      pgtype.UUID        `json:"conversation_id"`
+	Name                string             `json:"name"`
+	GitlabOrigin        string             `json:"gitlab_origin"`
+	ProjectPath         string             `json:"project_path"`
+	Definition          []byte             `json:"definition"`
+	RunBudgetMicros     pgtype.Int8        `json:"run_budget_micros"`
+	RunTimeLimitMinutes int32              `json:"run_time_limit_minutes"`
+	MaxParallelRuns     int32              `json:"max_parallel_runs"`
+	Version             int32              `json:"version"`
+	CreatedByUserID     pgtype.UUID        `json:"created_by_user_id"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+}
+
+type BuildLineBot struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	LineID      pgtype.UUID `json:"line_id"`
+	BotID       pgtype.UUID `json:"bot_id"`
+	RoleKey     string      `json:"role_key"`
+	Position    int32       `json:"position"`
+}
+
 type ChatAttachment struct {
 	ID               pgtype.UUID        `json:"id"`
 	WorkspaceID      pgtype.UUID        `json:"workspace_id"`

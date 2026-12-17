@@ -230,6 +230,14 @@ func (s *server) handleUpdateGroup(w http.ResponseWriter, r *http.Request) {
 		s.writeGroupStoreError(w, err)
 		return
 	}
+	// The line starts turns for its bots in this chat, so none may be missing.
+	if missing, err := q.CountMissingBuildLineBots(r.Context(), db.CountMissingBuildLineBotsParams{WorkspaceID: row.WorkspaceID, ConversationID: row.ID}); err != nil {
+		s.writeGroupStoreError(w, err)
+		return
+	} else if missing > 0 {
+		writeError(w, s.logger, http.StatusConflict, "group.build_line_bots", "a build line uses this chat and needs all of its bots in it")
+		return
+	}
 	if !spec.botTalk {
 		if err = q.StopGroupInputRequests(r.Context(), db.StopGroupInputRequestsParams{WorkspaceID: row.WorkspaceID, ConversationID: row.ID}); err != nil {
 			s.writeGroupStoreError(w, err)
@@ -290,6 +298,14 @@ func (s *server) handleDeleteGroup(w http.ResponseWriter, r *http.Request) {
 	} else if err != nil {
 		s.logger.Error("lock group for delete", "err", err)
 		s.chatFailure(w)
+		return
+	}
+	if used, err := q.ConversationHasBuildLine(r.Context(), db.ConversationHasBuildLineParams{WorkspaceID: row.WorkspaceID, ConversationID: row.ID}); err != nil {
+		s.logger.Error("check build line for group delete", "err", err)
+		s.chatFailure(w)
+		return
+	} else if used {
+		writeError(w, s.logger, http.StatusConflict, "group.build_line", "a build line uses this chat; delete the build line first")
 		return
 	}
 	turns, err := q.LockGroupTurnsForDelete(r.Context(), db.LockGroupTurnsForDeleteParams{WorkspaceID: row.WorkspaceID, ConversationID: row.ID})

@@ -235,6 +235,63 @@ func (e BudgetStatePeriod) Valid() bool {
 	}
 }
 
+// Defines values for BuildLineGateType.
+const (
+	BotReview        BuildLineGateType = "bot_review"
+	CiJobs           BuildLineGateType = "ci_jobs"
+	Coverage         BuildLineGateType = "coverage"
+	CriteriaComplete BuildLineGateType = "criteria_complete"
+	CriteriaEvidence BuildLineGateType = "criteria_evidence"
+	DiffSize         BuildLineGateType = "diff_size"
+	HumanApproval    BuildLineGateType = "human_approval"
+	MergeRequestOpen BuildLineGateType = "merge_request_open"
+	ProtectedPaths   BuildLineGateType = "protected_paths"
+)
+
+// Valid indicates whether the value is a known member of the BuildLineGateType enum.
+func (e BuildLineGateType) Valid() bool {
+	switch e {
+	case BotReview:
+		return true
+	case CiJobs:
+		return true
+	case Coverage:
+		return true
+	case CriteriaComplete:
+		return true
+	case CriteriaEvidence:
+		return true
+	case DiffSize:
+		return true
+	case HumanApproval:
+		return true
+	case MergeRequestOpen:
+		return true
+	case ProtectedPaths:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BuildLineStepKind.
+const (
+	BuildLineStepKindBot   BuildLineStepKind = "bot"
+	BuildLineStepKindMerge BuildLineStepKind = "merge"
+)
+
+// Valid indicates whether the value is a known member of the BuildLineStepKind enum.
+func (e BuildLineStepKind) Valid() bool {
+	switch e {
+	case BuildLineStepKindBot:
+		return true
+	case BuildLineStepKindMerge:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChatAttachmentMimeType.
 const (
 	Imagegif  ChatAttachmentMimeType = "image/gif"
@@ -2082,6 +2139,92 @@ type BudgetSummary struct {
 	TotalSpendTodayMicros    int64                `json:"totalSpendTodayMicros"`
 }
 
+// BuildLine defines model for BuildLine.
+type BuildLine struct {
+	// ConversationId Group chat of the line. Only its members can read it.
+	ConversationId openapi_types.UUID `json:"conversationId"`
+
+	// CreatedByUserId Absent after the account was deleted.
+	CreatedByUserId *openapi_types.UUID `json:"createdByUserId,omitempty"`
+	GitlabOrigin    string              `json:"gitlabOrigin"`
+	Id              openapi_types.UUID  `json:"id"`
+
+	// LeadBotId Absent after the lead was deleted.
+	LeadBotId       *openapi_types.UUID `json:"leadBotId,omitempty"`
+	MaxParallelRuns int32               `json:"maxParallelRuns"`
+	Name            string              `json:"name"`
+	ProjectPath     string              `json:"projectPath"`
+
+	// Ready False when a role has no bot or the line has no lead.
+	Ready               bool            `json:"ready"`
+	Roles               []BuildLineRole `json:"roles"`
+	RunBudgetMicros     *int64          `json:"runBudgetMicros,omitempty"`
+	RunTimeLimitMinutes int32           `json:"runTimeLimitMinutes"`
+	Steps               []BuildLineStep `json:"steps"`
+	UpdatedAt           time.Time       `json:"updatedAt"`
+	Version             int32           `json:"version"`
+}
+
+// BuildLineBot defines model for BuildLineBot.
+type BuildLineBot struct {
+	AvatarSeed string             `json:"avatarSeed"`
+	Id         openapi_types.UUID `json:"id"`
+	Name       string             `json:"name"`
+}
+
+// BuildLineGate A check that bot.Box evaluates. ci_jobs needs jobs, coverage needs minPercent, diff_size needs maxLines, protected_paths needs paths. The other types have no settings.
+type BuildLineGate struct {
+	Jobs       *[]string         `json:"jobs,omitempty"`
+	MaxLines   *int              `json:"maxLines,omitempty"`
+	MinPercent *int              `json:"minPercent,omitempty"`
+	Paths      *[]string         `json:"paths,omitempty"`
+	Type       BuildLineGateType `json:"type"`
+}
+
+// BuildLineGateType defines model for BuildLineGateType.
+type BuildLineGateType string
+
+// BuildLineList defines model for BuildLineList.
+type BuildLineList struct {
+	Lines []BuildLine `json:"lines"`
+}
+
+// BuildLineRole defines model for BuildLineRole.
+type BuildLineRole struct {
+	// Bots Empty after the last bot of the role was deleted.
+	Bots []BuildLineBot `json:"bots"`
+	Key  string         `json:"key"`
+	Name string         `json:"name"`
+}
+
+// BuildLineRoleInput defines model for BuildLineRoleInput.
+type BuildLineRoleInput struct {
+	BotIds []openapi_types.UUID `json:"botIds"`
+	Key    string               `json:"key"`
+	Name   string               `json:"name"`
+}
+
+// BuildLineStep defines model for BuildLineStep.
+type BuildLineStep struct {
+	Gates        []BuildLineGate `json:"gates"`
+	Instructions string          `json:"instructions"`
+	Key          string          `json:"key"`
+
+	// Kind A merge is the last step, is done by bot.Box and always needs human_approval.
+	Kind        BuildLineStepKind `json:"kind"`
+	MaxAttempts int               `json:"maxAttempts"`
+	Name        string            `json:"name"`
+
+	// OnFail Key of this or an earlier bot step that gets the reason when a gate fails.
+	OnFail string `json:"onFail"`
+
+	// Role Key of the role whose next free bot does the step. Absent for a merge.
+	Role *string `json:"role,omitempty"`
+}
+
+// BuildLineStepKind A merge is the last step, is done by bot.Box and always needs human_approval.
+type BuildLineStepKind string
+
 // ChatAttachment defines model for ChatAttachment.
 type ChatAttachment struct {
 	Filename  string                 `json:"filename"`
@@ -2447,6 +2590,29 @@ type CreateBotRequest struct {
 
 	// TurnTimeoutMinutes Maximum execution time in minutes for each bot turn. New bots default to 10 when omitted.
 	TurnTimeoutMinutes *BotTurnTimeoutMinutes `json:"turnTimeoutMinutes,omitempty"`
+}
+
+// CreateBuildLineRequest defines model for CreateBuildLineRequest.
+type CreateBuildLineRequest struct {
+	// GitlabOrigin A GitLab origin registered in the workspace, or https://gitlab.com:443.
+	GitlabOrigin string `json:"gitlabOrigin"`
+
+	// LeadBotId A bot of the line that answers in the chat when nobody is mentioned.
+	LeadBotId       openapi_types.UUID `json:"leadBotId"`
+	MaxParallelRuns int32              `json:"maxParallelRuns"`
+
+	// MemberUserIds People who join the chat besides the caller.
+	MemberUserIds *[]openapi_types.UUID `json:"memberUserIds,omitempty"`
+	Name          string                `json:"name"`
+
+	// ProjectPath Example: odoo/addons
+	ProjectPath string               `json:"projectPath"`
+	Roles       []BuildLineRoleInput `json:"roles"`
+
+	// RunBudgetMicros Spend limit of one run in microdollars. Absent means no limit.
+	RunBudgetMicros     *int64          `json:"runBudgetMicros,omitempty"`
+	RunTimeLimitMinutes int32           `json:"runTimeLimitMinutes"`
+	Steps               []BuildLineStep `json:"steps"`
 }
 
 // CreateGroupRequest defines model for CreateGroupRequest.
@@ -3733,6 +3899,29 @@ type UpdateBotRequest struct {
 	TurnTimeoutMinutes *BotTurnTimeoutMinutes `json:"turnTimeoutMinutes,omitempty"`
 }
 
+// UpdateBuildLineRequest defines model for UpdateBuildLineRequest.
+type UpdateBuildLineRequest struct {
+	// GitlabOrigin A GitLab origin registered in the workspace, or https://gitlab.com:443.
+	GitlabOrigin string `json:"gitlabOrigin"`
+
+	// LeadBotId A bot of the line that answers in the chat when nobody is mentioned.
+	LeadBotId       openapi_types.UUID `json:"leadBotId"`
+	MaxParallelRuns int32              `json:"maxParallelRuns"`
+	Name            string             `json:"name"`
+
+	// ProjectPath Example: odoo/addons
+	ProjectPath string               `json:"projectPath"`
+	Roles       []BuildLineRoleInput `json:"roles"`
+
+	// RunBudgetMicros Spend limit of one run in microdollars. Absent means no limit.
+	RunBudgetMicros     *int64          `json:"runBudgetMicros,omitempty"`
+	RunTimeLimitMinutes int32           `json:"runTimeLimitMinutes"`
+	Steps               []BuildLineStep `json:"steps"`
+
+	// Version Version that the caller edited.
+	Version int32 `json:"version"`
+}
+
 // UpdateEgressPolicyRequest defines model for UpdateEgressPolicyRequest.
 type UpdateEgressPolicyRequest struct {
 	AllowedHosts     []string         `json:"allowedHosts"`
@@ -4243,6 +4432,12 @@ type ExecBotTerminalJSONRequestBody = TerminalExecRequest
 
 // SetBudgetJSONRequestBody defines body for SetBudget for application/json ContentType.
 type SetBudgetJSONRequestBody = SetBudgetRequest
+
+// CreateBuildLineJSONRequestBody defines body for CreateBuildLine for application/json ContentType.
+type CreateBuildLineJSONRequestBody = CreateBuildLineRequest
+
+// UpdateBuildLineJSONRequestBody defines body for UpdateBuildLine for application/json ContentType.
+type UpdateBuildLineJSONRequestBody = UpdateBuildLineRequest
 
 // UploadChatAttachmentMultipartRequestBody defines body for UploadChatAttachment for multipart/form-data ContentType.
 type UploadChatAttachmentMultipartRequestBody UploadChatAttachmentMultipartBody

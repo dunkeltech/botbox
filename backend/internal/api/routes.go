@@ -378,6 +378,12 @@ func (s *server) mountRoutes(r chi.Router) {
 			r.Put("/bots/{botID}/mcp/{serverID}", s.handleUpdateBotMCPServer)
 			r.Get("/bots/{botID}/mcp/logs", s.handleListBotMCPLogs)
 
+			r.Get("/build-lines", s.handleListBuildLines)
+			r.Post("/build-lines", s.handleCreateBuildLine)
+			r.Get("/build-lines/{lineID}", s.handleGetBuildLine)
+			r.Put("/build-lines/{lineID}", s.handleUpdateBuildLine)
+			r.Delete("/build-lines/{lineID}", s.handleDeleteBuildLine)
+
 			r.Get("/role-templates", s.handleListRoleTemplates)
 			r.Post("/role-templates", s.handleCreateRoleTemplate)
 			r.Patch("/role-templates/{templateID}", s.handleUpdateRoleTemplate)

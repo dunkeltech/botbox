@@ -3403,6 +3403,88 @@ paths:
         '403': {description: Bot manager required, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
         '404': {description: Workspace, bot, or memory entry not found, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
 
+  /api/workspaces/{workspaceID}/build-lines:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+    get:
+      operationId: listBuildLines
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Build lines of the workspace
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BuildLineList'}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+    post:
+      operationId: createBuildLine
+      description: Creates a build line and its group chat. The caller must be allowed to manage every named bot and joins the chat.
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateBuildLineRequest'}
+      responses:
+        '201':
+          description: Build line created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BuildLine'}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Insufficient permissions, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '409': {description: 'Name already used, version conflict or limit reached', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
+  /api/workspaces/{workspaceID}/build-lines/{lineID}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+      - {name: lineID, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: getBuildLine
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Build line
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BuildLine'}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+    put:
+      operationId: updateBuildLine
+      description: Replaces the settings. New bots join the group chat. People are managed in the chat settings.
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateBuildLineRequest'}
+      responses:
+        '200':
+          description: Build line updated
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BuildLine'}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Insufficient permissions, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '409': {description: 'Name already used, version conflict or limit reached', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+    delete:
+      operationId: deleteBuildLine
+      description: Deletes the build line. Its group chat and its bots stay.
+      security: [{bearerAuth: []}]
+      responses:
+        '204': {description: Build line deleted}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Insufficient permissions, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
   /api/workspaces/{workspaceID}/role-templates:
     parameters:
       - $ref: '#/components/parameters/WorkspaceID'
@@ -6486,6 +6568,104 @@ components:
         name: {type: string}
         avatarSeed: {type: string}
         roleAddition: {type: string, description: Text that only this bot adds to the template.}
+    BuildLineGateType:
+      type: string
+      enum: [criteria_complete, merge_request_open, ci_jobs, coverage, diff_size, protected_paths, bot_review, criteria_evidence, human_approval]
+    BuildLineGate:
+      type: object
+      description: A check that bot.Box evaluates. ci_jobs needs jobs, coverage needs minPercent, diff_size needs maxLines, protected_paths needs paths. The other types have no settings.
+      required: [type]
+      properties:
+        type: {$ref: '#/components/schemas/BuildLineGateType'}
+        jobs: {type: array, maxItems: 20, items: {type: string, maxLength: 200}}
+        paths: {type: array, maxItems: 20, items: {type: string, maxLength: 200}}
+        minPercent: {type: integer, minimum: 1, maximum: 100}
+        maxLines: {type: integer, minimum: 1, maximum: 100000}
+    BuildLineStep:
+      type: object
+      required: [key, name, kind, instructions, gates, onFail, maxAttempts]
+      properties:
+        key: {type: string, pattern: '^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$'}
+        name: {type: string, minLength: 1, maxLength: 80}
+        kind: {type: string, enum: [bot, merge], description: 'A merge is the last step, is done by bot.Box and always needs human_approval.'}
+        role: {type: string, description: Key of the role whose next free bot does the step. Absent for a merge.}
+        instructions: {type: string, maxLength: 4000}
+        gates: {type: array, items: {$ref: '#/components/schemas/BuildLineGate'}}
+        onFail: {type: string, description: Key of this or an earlier bot step that gets the reason when a gate fails.}
+        maxAttempts: {type: integer, minimum: 1, maximum: 10}
+    BuildLineRoleInput:
+      type: object
+      required: [key, name, botIds]
+      properties:
+        key: {type: string, pattern: '^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$'}
+        name: {type: string, minLength: 1, maxLength: 80}
+        botIds: {type: array, minItems: 1, maxItems: 30, items: {type: string, format: uuid}}
+    BuildLineBot:
+      type: object
+      required: [id, name, avatarSeed]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        avatarSeed: {type: string}
+    BuildLineRole:
+      type: object
+      required: [key, name, bots]
+      properties:
+        key: {type: string}
+        name: {type: string}
+        bots: {type: array, description: Empty after the last bot of the role was deleted., items: {$ref: '#/components/schemas/BuildLineBot'}}
+    BuildLine:
+      type: object
+      required: [id, name, gitlabOrigin, projectPath, conversationId, runTimeLimitMinutes, maxParallelRuns, version, ready, roles, steps, updatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        gitlabOrigin: {type: string}
+        projectPath: {type: string}
+        conversationId: {type: string, format: uuid, description: Group chat of the line. Only its members can read it.}
+        leadBotId: {type: string, format: uuid, description: Absent after the lead was deleted.}
+        createdByUserId: {type: string, format: uuid, description: Absent after the account was deleted.}
+        runBudgetMicros: {type: integer, format: int64}
+        runTimeLimitMinutes: {type: integer, format: int32}
+        maxParallelRuns: {type: integer, format: int32}
+        version: {type: integer, format: int32}
+        ready: {type: boolean, description: False when a role has no bot or the line has no lead.}
+        roles: {type: array, items: {$ref: '#/components/schemas/BuildLineRole'}}
+        steps: {type: array, items: {$ref: '#/components/schemas/BuildLineStep'}}
+        updatedAt: {type: string, format: date-time}
+    BuildLineList:
+      type: object
+      required: [lines]
+      properties:
+        lines: {type: array, items: {$ref: '#/components/schemas/BuildLine'}}
+    CreateBuildLineRequest:
+      type: object
+      required: [name, gitlabOrigin, projectPath, leadBotId, runTimeLimitMinutes, maxParallelRuns, roles, steps]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 80}
+        gitlabOrigin: {type: string, description: 'A GitLab origin registered in the workspace, or https://gitlab.com:443.'}
+        projectPath: {type: string, maxLength: 255, example: odoo/addons}
+        leadBotId: {type: string, format: uuid, description: A bot of the line that answers in the chat when nobody is mentioned.}
+        runBudgetMicros: {type: integer, format: int64, minimum: 1, maximum: 1000000000000, description: Spend limit of one run in microdollars. Absent means no limit.}
+        runTimeLimitMinutes: {type: integer, format: int32, minimum: 10, maximum: 10080}
+        maxParallelRuns: {type: integer, format: int32, minimum: 1, maximum: 20}
+        roles: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/BuildLineRoleInput'}}
+        steps: {type: array, minItems: 1, maxItems: 12, items: {$ref: '#/components/schemas/BuildLineStep'}}
+        memberUserIds: {type: array, maxItems: 19, description: People who join the chat besides the caller., items: {type: string, format: uuid}}
+    UpdateBuildLineRequest:
+      type: object
+      required: [version, name, gitlabOrigin, projectPath, leadBotId, runTimeLimitMinutes, maxParallelRuns, roles, steps]
+      properties:
+        version: {type: integer, format: int32, minimum: 1, description: Version that the caller edited.}
+        name: {type: string, minLength: 1, maxLength: 80}
+        gitlabOrigin: {type: string, description: 'A GitLab origin registered in the workspace, or https://gitlab.com:443.'}
+        projectPath: {type: string, maxLength: 255, example: odoo/addons}
+        leadBotId: {type: string, format: uuid, description: A bot of the line that answers in the chat when nobody is mentioned.}
+        runBudgetMicros: {type: integer, format: int64, minimum: 1, maximum: 1000000000000, description: Spend limit of one run in microdollars. Absent means no limit.}
+        runTimeLimitMinutes: {type: integer, format: int32, minimum: 10, maximum: 10080}
+        maxParallelRuns: {type: integer, format: int32, minimum: 1, maximum: 20}
+        roles: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/BuildLineRoleInput'}}
+        steps: {type: array, minItems: 1, maxItems: 12, items: {$ref: '#/components/schemas/BuildLineStep'}}
     RoleTemplate:
       type: object
       required: [id, name, content, version, updatedAt, bots]

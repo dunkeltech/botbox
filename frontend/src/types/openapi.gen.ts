@@ -1694,6 +1694,46 @@ export interface paths {
     patch: operations['updateBotMemory'];
     trace?: never;
   };
+  '/api/workspaces/{workspaceID}/build-lines': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    get: operations['listBuildLines'];
+    put?: never;
+    /** @description Creates a build line and its group chat. The caller must be allowed to manage every named bot and joins the chat. */
+    post: operations['createBuildLine'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/build-lines/{lineID}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        lineID: string;
+      };
+      cookie?: never;
+    };
+    get: operations['getBuildLine'];
+    /** @description Replaces the settings. New bots join the group chat. People are managed in the chat settings. */
+    put: operations['updateBuildLine'];
+    post?: never;
+    /** @description Deletes the build line. Its group chat and its bots stay. */
+    delete: operations['deleteBuildLine'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/workspaces/{workspaceID}/role-templates': {
     parameters: {
       query?: never;
@@ -3729,6 +3769,150 @@ export interface components {
       avatarSeed: string;
       /** @description Text that only this bot adds to the template. */
       roleAddition: string;
+    };
+    /** @enum {string} */
+    BuildLineGateType:
+      | 'criteria_complete'
+      | 'merge_request_open'
+      | 'ci_jobs'
+      | 'coverage'
+      | 'diff_size'
+      | 'protected_paths'
+      | 'bot_review'
+      | 'criteria_evidence'
+      | 'human_approval';
+    /** @description A check that bot.Box evaluates. ci_jobs needs jobs, coverage needs minPercent, diff_size needs maxLines, protected_paths needs paths. The other types have no settings. */
+    BuildLineGate: {
+      type: components['schemas']['BuildLineGateType'];
+      jobs?: string[];
+      paths?: string[];
+      minPercent?: number;
+      maxLines?: number;
+    };
+    BuildLineStep: {
+      key: string;
+      name: string;
+      /**
+       * @description A merge is the last step, is done by bot.Box and always needs human_approval.
+       * @enum {string}
+       */
+      kind: 'bot' | 'merge';
+      /** @description Key of the role whose next free bot does the step. Absent for a merge. */
+      role?: string;
+      instructions: string;
+      gates: components['schemas']['BuildLineGate'][];
+      /** @description Key of this or an earlier bot step that gets the reason when a gate fails. */
+      onFail: string;
+      maxAttempts: number;
+    };
+    BuildLineRoleInput: {
+      key: string;
+      name: string;
+      botIds: string[];
+    };
+    BuildLineBot: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      avatarSeed: string;
+    };
+    BuildLineRole: {
+      key: string;
+      name: string;
+      /** @description Empty after the last bot of the role was deleted. */
+      bots: components['schemas']['BuildLineBot'][];
+    };
+    BuildLine: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      gitlabOrigin: string;
+      projectPath: string;
+      /**
+       * Format: uuid
+       * @description Group chat of the line. Only its members can read it.
+       */
+      conversationId: string;
+      /**
+       * Format: uuid
+       * @description Absent after the lead was deleted.
+       */
+      leadBotId?: string;
+      /**
+       * Format: uuid
+       * @description Absent after the account was deleted.
+       */
+      createdByUserId?: string;
+      /** Format: int64 */
+      runBudgetMicros?: number;
+      /** Format: int32 */
+      runTimeLimitMinutes: number;
+      /** Format: int32 */
+      maxParallelRuns: number;
+      /** Format: int32 */
+      version: number;
+      /** @description False when a role has no bot or the line has no lead. */
+      ready: boolean;
+      roles: components['schemas']['BuildLineRole'][];
+      steps: components['schemas']['BuildLineStep'][];
+      /** Format: date-time */
+      updatedAt: string;
+    };
+    BuildLineList: {
+      lines: components['schemas']['BuildLine'][];
+    };
+    CreateBuildLineRequest: {
+      name: string;
+      /** @description A GitLab origin registered in the workspace, or https://gitlab.com:443. */
+      gitlabOrigin: string;
+      /** @example odoo/addons */
+      projectPath: string;
+      /**
+       * Format: uuid
+       * @description A bot of the line that answers in the chat when nobody is mentioned.
+       */
+      leadBotId: string;
+      /**
+       * Format: int64
+       * @description Spend limit of one run in microdollars. Absent means no limit.
+       */
+      runBudgetMicros?: number;
+      /** Format: int32 */
+      runTimeLimitMinutes: number;
+      /** Format: int32 */
+      maxParallelRuns: number;
+      roles: components['schemas']['BuildLineRoleInput'][];
+      steps: components['schemas']['BuildLineStep'][];
+      /** @description People who join the chat besides the caller. */
+      memberUserIds?: string[];
+    };
+    UpdateBuildLineRequest: {
+      /**
+       * Format: int32
+       * @description Version that the caller edited.
+       */
+      version: number;
+      name: string;
+      /** @description A GitLab origin registered in the workspace, or https://gitlab.com:443. */
+      gitlabOrigin: string;
+      /** @example odoo/addons */
+      projectPath: string;
+      /**
+       * Format: uuid
+       * @description A bot of the line that answers in the chat when nobody is mentioned.
+       */
+      leadBotId: string;
+      /**
+       * Format: int64
+       * @description Spend limit of one run in microdollars. Absent means no limit.
+       */
+      runBudgetMicros?: number;
+      /** Format: int32 */
+      runTimeLimitMinutes: number;
+      /** Format: int32 */
+      maxParallelRuns: number;
+      roles: components['schemas']['BuildLineRoleInput'][];
+      steps: components['schemas']['BuildLineStep'][];
     };
     RoleTemplate: {
       /** Format: uuid */
@@ -11544,6 +11728,296 @@ export interface operations {
       };
       /** @description Always-in-context budget exceeded */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  listBuildLines: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Build lines of the workspace */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BuildLineList'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  createBuildLine: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CreateBuildLineRequest'];
+      };
+    };
+    responses: {
+      /** @description Build line created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BuildLine'];
+        };
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Name already used, version conflict or limit reached */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  getBuildLine: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        lineID: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Build line */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BuildLine'];
+        };
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  updateBuildLine: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        lineID: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UpdateBuildLineRequest'];
+      };
+    };
+    responses: {
+      /** @description Build line updated */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BuildLine'];
+        };
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Name already used, version conflict or limit reached */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  deleteBuildLine: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        lineID: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Build line deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
         headers: {
           [name: string]: unknown;
         };

@@ -118,6 +118,7 @@ func TestExhaustiveWorkspaceMultiTenancyAndRoleIsolation(t *testing.T) {
 			"{memoryID}", uuid.NewString(),
 			"{entryID}", uuid.NewString(),
 			"{templateID}", uuid.NewString(),
+			"{lineID}", uuid.NewString(),
 			"{suggestionID}", uuid.NewString(),
 			"{version}", "1",
 			"{approvalID}", uuid.NewString(),
