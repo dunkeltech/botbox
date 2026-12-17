@@ -1694,6 +1694,175 @@ export interface paths {
     patch: operations['updateBotMemory'];
     trace?: never;
   };
+  '/api/workspaces/{workspaceID}/knowledge': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    get: operations['listKnowledge'];
+    put?: never;
+    post: operations['createKnowledgeEntry'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/knowledge/policy': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put: operations['updateKnowledgePolicy'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/knowledge/suggestions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    get: operations['listKnowledgeSuggestions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/knowledge/suggestions/{suggestionID}/approve': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        suggestionID: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['approveKnowledgeSuggestion'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/knowledge/suggestions/{suggestionID}/decline': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        suggestionID: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['declineKnowledgeSuggestion'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/knowledge/suggestions/{suggestionID}/undo': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        suggestionID: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['undoKnowledgeSuggestion'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/knowledge/{entryID}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        entryID: string;
+      };
+      cookie?: never;
+    };
+    get: operations['getKnowledgeEntry'];
+    put?: never;
+    post?: never;
+    delete: operations['deleteKnowledgeEntry'];
+    options?: never;
+    head?: never;
+    patch: operations['updateKnowledgeEntry'];
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/knowledge/{entryID}/revisions/{version}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        entryID: string;
+        version: number;
+      };
+      cookie?: never;
+    };
+    get: operations['getKnowledgeRevision'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/knowledge/{entryID}/restore': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        entryID: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['restoreKnowledgeEntry'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/workspaces/{workspaceID}/guardrails': {
     parameters: {
       query?: never;
@@ -3461,6 +3630,175 @@ export interface components {
     };
     UpdateBotMemoryPolicyRequest: {
       autoSave: boolean;
+    };
+    /** @description The name is missing for a deleted bot and for a person who left the workspace. */
+    KnowledgeAuthor: {
+      /** @enum {string} */
+      type: 'user' | 'bot';
+      /** Format: uuid */
+      id: string;
+      name?: string;
+      avatarSeed?: string;
+    };
+    KnowledgeEntry: {
+      /** Format: uuid */
+      id: string;
+      title: string;
+      mode: components['schemas']['BotMemoryMode'];
+      tags: string[];
+      /** Format: int32 */
+      version: number;
+      tokenEstimate: number;
+      author: components['schemas']['KnowledgeAuthor'];
+      approvedBy?: components['schemas']['KnowledgeAuthor'];
+      /** Format: date-time */
+      createdAt: string;
+      /** Format: date-time */
+      updatedAt: string;
+    };
+    /**
+     * @description With add_new, bots publish new entries from group chats without a review.
+     * @enum {string}
+     */
+    KnowledgeBotPolicy: 'suggest' | 'add_new';
+    KnowledgeSummary: {
+      /** Format: int64 */
+      totalCount: number;
+      /** Format: int64 */
+      peopleCount: number;
+      /** Format: int64 */
+      botCount: number;
+      /** Format: int64 */
+      alwaysTokens: number;
+      /** Format: int64 */
+      alwaysTokenLimit: number;
+      /** Format: int64 */
+      maxEntries: number;
+      botPolicy: components['schemas']['KnowledgeBotPolicy'];
+      /**
+       * Format: int64
+       * @description Pending suggestions that the caller may decide.
+       */
+      openSuggestions: number;
+    };
+    KnowledgeList: {
+      summary: components['schemas']['KnowledgeSummary'];
+      entries: components['schemas']['KnowledgeEntry'][];
+      /** Format: int64 */
+      filteredCount: number;
+      tags: string[];
+    };
+    KnowledgeRevision: {
+      /** Format: int32 */
+      version: number;
+      /** @enum {string} */
+      action: 'created' | 'edited' | 'restored';
+      changedFields: ('title' | 'content' | 'tags' | 'mode')[];
+      author: components['schemas']['KnowledgeAuthor'];
+      approvedBy?: components['schemas']['KnowledgeAuthor'];
+      /** Format: date-time */
+      createdAt: string;
+    };
+    KnowledgeRevisionDetail: {
+      /** Format: int32 */
+      version: number;
+      title: string;
+      content: string;
+      tags: string[];
+      mode: components['schemas']['BotMemoryMode'];
+      /** Format: date-time */
+      createdAt: string;
+    };
+    KnowledgeEntryDetail: {
+      entry: components['schemas']['KnowledgeEntry'];
+      content: string;
+      canEdit: boolean;
+      canDelete: boolean;
+      /** @description Newest first. Only the latest 50 versions are kept. */
+      history: components['schemas']['KnowledgeRevision'][];
+      /** @description Bots that opened the entry in the last seven days. */
+      readers: components['schemas']['KnowledgeAuthor'][];
+    };
+    CreateKnowledgeEntryRequest: {
+      title: string;
+      content: string;
+      mode: components['schemas']['BotMemoryMode'];
+      tags?: string[];
+    };
+    UpdateKnowledgeEntryRequest: {
+      /**
+       * Format: int32
+       * @description The version that the caller edited.
+       */
+      version: number;
+      title?: string;
+      content?: string;
+      mode?: components['schemas']['BotMemoryMode'];
+      tags?: string[];
+    };
+    RestoreKnowledgeEntryRequest: {
+      /**
+       * Format: int32
+       * @description The current version that the caller saw.
+       */
+      version: number;
+      /** Format: int32 */
+      restoreVersion: number;
+    };
+    UpdateKnowledgePolicyRequest: {
+      botPolicy: components['schemas']['KnowledgeBotPolicy'];
+    };
+    /** @enum {string} */
+    KnowledgeSuggestionStatus: 'pending' | 'approved' | 'declined';
+    KnowledgeSuggestionEntry: {
+      /** Format: uuid */
+      id: string;
+      title: string;
+      content: string;
+      tags: string[];
+      mode: components['schemas']['BotMemoryMode'];
+      /** Format: int32 */
+      version: number;
+    };
+    KnowledgeSuggestion: {
+      /** Format: uuid */
+      id: string;
+      status: components['schemas']['KnowledgeSuggestionStatus'];
+      /** @description False when the suggestion changes an existing entry. */
+      isNew: boolean;
+      title: string;
+      content: string;
+      tags: string[];
+      reason: string;
+      bot: components['schemas']['KnowledgeAuthor'];
+      /** Format: uuid */
+      conversationId: string;
+      /** @enum {string} */
+      conversationType: 'dm' | 'group';
+      conversationName?: string;
+      /** @description The current entry to compare with, or the entry that was created. */
+      entry?: components['schemas']['KnowledgeSuggestionEntry'];
+      decidedBy?: components['schemas']['KnowledgeAuthor'];
+      /** Format: date-time */
+      decidedAt?: string;
+      /** @description True when the add_new policy published it without a review. */
+      publishedByPolicy: boolean;
+      canDecide: boolean;
+      /** Format: date-time */
+      createdAt: string;
+    };
+    KnowledgeSuggestionList: {
+      suggestions: components['schemas']['KnowledgeSuggestion'][];
+    };
+    ApproveKnowledgeSuggestionRequest: {
+      /**
+       * Format: int32
+       * @description The version of the entry that the reviewer compared with. Required for a change.
+       */
+      entryVersion?: number;
+      title?: string;
+      content?: string;
+      tags?: string[];
     };
     ChatMessageMemory: {
       /** Format: uuid */
@@ -11065,6 +11403,753 @@ export interface operations {
         };
       };
       /** @description Always-in-context budget exceeded */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  listKnowledge: {
+    parameters: {
+      query?: {
+        q?: string;
+        author?: 'people' | 'bots';
+        tag?: string;
+        limit?: number;
+        offset?: number;
+      };
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Shared knowledge entries of the workspace */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['KnowledgeList'];
+        };
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  createKnowledgeEntry: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CreateKnowledgeEntryRequest'];
+      };
+    };
+    responses: {
+      /** @description Entry created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['KnowledgeEntryDetail'];
+        };
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Version conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  updateKnowledgePolicy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UpdateKnowledgePolicyRequest'];
+      };
+    };
+    responses: {
+      /** @description Policy saved */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  listKnowledgeSuggestions: {
+    parameters: {
+      query?: {
+        status?: components['schemas']['KnowledgeSuggestionStatus'];
+      };
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Suggestions from bots that the caller may see */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['KnowledgeSuggestionList'];
+        };
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  approveKnowledgeSuggestion: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        suggestionID: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['ApproveKnowledgeSuggestionRequest'];
+      };
+    };
+    responses: {
+      /** @description Suggestion published */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['KnowledgeSuggestion'];
+        };
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Version conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  declineKnowledgeSuggestion: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        suggestionID: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Suggestion declined */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['KnowledgeSuggestion'];
+        };
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Version conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  undoKnowledgeSuggestion: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        suggestionID: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Suggestion is pending again */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['KnowledgeSuggestion'];
+        };
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Version conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  getKnowledgeEntry: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        entryID: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Entry with its history and recent readers */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['KnowledgeEntryDetail'];
+        };
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  deleteKnowledgeEntry: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        entryID: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Entry, history and suggestions deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  updateKnowledgeEntry: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        entryID: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UpdateKnowledgeEntryRequest'];
+      };
+    };
+    responses: {
+      /** @description Entry updated */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['KnowledgeEntryDetail'];
+        };
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Version conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  getKnowledgeRevision: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        entryID: string;
+        version: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Text of an older version */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['KnowledgeRevisionDetail'];
+        };
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  restoreKnowledgeEntry: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        entryID: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RestoreKnowledgeEntryRequest'];
+      };
+    };
+    responses: {
+      /** @description Older version is current again */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['KnowledgeEntryDetail'];
+        };
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Version conflict */
       409: {
         headers: {
           [name: string]: unknown;

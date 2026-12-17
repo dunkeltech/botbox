@@ -51,6 +51,10 @@ Roles apply within a single workspace. This table covers common operations.
 | Reset a bot's CLI session in an accessible chat | Any bot in the chat | Any bot in the chat | Own bots in the chat | No |
 | Manage workspace secrets, budgets, GitLab and Gitea instances, MCP servers, LLM endpoints and AI gateways, and guardrails | Yes | Yes | No | No |
 | Manage inter-sandbox HTTP grants and decide sandbox access requests | Yes | Yes | No | No |
+| Read and search workspace knowledge | Yes | Yes | Yes | Yes |
+| Write workspace knowledge and decide suggestions from bots | Yes | Yes | `on_demand` entries | No |
+| Delete a workspace knowledge entry | Any | Any | Written or approved by them | No |
+| Set `always` on an entry, change an `always` entry, and change the bot policy | Yes | Yes | No | No |
 | View workspace audit logs | Yes | Yes | No | No |
 | Reconcile unresolved usage (subscription or metered) | Yes | Yes | No | No |
 | Manage members and invitations | All roles | Member and viewer roles | No | No |
@@ -68,6 +72,14 @@ Roles apply within a single workspace. This table covers common operations.
   gateway tokens or allow Claude subscriptions through a gateway, which then
   receives the subscription token. Bot managers choose the gateway for their
   bots. See [ADR-0064](adr/0064-ai-gateways-with-token-authentication.md).
+- All people and bots of a workspace share its knowledge base. Bots can search
+  it, read it and suggest entries or changes. Other bots see a suggestion only
+  after a person has approved it. A suggestion from a group chat can be decided
+  by its members with write access and by workspace owners and admins. A
+  suggestion from a direct message is visible only to the person in that chat.
+  Owners and admins can let bots add new entries from group chats without a
+  review. Each bot also keeps its own private knowledge base. See
+  [ADR-0068](adr/0068-workspace-knowledge-base.md).
 - Bot managers can set a token for each authenticated MCP server under the
   bot's MCP proxy settings. The bot uses its own token when set and inherits the
   workspace token when the override is cleared.

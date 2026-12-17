@@ -985,6 +985,126 @@ func (e GuardrailPIIEntity) Valid() bool {
 	}
 }
 
+// Defines values for KnowledgeAuthorType.
+const (
+	KnowledgeAuthorTypeBot  KnowledgeAuthorType = "bot"
+	KnowledgeAuthorTypeUser KnowledgeAuthorType = "user"
+)
+
+// Valid indicates whether the value is a known member of the KnowledgeAuthorType enum.
+func (e KnowledgeAuthorType) Valid() bool {
+	switch e {
+	case KnowledgeAuthorTypeBot:
+		return true
+	case KnowledgeAuthorTypeUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for KnowledgeBotPolicy.
+const (
+	AddNew  KnowledgeBotPolicy = "add_new"
+	Suggest KnowledgeBotPolicy = "suggest"
+)
+
+// Valid indicates whether the value is a known member of the KnowledgeBotPolicy enum.
+func (e KnowledgeBotPolicy) Valid() bool {
+	switch e {
+	case AddNew:
+		return true
+	case Suggest:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for KnowledgeRevisionAction.
+const (
+	Created  KnowledgeRevisionAction = "created"
+	Edited   KnowledgeRevisionAction = "edited"
+	Restored KnowledgeRevisionAction = "restored"
+)
+
+// Valid indicates whether the value is a known member of the KnowledgeRevisionAction enum.
+func (e KnowledgeRevisionAction) Valid() bool {
+	switch e {
+	case Created:
+		return true
+	case Edited:
+		return true
+	case Restored:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for KnowledgeRevisionChangedFields.
+const (
+	Content KnowledgeRevisionChangedFields = "content"
+	Mode    KnowledgeRevisionChangedFields = "mode"
+	Tags    KnowledgeRevisionChangedFields = "tags"
+	Title   KnowledgeRevisionChangedFields = "title"
+)
+
+// Valid indicates whether the value is a known member of the KnowledgeRevisionChangedFields enum.
+func (e KnowledgeRevisionChangedFields) Valid() bool {
+	switch e {
+	case Content:
+		return true
+	case Mode:
+		return true
+	case Tags:
+		return true
+	case Title:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for KnowledgeSuggestionConversationType.
+const (
+	KnowledgeSuggestionConversationTypeDm    KnowledgeSuggestionConversationType = "dm"
+	KnowledgeSuggestionConversationTypeGroup KnowledgeSuggestionConversationType = "group"
+)
+
+// Valid indicates whether the value is a known member of the KnowledgeSuggestionConversationType enum.
+func (e KnowledgeSuggestionConversationType) Valid() bool {
+	switch e {
+	case KnowledgeSuggestionConversationTypeDm:
+		return true
+	case KnowledgeSuggestionConversationTypeGroup:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for KnowledgeSuggestionStatus.
+const (
+	KnowledgeSuggestionStatusApproved KnowledgeSuggestionStatus = "approved"
+	KnowledgeSuggestionStatusDeclined KnowledgeSuggestionStatus = "declined"
+	KnowledgeSuggestionStatusPending  KnowledgeSuggestionStatus = "pending"
+)
+
+// Valid indicates whether the value is a known member of the KnowledgeSuggestionStatus enum.
+func (e KnowledgeSuggestionStatus) Valid() bool {
+	switch e {
+	case KnowledgeSuggestionStatusApproved:
+		return true
+	case KnowledgeSuggestionStatusDeclined:
+		return true
+	case KnowledgeSuggestionStatusPending:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LLMEndpointTokenStatus.
 const (
 	LLMEndpointTokenStatusExpired  LLMEndpointTokenStatus = "expired"
@@ -1594,6 +1714,24 @@ func (e ListWorkspaceGuardrailEventsParamsDirection) Valid() bool {
 	}
 }
 
+// Defines values for ListKnowledgeParamsAuthor.
+const (
+	Bots   ListKnowledgeParamsAuthor = "bots"
+	People ListKnowledgeParamsAuthor = "people"
+)
+
+// Valid indicates whether the value is a known member of the ListKnowledgeParamsAuthor enum.
+func (e ListKnowledgeParamsAuthor) Valid() bool {
+	switch e {
+	case Bots:
+		return true
+	case People:
+		return true
+	default:
+		return false
+	}
+}
+
 // AcceptInvitationRequest defines model for AcceptInvitationRequest.
 type AcceptInvitationRequest struct {
 	DisplayName *string              `json:"displayName,omitempty"`
@@ -1643,6 +1781,16 @@ type ApprovalDecisionRequestDecision string
 // ApprovalList defines model for ApprovalList.
 type ApprovalList struct {
 	Approvals []Approval `json:"approvals"`
+}
+
+// ApproveKnowledgeSuggestionRequest defines model for ApproveKnowledgeSuggestionRequest.
+type ApproveKnowledgeSuggestionRequest struct {
+	Content *string `json:"content,omitempty"`
+
+	// EntryVersion The version of the entry that the reviewer compared with. Required for a change.
+	EntryVersion *int32    `json:"entryVersion,omitempty"`
+	Tags         *[]string `json:"tags,omitempty"`
+	Title        *string   `json:"title,omitempty"`
 }
 
 // AskBeforeRule defines model for AskBeforeRule.
@@ -2300,6 +2448,14 @@ type CreateInvitationRequest struct {
 	Role  WorkspaceRole        `json:"role"`
 }
 
+// CreateKnowledgeEntryRequest defines model for CreateKnowledgeEntryRequest.
+type CreateKnowledgeEntryRequest struct {
+	Content string        `json:"content"`
+	Mode    BotMemoryMode `json:"mode"`
+	Tags    *[]string     `json:"tags,omitempty"`
+	Title   string        `json:"title"`
+}
+
 // CreateLLMEndpointRequest defines model for CreateLLMEndpointRequest.
 type CreateLLMEndpointRequest struct {
 	AnthropicBaseUrl *string `json:"anthropicBaseUrl,omitempty"`
@@ -2792,6 +2948,156 @@ type InvitationSummary struct {
 	WorkspaceId openapi_types.UUID   `json:"workspaceId"`
 }
 
+// KnowledgeAuthor The name is missing for a deleted bot and for a person who left the workspace.
+type KnowledgeAuthor struct {
+	AvatarSeed *string             `json:"avatarSeed,omitempty"`
+	Id         openapi_types.UUID  `json:"id"`
+	Name       *string             `json:"name,omitempty"`
+	Type       KnowledgeAuthorType `json:"type"`
+}
+
+// KnowledgeAuthorType defines model for KnowledgeAuthor.Type.
+type KnowledgeAuthorType string
+
+// KnowledgeBotPolicy With add_new, bots publish new entries from group chats without a review.
+type KnowledgeBotPolicy string
+
+// KnowledgeEntry defines model for KnowledgeEntry.
+type KnowledgeEntry struct {
+	// ApprovedBy The name is missing for a deleted bot and for a person who left the workspace.
+	ApprovedBy *KnowledgeAuthor `json:"approvedBy,omitempty"`
+
+	// Author The name is missing for a deleted bot and for a person who left the workspace.
+	Author        KnowledgeAuthor    `json:"author"`
+	CreatedAt     time.Time          `json:"createdAt"`
+	Id            openapi_types.UUID `json:"id"`
+	Mode          BotMemoryMode      `json:"mode"`
+	Tags          []string           `json:"tags"`
+	Title         string             `json:"title"`
+	TokenEstimate int                `json:"tokenEstimate"`
+	UpdatedAt     time.Time          `json:"updatedAt"`
+	Version       int32              `json:"version"`
+}
+
+// KnowledgeEntryDetail defines model for KnowledgeEntryDetail.
+type KnowledgeEntryDetail struct {
+	CanDelete bool           `json:"canDelete"`
+	CanEdit   bool           `json:"canEdit"`
+	Content   string         `json:"content"`
+	Entry     KnowledgeEntry `json:"entry"`
+
+	// History Newest first. Only the latest 50 versions are kept.
+	History []KnowledgeRevision `json:"history"`
+
+	// Readers Bots that opened the entry in the last seven days.
+	Readers []KnowledgeAuthor `json:"readers"`
+}
+
+// KnowledgeList defines model for KnowledgeList.
+type KnowledgeList struct {
+	Entries       []KnowledgeEntry `json:"entries"`
+	FilteredCount int64            `json:"filteredCount"`
+	Summary       KnowledgeSummary `json:"summary"`
+	Tags          []string         `json:"tags"`
+}
+
+// KnowledgeRevision defines model for KnowledgeRevision.
+type KnowledgeRevision struct {
+	Action KnowledgeRevisionAction `json:"action"`
+
+	// ApprovedBy The name is missing for a deleted bot and for a person who left the workspace.
+	ApprovedBy *KnowledgeAuthor `json:"approvedBy,omitempty"`
+
+	// Author The name is missing for a deleted bot and for a person who left the workspace.
+	Author        KnowledgeAuthor                  `json:"author"`
+	ChangedFields []KnowledgeRevisionChangedFields `json:"changedFields"`
+	CreatedAt     time.Time                        `json:"createdAt"`
+	Version       int32                            `json:"version"`
+}
+
+// KnowledgeRevisionAction defines model for KnowledgeRevision.Action.
+type KnowledgeRevisionAction string
+
+// KnowledgeRevisionChangedFields defines model for KnowledgeRevision.ChangedFields.
+type KnowledgeRevisionChangedFields string
+
+// KnowledgeRevisionDetail defines model for KnowledgeRevisionDetail.
+type KnowledgeRevisionDetail struct {
+	Content   string        `json:"content"`
+	CreatedAt time.Time     `json:"createdAt"`
+	Mode      BotMemoryMode `json:"mode"`
+	Tags      []string      `json:"tags"`
+	Title     string        `json:"title"`
+	Version   int32         `json:"version"`
+}
+
+// KnowledgeSuggestion defines model for KnowledgeSuggestion.
+type KnowledgeSuggestion struct {
+	// Bot The name is missing for a deleted bot and for a person who left the workspace.
+	Bot              KnowledgeAuthor                     `json:"bot"`
+	CanDecide        bool                                `json:"canDecide"`
+	Content          string                              `json:"content"`
+	ConversationId   openapi_types.UUID                  `json:"conversationId"`
+	ConversationName *string                             `json:"conversationName,omitempty"`
+	ConversationType KnowledgeSuggestionConversationType `json:"conversationType"`
+	CreatedAt        time.Time                           `json:"createdAt"`
+	DecidedAt        *time.Time                          `json:"decidedAt,omitempty"`
+
+	// DecidedBy The name is missing for a deleted bot and for a person who left the workspace.
+	DecidedBy *KnowledgeAuthor `json:"decidedBy,omitempty"`
+
+	// Entry The current entry to compare with, or the entry that was created.
+	Entry *KnowledgeSuggestionEntry `json:"entry,omitempty"`
+	Id    openapi_types.UUID        `json:"id"`
+
+	// IsNew False when the suggestion changes an existing entry.
+	IsNew bool `json:"isNew"`
+
+	// PublishedByPolicy True when the add_new policy published it without a review.
+	PublishedByPolicy bool                      `json:"publishedByPolicy"`
+	Reason            string                    `json:"reason"`
+	Status            KnowledgeSuggestionStatus `json:"status"`
+	Tags              []string                  `json:"tags"`
+	Title             string                    `json:"title"`
+}
+
+// KnowledgeSuggestionConversationType defines model for KnowledgeSuggestion.ConversationType.
+type KnowledgeSuggestionConversationType string
+
+// KnowledgeSuggestionEntry defines model for KnowledgeSuggestionEntry.
+type KnowledgeSuggestionEntry struct {
+	Content string             `json:"content"`
+	Id      openapi_types.UUID `json:"id"`
+	Mode    BotMemoryMode      `json:"mode"`
+	Tags    []string           `json:"tags"`
+	Title   string             `json:"title"`
+	Version int32              `json:"version"`
+}
+
+// KnowledgeSuggestionList defines model for KnowledgeSuggestionList.
+type KnowledgeSuggestionList struct {
+	Suggestions []KnowledgeSuggestion `json:"suggestions"`
+}
+
+// KnowledgeSuggestionStatus defines model for KnowledgeSuggestionStatus.
+type KnowledgeSuggestionStatus string
+
+// KnowledgeSummary defines model for KnowledgeSummary.
+type KnowledgeSummary struct {
+	AlwaysTokenLimit int64 `json:"alwaysTokenLimit"`
+	AlwaysTokens     int64 `json:"alwaysTokens"`
+	BotCount         int64 `json:"botCount"`
+
+	// BotPolicy With add_new, bots publish new entries from group chats without a review.
+	BotPolicy  KnowledgeBotPolicy `json:"botPolicy"`
+	MaxEntries int64              `json:"maxEntries"`
+
+	// OpenSuggestions Pending suggestions that the caller may decide.
+	OpenSuggestions int64 `json:"openSuggestions"`
+	PeopleCount     int64 `json:"peopleCount"`
+	TotalCount      int64 `json:"totalCount"`
+}
+
 // LLMEndpoint defines model for LLMEndpoint.
 type LLMEndpoint struct {
 	// AnthropicBaseUrl AI gateway base for the Anthropic Messages API, the value one would set as ANTHROPIC_BASE_URL. Claude Code bots can bind the endpoint when it is set (ADR-0064).
@@ -3000,6 +3306,14 @@ type RefreshRequest struct {
 // ReleaseControlRequest defines model for ReleaseControlRequest.
 type ReleaseControlRequest struct {
 	Note *string `json:"note,omitempty"`
+}
+
+// RestoreKnowledgeEntryRequest defines model for RestoreKnowledgeEntryRequest.
+type RestoreKnowledgeEntryRequest struct {
+	RestoreVersion int32 `json:"restoreVersion"`
+
+	// Version The current version that the caller saw.
+	Version int32 `json:"version"`
 }
 
 // SandboxHTTPGrant defines model for SandboxHTTPGrant.
@@ -3378,6 +3692,23 @@ type UpdateGuardrailRuleRequest struct {
 	ReplacementToken *string             `json:"replacementToken,omitempty"`
 }
 
+// UpdateKnowledgeEntryRequest defines model for UpdateKnowledgeEntryRequest.
+type UpdateKnowledgeEntryRequest struct {
+	Content *string        `json:"content,omitempty"`
+	Mode    *BotMemoryMode `json:"mode,omitempty"`
+	Tags    *[]string      `json:"tags,omitempty"`
+	Title   *string        `json:"title,omitempty"`
+
+	// Version The version that the caller edited.
+	Version int32 `json:"version"`
+}
+
+// UpdateKnowledgePolicyRequest defines model for UpdateKnowledgePolicyRequest.
+type UpdateKnowledgePolicyRequest struct {
+	// BotPolicy With add_new, bots publish new entries from group chats without a review.
+	BotPolicy KnowledgeBotPolicy `json:"botPolicy"`
+}
+
 // UpdateLLMEndpointRequest defines model for UpdateLLMEndpointRequest.
 type UpdateLLMEndpointRequest struct {
 	// AnthropicBaseUrl An empty string removes the Anthropic base URL.
@@ -3707,6 +4038,23 @@ type ListWorkspaceGuardrailEventsParams struct {
 // ListWorkspaceGuardrailEventsParamsDirection defines parameters for ListWorkspaceGuardrailEvents.
 type ListWorkspaceGuardrailEventsParamsDirection string
 
+// ListKnowledgeParams defines parameters for ListKnowledge.
+type ListKnowledgeParams struct {
+	Q      *string                    `form:"q,omitempty" json:"q,omitempty"`
+	Author *ListKnowledgeParamsAuthor `form:"author,omitempty" json:"author,omitempty"`
+	Tag    *string                    `form:"tag,omitempty" json:"tag,omitempty"`
+	Limit  *int                       `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *int                       `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// ListKnowledgeParamsAuthor defines parameters for ListKnowledge.
+type ListKnowledgeParamsAuthor string
+
+// ListKnowledgeSuggestionsParams defines parameters for ListKnowledgeSuggestions.
+type ListKnowledgeSuggestionsParams struct {
+	Status *KnowledgeSuggestionStatus `form:"status,omitempty" json:"status,omitempty"`
+}
+
 // ListNotificationsParams defines parameters for ListNotifications.
 type ListNotificationsParams struct {
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
@@ -3843,6 +4191,21 @@ type TestWorkspaceGuardrailRuleJSONRequestBody = TestGuardrailRuleRequest
 
 // CreateInvitationJSONRequestBody defines body for CreateInvitation for application/json ContentType.
 type CreateInvitationJSONRequestBody = CreateInvitationRequest
+
+// CreateKnowledgeEntryJSONRequestBody defines body for CreateKnowledgeEntry for application/json ContentType.
+type CreateKnowledgeEntryJSONRequestBody = CreateKnowledgeEntryRequest
+
+// UpdateKnowledgePolicyJSONRequestBody defines body for UpdateKnowledgePolicy for application/json ContentType.
+type UpdateKnowledgePolicyJSONRequestBody = UpdateKnowledgePolicyRequest
+
+// ApproveKnowledgeSuggestionJSONRequestBody defines body for ApproveKnowledgeSuggestion for application/json ContentType.
+type ApproveKnowledgeSuggestionJSONRequestBody = ApproveKnowledgeSuggestionRequest
+
+// UpdateKnowledgeEntryJSONRequestBody defines body for UpdateKnowledgeEntry for application/json ContentType.
+type UpdateKnowledgeEntryJSONRequestBody = UpdateKnowledgeEntryRequest
+
+// RestoreKnowledgeEntryJSONRequestBody defines body for RestoreKnowledgeEntry for application/json ContentType.
+type RestoreKnowledgeEntryJSONRequestBody = RestoreKnowledgeEntryRequest
 
 // CreateLLMEndpointJSONRequestBody defines body for CreateLLMEndpoint for application/json ContentType.
 type CreateLLMEndpointJSONRequestBody = CreateLLMEndpointRequest

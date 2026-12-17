@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+
+	apigen "github.com/dunkeltech/botbox/backend/internal/gen/api"
+	"github.com/dunkeltech/botbox/backend/internal/knowledge"
+	"github.com/dunkeltech/botbox/backend/internal/memory"
+	"github.com/google/uuid"
+)
+
+type knowledgeHarness struct {
+	*testHarness
+	ws                                   uuid.UUID
+	base, kb                             string
+	owner, admin, member, outsider, view string
+	stranger                             string
+	atlas                                apigen.Bot
+	group                                uuid.UUID
+}
+
+func newKnowledgeHarness(t *testing.T) *knowledgeHarness {
+	t.Helper()
+	h := newTestHarness(t, nil, harnessOpts{turnQueue: &fakeTurnQueue{}})
+	const pw = "CorrectHorse123!" // #nosec G101 -- synthetic fixture value
+	owner, _ := h.completeSetup("k-owner@example.com", pw, "Olga", "Knowledge", "knowledge")
+	k := &knowledgeHarness{testHarness: h, ws: owner.ActiveWorkspace.Id, owner: owner.AccessToken}
+	k.base = "/api/workspaces/" + k.ws.String()
+	k.kb = k.base + "/knowledge"
+	admin, _ := h.inviteAndAcceptNewUser(k.owner, k.ws, "k-admin@example.com", "admin", "Adam", pw)
+	member, _ := h.inviteAndAcceptNewUser(k.owner, k.ws, "k-member@example.com", "member", "Mara", pw)
+	outsider, _ := h.inviteAndAcceptNewUser(k.owner, k.ws, "k-outsider@example.com", "member", "Otto", pw)
+	viewer, _ := h.inviteAndAcceptNewUser(k.owner, k.ws, "k-viewer@example.com", "viewer", "Vera", pw)
+	k.admin, k.member, k.outsider, k.view = admin.AccessToken, member.AccessToken, outsider.AccessToken, viewer.AccessToken
+	var other apigen.WorkspaceSummary
+	h.request(http.MethodPost, "/api/workspaces", map[string]any{"name": "Other", "slug": "k-other"}, k.owner, nil, true).decode(t, &other)
+	stranger, _ := h.inviteAndAcceptNewUser(k.owner, other.Id, "k-stranger@example.com", "owner", "Sven", pw)
+	k.stranger = stranger.AccessToken
+	k.atlas = createPiBot(t, h, k.base, k.owner, "Atlas", "atlas-k")
+	k.group = uuid.New()
+	r := h.request(http.MethodPost, k.base+"/groups", newGroupBody(k.group, "ops", k.atlas.Id, []any{
+		groupBot(k.atlas.Id, "lead"),
+		map[string]any{"type": "user", "id": member.User.Id},
+		map[string]any{"type": "user", "id": viewer.User.Id},
+	}), k.owner, nil, true)
+	if r.status != http.StatusCreated {
+		t.Fatalf("create group = %d %s", r.status, r.body)
+	}
+	return k
+}
+
+func (k *knowledgeHarness) call(status int, method, path string, body any, token string, out any) {
+	k.t.Helper()
+	r := k.request(method, path, body, token, nil, method != http.MethodGet)
+	if r.status != status {
+		k.t.Fatalf("%s %s = %d %s, want %d", method, path, r.status, r.body, status)
+	}
+	if out != nil {
+		r.decode(k.t, out)
+	}
+}
+
+func (k *knowledgeHarness) wantCode(status int, code, method, path string, body any, token string) {
+	k.t.Helper()
+	r := k.request(method, path, body, token, nil, method != http.MethodGet)
+	if r.status != status || memErrCode(k.t, r.body) != code {
+		k.t.Errorf("%s %s = %d %s, want %d %s", method, path, r.status, r.body, status, code)
+	}
+}
+
+// suggest runs knowledge_suggest in a fresh running turn of the chat.
+func (k *knowledgeHarness) suggest(messages, token, args string) uuid.UUID {
+	k.t.Helper()
+	ctx := context.Background()
+	if _, err := k.pool.Exec(ctx, `UPDATE bot_turns SET status = 'completed' WHERE bot_id = $1`, k.atlas.Id); err != nil {
+		k.t.Fatal(err)
+	}
+	k.call(http.StatusAccepted, http.MethodPost, messages, map[string]any{"id": uuid.New(), "content": "@Atlas please help"}, token, nil)
+	var turn uuid.UUID
+	if err := k.pool.QueryRow(ctx, `UPDATE bot_turns SET status = 'running' WHERE bot_id = $1 AND status = 'queued' RETURNING id`, k.atlas.Id).Scan(&turn); err != nil {
+		k.t.Fatalf("start turn: %v", err)
+	}
+	raw, err := (knowledge.Service{Pool: k.pool, Ring: k.keyRing}).Call(ctx, memory.ToolScope{WorkspaceID: k.ws, BotID: k.atlas.Id, TurnID: turn}, knowledge.ToolSuggest, json.RawMessage(args))
+	if err != nil {
+		k.t.Fatalf("suggest: %v", err)
+	}
+	var out struct {
+		ID uuid.UUID `json:"suggestion_id"`
+	}
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		k.t.Fatal(err)
+	}
+	return out.ID
+}
+
+func TestKnowledgeEntriesAPI(t *testing.T) {
+	k := newKnowledgeHarness(t)
+	valid := map[string]any{"title": "Deploys", "content": "On `Tuesday`.", "mode": "on_demand", "tags": []string{"Deploy"}}
+	with := func(changes map[string]any) map[string]any {
+		out := map[string]any{}
+		for key, value := range valid {
+			out[key] = value
+		}
+		for key, value := range changes {
+			out[key] = value
+		}
+		return out
+	}
+	for name, bad := range map[string]any{
+		"empty":         map[string]any{},
+		"blank title":   with(map[string]any{"title": " "}),
+		"long title":    with(map[string]any{"title": strings.Repeat("t", 161)}),
+		"long content":  with(map[string]any{"content": strings.Repeat("t", 4001)}),
+		"unknown mode":  with(map[string]any{"mode": "sometimes"}),
+		"wrong type":    with(map[string]any{"title": 7}),
+		"unknown field": with(map[string]any{"authorId": uuid.New()}),
+		"bad tag":       with(map[string]any{"tags": []string{"two words"}}),
+		"huge body":     with(map[string]any{"content": strings.Repeat("t", 3<<20)}),
+		"not an object": []int{1},
+	} {
+		if r := k.request(http.MethodPost, k.kb, bad, k.owner, nil, true); r.status != http.StatusBadRequest {
+			t.Errorf("%s = %d %s, want 400", name, r.status, r.body)
+		}
+	}
+	k.wantCode(http.StatusBadRequest, "knowledge.secret_rejected", http.MethodPost, k.kb, with(map[string]any{"content": "glpat-abcdef1234567890"}), k.owner)
+	k.wantCode(http.StatusForbidden, "auth.forbidden", http.MethodPost, k.kb, valid, k.view)
+	k.wantCode(http.StatusForbidden, "auth.forbidden", http.MethodPost, k.kb, with(map[string]any{"mode": "always"}), k.member)
+
+	var created apigen.KnowledgeEntryDetail
+	k.call(http.StatusCreated, http.MethodPost, k.kb, valid, k.member, &created)
+	if created.Entry.Author.Name == nil || *created.Entry.Author.Name != "Mara" || !created.CanEdit || !created.CanDelete || created.Entry.Tags[0] != "deploy" || len(created.History) != 1 {
+		t.Fatalf("created = %+v", created)
+	}
+	path := k.kb + "/" + created.Entry.Id.String()
+
+	for name, tc := range map[string]struct {
+		token     string
+		edit, del bool
+	}{"owner": {k.owner, true, true}, "admin": {k.admin, true, true}, "other member": {k.outsider, true, false}, "viewer": {k.view, false, false}} {
+		var got apigen.KnowledgeEntryDetail
+		k.call(http.StatusOK, http.MethodGet, path, nil, tc.token, &got)
+		if got.CanEdit != tc.edit || got.CanDelete != tc.del || got.Content != "On `Tuesday`." {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	k.wantCode(http.StatusNotFound, "workspace.not_found", http.MethodGet, path, nil, k.stranger)
+	k.wantCode(http.StatusBadRequest, "validation_error", http.MethodGet, k.kb+"/not-an-id", nil, k.owner)
+	k.wantCode(http.StatusNotFound, "knowledge.not_found", http.MethodGet, k.kb+"/"+uuid.NewString(), nil, k.owner)
+
+	k.wantCode(http.StatusConflict, "knowledge.version_conflict", http.MethodPatch, path, map[string]any{"content": "x"}, k.member)
+	k.wantCode(http.StatusBadRequest, "validation_error", http.MethodPatch, path, map[string]any{"version": 1}, k.member)
+	k.wantCode(http.StatusForbidden, "auth.forbidden", http.MethodPatch, path, map[string]any{"version": 1, "content": "x"}, k.view)
+	var updated apigen.KnowledgeEntryDetail
+	k.call(http.StatusOK, http.MethodPatch, path, map[string]any{"version": 1, "content": "On Thursday.", "mode": "always"}, k.admin, &updated)
+	if updated.Entry.Version != 2 || updated.History[0].ChangedFields[0] != "content" || updated.History[0].ChangedFields[1] != "mode" {
+		t.Fatalf("updated = %+v", updated)
+	}
+	k.wantCode(http.StatusConflict, "knowledge.version_conflict", http.MethodPatch, path, map[string]any{"version": 1, "content": "Late."}, k.owner)
+	k.wantCode(http.StatusForbidden, "auth.forbidden", http.MethodPatch, path, map[string]any{"version": 2, "content": "x"}, k.member)
+	long := map[string]any{"title": "Long", "content": strings.Repeat("w", 4000), "mode": "always"}
+	var filler apigen.KnowledgeEntryDetail
+	k.call(http.StatusCreated, http.MethodPost, k.kb, long, k.owner, &filler)
+	k.wantCode(http.StatusConflict, "knowledge.always_budget_exceeded", http.MethodPost, k.kb, long, k.owner)
+	k.call(http.StatusNoContent, http.MethodDelete, k.kb+"/"+filler.Entry.Id.String(), nil, k.owner, nil)
+
+	var old apigen.KnowledgeRevisionDetail
+	k.call(http.StatusOK, http.MethodGet, path+"/revisions/1", nil, k.view, &old)
+	if old.Content != "On `Tuesday`." {
+		t.Fatalf("revision = %+v", old)
+	}
+	k.wantCode(http.StatusBadRequest, "validation_error", http.MethodGet, path+"/revisions/zero", nil, k.view)
+	k.wantCode(http.StatusNotFound, "knowledge.not_found", http.MethodGet, path+"/revisions/9", nil, k.view)
+	k.wantCode(http.StatusNotFound, "workspace.not_found", http.MethodGet, path+"/revisions/1", nil, k.stranger)
+	k.wantCode(http.StatusForbidden, "auth.forbidden", http.MethodPost, path+"/restore", map[string]any{"version": 2, "restoreVersion": 1}, k.member)
+	k.call(http.StatusOK, http.MethodPost, path+"/restore", map[string]any{"version": 2, "restoreVersion": 1}, k.owner, &updated)
+	if updated.Content != "On `Tuesday`." || updated.History[0].Action != "restored" {
+		t.Fatalf("restored = %+v", updated)
+	}
+
+	k.call(http.StatusCreated, http.MethodPost, k.kb, map[string]any{"title": "House rules", "content": "Be kind.", "mode": "always"}, k.owner, nil)
+	var list apigen.KnowledgeList
+	k.call(http.StatusOK, http.MethodGet, k.kb+"?limit=1", nil, k.view, &list)
+	if list.Summary.TotalCount != 2 || list.FilteredCount != 2 || len(list.Entries) != 1 || list.Entries[0].Title != "House rules" || list.Summary.BotPolicy != "suggest" {
+		t.Fatalf("list = %+v", list)
+	}
+	for query, want := range map[string]int{"?q=tuesday": 1, "?tag=deploy": 1, "?author=people": 2, "?author=bots": 0, "?q=%25": 0, "?offset=2": 0} {
+		k.call(http.StatusOK, http.MethodGet, k.kb+query, nil, k.view, &list)
+		if len(list.Entries) != want {
+			t.Errorf("%s returned %d entries, want %d", query, len(list.Entries), want)
+		}
+	}
+	for _, query := range []string{"?limit=0", "?limit=101", "?limit=x", "?offset=-1", "?author=robots", "?tag=two%20words", "?q=" + strings.Repeat("q", 201)} {
+		k.wantCode(http.StatusBadRequest, "validation_error", http.MethodGet, k.kb+query, nil, k.owner)
+	}
+
+	for _, token := range []string{k.member, k.view} {
+		k.wantCode(http.StatusForbidden, "auth.forbidden", http.MethodPut, k.kb+"/policy", map[string]any{"botPolicy": "add_new"}, token)
+	}
+	k.wantCode(http.StatusBadRequest, "validation_error", http.MethodPut, k.kb+"/policy", map[string]any{"botPolicy": "all"}, k.owner)
+	k.call(http.StatusNoContent, http.MethodPut, k.kb+"/policy", map[string]any{"botPolicy": "add_new"}, k.admin, nil)
+
+	k.wantCode(http.StatusForbidden, "auth.forbidden", http.MethodDelete, path, nil, k.outsider)
+	k.call(http.StatusNoContent, http.MethodDelete, path, nil, k.member, nil)
+	k.wantCode(http.StatusNotFound, "knowledge.not_found", http.MethodDelete, path, nil, k.owner)
+}
+
+func TestKnowledgeSuggestionsAPI(t *testing.T) {
+	k := newKnowledgeHarness(t)
+	var dm apigen.ChatConversation
+	k.call(http.StatusOK, http.MethodPost, k.base+"/bots/"+k.atlas.Id.String()+"/dm", nil, k.member, &dm)
+	dmMessages := k.base + "/conversations/" + dm.Id.String() + "/messages"
+	groupMessages := k.base + "/groups/" + k.group.String() + "/messages"
+
+	private := k.suggest(dmMessages, k.member, `{"title":"Private","content":"From the direct message.","reason":"You said so."}`)
+	shared := k.suggest(groupMessages, k.owner, `{"title":"Shared","content":"From the group.","reason":"It failed today."}`)
+	titles := func(token, query string) string {
+		t.Helper()
+		var got apigen.KnowledgeSuggestionList
+		k.call(http.StatusOK, http.MethodGet, k.kb+"/suggestions"+query, nil, token, &got)
+		out := []string{}
+		for _, item := range got.Suggestions {
+			out = append(out, item.Title)
+		}
+		return strings.Join(out, ",")
+	}
+	for name, tc := range map[string]struct {
+		token, want string
+		open        int64
+	}{
+		"owner": {k.owner, "Shared", 1}, "admin": {k.admin, "Shared", 1}, "member": {k.member, "Shared,Private", 2},
+		"viewer": {k.view, "Shared", 0}, "member outside": {k.outsider, "", 0},
+	} {
+		if got := titles(tc.token, ""); got != tc.want {
+			t.Errorf("%s sees %q, want %q", name, got, tc.want)
+		}
+		var list apigen.KnowledgeList
+		k.call(http.StatusOK, http.MethodGet, k.kb, nil, tc.token, &list)
+		if list.Summary.OpenSuggestions != tc.open {
+			t.Errorf("%s: %d open suggestions, want %d", name, list.Summary.OpenSuggestions, tc.open)
+		}
+	}
+	k.wantCode(http.StatusBadRequest, "validation_error", http.MethodGet, k.kb+"/suggestions?status=open", nil, k.owner)
+	k.wantCode(http.StatusNotFound, "workspace.not_found", http.MethodGet, k.kb+"/suggestions", nil, k.stranger)
+
+	privatePath, sharedPath := k.kb+"/suggestions/"+private.String(), k.kb+"/suggestions/"+shared.String()
+	for _, action := range []string{"/approve", "/decline", "/undo"} {
+		k.wantCode(http.StatusNotFound, "knowledge.not_found", http.MethodPost, privatePath+action, nil, k.owner)
+		k.wantCode(http.StatusNotFound, "knowledge.not_found", http.MethodPost, privatePath+action, nil, k.admin)
+		k.wantCode(http.StatusNotFound, "knowledge.not_found", http.MethodPost, sharedPath+action, nil, k.outsider)
+		k.wantCode(http.StatusForbidden, "auth.forbidden", http.MethodPost, sharedPath+action, nil, k.view)
+		k.wantCode(http.StatusNotFound, "workspace.not_found", http.MethodPost, sharedPath+action, nil, k.stranger)
+		k.wantCode(http.StatusBadRequest, "validation_error", http.MethodPost, k.kb+"/suggestions/x"+action, nil, k.owner)
+	}
+	k.wantCode(http.StatusBadRequest, "validation_error", http.MethodPost, sharedPath+"/approve", map[string]any{"mode": "always"}, k.owner)
+	k.wantCode(http.StatusBadRequest, "validation_error", http.MethodPost, sharedPath+"/approve", map[string]any{"title": ""}, k.owner)
+
+	var done apigen.KnowledgeSuggestion
+	k.call(http.StatusOK, http.MethodPost, sharedPath+"/approve", map[string]any{"title": "Shared by all"}, k.member, &done)
+	if done.Status != "approved" || done.Entry == nil || done.Entry.Title != "Shared by all" || done.DecidedBy == nil || *done.DecidedBy.Name != "Mara" || done.PublishedByPolicy || !done.IsNew {
+		t.Fatalf("approved = %+v", done)
+	}
+	k.wantCode(http.StatusConflict, "knowledge.already_decided", http.MethodPost, sharedPath+"/decline", nil, k.owner)
+	if titles(k.owner, "?status=approved") != "Shared by all" || titles(k.owner, "") != "" {
+		t.Fatal("status filter")
+	}
+	var undone apigen.KnowledgeSuggestion
+	k.call(http.StatusOK, http.MethodPost, sharedPath+"/undo", nil, k.owner, &undone)
+	if undone.Status != "pending" || undone.Entry != nil || undone.DecidedBy != nil {
+		t.Fatalf("undone = %+v", undone)
+	}
+	k.call(http.StatusOK, http.MethodPost, privatePath+"/decline", nil, k.member, nil)
+
+	// Names come from the workspace. A deleted bot and its suggestions are gone,
+	// but the entry keeps the ID of its author.
+	k.call(http.StatusOK, http.MethodPost, sharedPath+"/approve", nil, k.owner, &done)
+	k.call(http.StatusNoContent, http.MethodDelete, k.base+"/bots/"+k.atlas.Id.String(), nil, k.owner, nil)
+	var detail apigen.KnowledgeEntryDetail
+	k.call(http.StatusOK, http.MethodGet, k.kb+"/"+done.Entry.Id.String(), nil, k.view, &detail)
+	if detail.Entry.Author.Id != k.atlas.Id || detail.Entry.Author.Name != nil || detail.Entry.Author.Type != "bot" {
+		t.Fatalf("author of a deleted bot = %+v", detail.Entry.Author)
+	}
+	if strings.Contains(k.logs.String(), "From the direct message.") {
+		t.Fatal("suggestion text in the logs")
+	}
+}
