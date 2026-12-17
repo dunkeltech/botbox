@@ -86,13 +86,15 @@ func (d *Driver) ensureProxyPair(ctx context.Context, workspace, bot, namespace,
 		serviceEnv = append(serviceEnv, "EGRESS_PROXY_AGY_ACP=true", "EGRESS_PROXY_AGY_ACP_TOOLS=v1")
 	}
 	workerNetwork := d.proxy.WorkerNetwork
+	image, err := d.proxyIngressImage(ctx, nativeACP)
 	if matchingProxyPair(relay, worker) && workerSettingsMatch(worker.Config.Env, serviceEnv) {
-		if _, attached := worker.NetworkSettings.Networks[workerNetwork]; attached {
+		// A rebuilt image brings new tools and fixes, so it replaces the pair.
+		// Without a usable image the bot keeps the pair that already works.
+		current := err != nil || (relay.Image == image && worker.Image == image)
+		if _, attached := worker.NetworkSettings.Networks[workerNetwork]; attached && current {
 			return d.startExistingProxyPair(ctx, relay, worker)
 		}
 	}
-
-	image, err := d.proxyIngressImage(ctx, nativeACP)
 	if err != nil {
 		return err
 	}
