@@ -50,6 +50,10 @@ The interactive canvas (clickable prototype with live avatars) lives in Claude: 
 | Team chat: direct message | [`team-direct-message.png`](screens/team-direct-message.png) | Phase 4, 6 |
 | Team chat: new group (bots & humans) | [`team-new-group.png`](screens/team-new-group.png) | Phase 6 |
 | Team chat: in-chat Git changes & diff inspector | [`team-chat-git-diff.png`](screens/team-chat-git-diff.png) | #git-diff |
+| Workspace knowledge: read and edit | [`knowledge.png`](screens/knowledge.png) | ADR-0068 |
+| Workspace knowledge: suggestions from bots | [`knowledge-suggestions.png`](screens/knowledge-suggestions.png) | ADR-0068 |
+| Team chat: knowledge used and suggested | [`team-chat-knowledge.png`](screens/team-chat-knowledge.png) | ADR-0068 |
+| Workspace knowledge on a phone (390 px) | [`knowledge-phone.png`](screens/knowledge-phone.png) | ADR-0068 |
 | Phone layouts (390 px): Workspace & Team chat | [`phone-layouts.png`](screens/phone-layouts.png) | Phase 8 |
 | Robot avatar system | [`avatar-system.png`](screens/avatar-system.png) | Phase 1 |
 
@@ -199,6 +203,32 @@ The anatomy, states and phone layouts are on the
 [threads design canvas](https://claude.ai/artifact/MiuV8Z1hHszm7FD6FhkjZC).
 It stays private until it is shared from the page's **Share** menu. The rules
 are in the [style guide](STYLEGUIDE.md#chat).
+
+### Workspace knowledge
+
+One knowledge base for the whole workspace, next to the private knowledge base
+of each bot:
+
+- **Knowledge** is an item in the main navigation. People search, read, write
+  and edit entries. Each entry shows its author, its history and the bots that
+  used it. A text that looks like an access token cannot be saved.
+- **Suggestions from bots** shows what bots want to add or change, with a diff,
+  the reason and a link to the chat. Other bots see nothing before a person
+  approves it.
+- **Team chat** shows which entries a bot read for its reply, and an inline card
+  to approve a suggestion.
+
+The sources are in [`source/knowledge/`](source/knowledge/). The
+[knowledge design canvas](https://claude.ai/artifact/KYsYEx2o2LH9vGrR7aCQxX) is
+clickable and stays private until it is shared from the page's **Share** menu.
+
+![Workspace knowledge](screens/knowledge.png)
+
+![Suggestions from bots](screens/knowledge-suggestions.png)
+
+![Team chat, knowledge used and suggested](screens/team-chat-knowledge.png)
+
+![Workspace knowledge on a phone](screens/knowledge-phone.png)
 
 ### Phone layouts (390 px)
 Mobile layouts at 390 px width for Bot Workspace (compact header, Desktop/Actions/Terminal/Files tabs, takeover banner, 16:10 XFCE viewport with 44 × 44 px `Tap / Pan` touch controls, 2×2 resource/budget grid and sticky composer) and Team Chat (top bar, open `dark-2` slide-over drawer over scrim with channels, Approvals badge, bots and humans, plus sticky composer).
