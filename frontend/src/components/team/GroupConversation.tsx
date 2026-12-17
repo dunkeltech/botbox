@@ -598,6 +598,7 @@ export function GroupConversation({
               workspaceId={workspaceId}
               role={role}
               cardClassName="mx-5"
+              readsClassName="pl-[68px] pr-5"
               secretControl={secretControl}
               memoryBotId={message.senderBotId}
               canManageMemory={canManageMemoryBot}
