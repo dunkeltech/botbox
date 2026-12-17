@@ -196,8 +196,8 @@ The UI then shows "Deleted bot". Bots are always referenced by ID.
 - The guard decrypts more secrets on each write. Writes are rare, so we accept
   this. If decryption fails for a value, the guard checks the remaining ones, as
   it does today.
-- Egress workers must run the new image before bots see the tools. Existing
-  workers survive a computer restart and have to be recreated once.
+- Egress workers must run the new image before bots see the tools. The driver now
+  replaces a worker whose image is outdated when the computer or the API starts.
 - agy bots on the native ACP path ([ADR-0041](0041-native-antigravity-acp.md))
   may call only the tools on an allowlist. It has the desktop tools, but no
   memory tools. The egress worker rejects a request that declares any other tool,
