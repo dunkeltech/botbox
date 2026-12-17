@@ -3,14 +3,19 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/dunkeltech/botbox/backend/internal/bots"
+	"github.com/dunkeltech/botbox/backend/internal/engine"
 	apigen "github.com/dunkeltech/botbox/backend/internal/gen/api"
 	"github.com/dunkeltech/botbox/backend/internal/knowledge"
+	"github.com/dunkeltech/botbox/backend/internal/mcpproxy"
 	"github.com/dunkeltech/botbox/backend/internal/memory"
 	"github.com/google/uuid"
 )
@@ -287,5 +292,170 @@ func TestKnowledgeSuggestionsAPI(t *testing.T) {
 	}
 	if strings.Contains(k.logs.String(), "From the direct message.") {
 		t.Fatal("suggestion text in the logs")
+	}
+}
+
+// A fact travels from one bot to another through the same MCP endpoint that the
+// CLIs use, and only after a person has approved it.
+func TestKnowledgeReachesOtherBotsAfterApproval(t *testing.T) {
+	queue := &fakeTurnQueue{}
+	h := newTestHarness(t, nil, harnessOpts{turnQueue: queue})
+	owner, _ := h.completeSetup("flow@example.com", "CorrectHorse123!", "Olga", "Flow", "flow")
+	ws := owner.ActiveWorkspace.Id
+	base := "/api/workspaces/" + ws.String()
+	atlas := createPiBot(t, h, base, owner.AccessToken, "Atlas", "atlas-flow")
+	mia := createPiBot(t, h, base, owner.AccessToken, "Mia", "mia-flow")
+	group := uuid.New()
+	if r := h.request(http.MethodPost, base+"/groups", newGroupBody(group, "ops", atlas.Id, []any{groupBot(atlas.Id, "lead"), groupBot(mia.Id, "ops")}), owner.AccessToken, nil, true); r.status != http.StatusCreated {
+		t.Fatalf("create group = %d %s", r.status, r.body)
+	}
+	messages := base + "/groups/" + group.String() + "/messages"
+
+	// tool calls one knowledge tool like a CLI does, as the bot of the session.
+	tool := func(session engine.Session, name string, args map[string]any) (string, bool) {
+		t.Helper()
+		args["turn_id"] = session.TurnID
+		body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": name, "arguments": args}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		mcpproxy.MemoryHandler(memory.Service{Pool: h.pool, Ring: h.keyRing}, knowledge.Service{Pool: h.pool, Ring: h.keyRing}, ws, session.BotID).
+			ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/memory-mcp", bytes.NewReader(body)))
+		var resp struct {
+			Result struct {
+				IsError bool `json:"isError"`
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil || len(resp.Result.Content) != 1 {
+			t.Fatalf("tool response %s: %v", rec.Body, err)
+		}
+		return resp.Result.Content[0].Text, resp.Result.IsError
+	}
+	run := func(text, reply string, act func(engine.Session)) engine.Session {
+		t.Helper()
+		var seen engine.Session
+		worker := &engine.Worker{Pool: h.pool, Now: h.clock.Now, Execute: func(_ context.Context, session engine.Session, emit func(engine.Event) error) error {
+			seen = session
+			act(session)
+			return emit(engine.Event{Kind: engine.EventKindTextDelta, Text: reply})
+		}}
+		if r := h.request(http.MethodPost, messages, map[string]any{"id": uuid.New(), "content": text}, owner.AccessToken, nil, true); r.status != http.StatusAccepted {
+			t.Fatalf("send = %d %s", r.status, r.body)
+		}
+		if err := worker.Process(t.Context(), queue.jobs[len(queue.jobs)-1]); err != nil {
+			t.Fatal(err)
+		}
+		return seen
+	}
+	history := func() []apigen.ChatMessage {
+		t.Helper()
+		var out apigen.ChatHistory
+		h.request(http.MethodGet, messages, nil, owner.AccessToken, nil, false).decode(t, &out)
+		return out.Messages
+	}
+	card := func() *apigen.ChatMessage {
+		t.Helper()
+		for _, m := range history() {
+			if m.Kind == apigen.ChatMessageKindKnowledgeSuggestion {
+				return &m
+			}
+		}
+		t.Fatal("no suggestion card in the chat")
+		return nil
+	}
+	search := func(session engine.Session) string {
+		t.Helper()
+		out, failed := tool(session, "knowledge_search", map[string]any{"query": "throttle"})
+		if failed {
+			t.Fatalf("search failed: %s", out)
+		}
+		return out
+	}
+
+	session := run("@Atlas what did you learn?", "I suggested it.", func(s engine.Session) {
+		out, failed := tool(s, "mcp__botbox-memory__knowledge_suggest", map[string]any{"title": "Mail servers that throttle us", "content": "Wait quinze seconds.", "reason": "The job failed."})
+		if failed || !strings.Contains(out, `"status":"pending"`) {
+			t.Fatalf("suggest = %s", out)
+		}
+		if out, failed = tool(s, "knowledge_approve", map[string]any{}); !failed {
+			t.Fatalf("a bot approved its own suggestion: %s", out)
+		}
+	})
+	if !strings.Contains(session.KnowledgePrompt, "knowledge_suggest") || !strings.Contains(session.KnowledgePrompt, session.TurnID.String()) {
+		t.Fatalf("knowledge prompt = %q", session.KnowledgePrompt)
+	}
+
+	pending := card()
+	if pending.KnowledgeSuggestion == nil || pending.KnowledgeSuggestion.Status != "pending" || !pending.KnowledgeSuggestion.CanDecide || *pending.SenderBotId != atlas.Id {
+		t.Fatalf("card = %+v", pending)
+	}
+	session = run("@Mia do you know why mail fails?", "No idea.", func(s engine.Session) {
+		if out := search(s); strings.Contains(out, "throttle") {
+			t.Fatalf("pending suggestion found: %s", out)
+		}
+	})
+	if brief := session.Preface + session.KnowledgePrompt; strings.Contains(brief, "quinze") || strings.Contains(brief, "Mail servers") {
+		t.Fatal("pending suggestion reached another bot through its prompt")
+	}
+
+	path := base + "/knowledge/suggestions/" + pending.KnowledgeSuggestion.Id.String()
+	if r := h.request(http.MethodPost, path+"/approve", nil, owner.AccessToken, nil, true); r.status != http.StatusOK {
+		t.Fatalf("approve = %d %s", r.status, r.body)
+	}
+	approved := card().KnowledgeSuggestion
+	if approved.Status != "approved" || approved.Entry == nil {
+		t.Fatalf("card after approval = %+v", approved)
+	}
+	run("@Mia and now?", "Wait 15 seconds.", func(s engine.Session) {
+		out := search(s)
+		var found struct {
+			Entries []struct {
+				ID string `json:"entry_id"`
+			} `json:"entries"`
+		}
+		if err := json.Unmarshal([]byte(out), &found); err != nil || len(found.Entries) != 1 {
+			t.Fatalf("approved entry not found: %s", out)
+		}
+		if text, failed := tool(s, "knowledge_read", map[string]any{"entry_id": found.Entries[0].ID}); failed || !strings.Contains(text, "quinze") {
+			t.Fatalf("read = %s", text)
+		}
+	})
+	all := history()
+	last := all[len(all)-1]
+	if last.KnowledgeReads == nil || len(*last.KnowledgeReads) != 1 || (*last.KnowledgeReads)[0].Title != "Mail servers that throttle us" {
+		t.Fatalf("reply does not name what the bot has read: %+v", last)
+	}
+	for _, m := range all[:len(all)-1] {
+		if m.KnowledgeReads != nil {
+			t.Fatalf("reads shown on a foreign message: %+v", m)
+		}
+	}
+
+	// Without the entry, the chat keeps neither its title nor its text.
+	if r := h.request(http.MethodDelete, base+"/knowledge/"+approved.Entry.Id.String(), nil, owner.AccessToken, nil, true); r.status != http.StatusNoContent {
+		t.Fatalf("delete = %d %s", r.status, r.body)
+	}
+	if card().KnowledgeSuggestion != nil {
+		t.Fatal("card still shows a deleted entry")
+	}
+	if r := h.request(http.MethodGet, messages, nil, owner.AccessToken, nil, false); strings.Contains(string(r.body), "Mail servers") || strings.Contains(string(r.body), "quinze") {
+		t.Fatal("chat history still contains the deleted text")
+	}
+
+	// The native ACP runner cannot call the tools, so its prompt must not
+	// mention them. It still gets the entries that are always in context.
+	if r := h.request(http.MethodPost, base+"/knowledge", map[string]any{"title": "House rules", "content": "Be kind.", "mode": "always"}, owner.AccessToken, nil, true); r.status != http.StatusCreated {
+		t.Fatalf("create = %d %s", r.status, r.body)
+	}
+	if _, err := h.pool.Exec(t.Context(), `UPDATE bots SET llm_provider = $2 WHERE id = $1`, mia.Id, bots.AgyACPProvider); err != nil {
+		t.Fatal(err)
+	}
+	session = run("@Mia hello", "Hi.", func(engine.Session) {})
+	if !strings.Contains(session.KnowledgePrompt, "Be kind.") || strings.Contains(session.KnowledgePrompt, "knowledge_search") {
+		t.Fatalf("native ACP prompt = %q", session.KnowledgePrompt)
 	}
 }

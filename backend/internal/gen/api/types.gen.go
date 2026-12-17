@@ -261,17 +261,18 @@ func (e ChatAttachmentMimeType) Valid() bool {
 
 // Defines values for ChatMessageKind.
 const (
-	ChatMessageKindApproval      ChatMessageKind = "approval"
-	ChatMessageKindCard          ChatMessageKind = "card"
-	ChatMessageKindGitChanges    ChatMessageKind = "git_changes"
-	ChatMessageKindGuardrail     ChatMessageKind = "guardrail"
-	ChatMessageKindMemory        ChatMessageKind = "memory"
-	ChatMessageKindProgress      ChatMessageKind = "progress"
-	ChatMessageKindSecretRequest ChatMessageKind = "secret_request"
-	ChatMessageKindSystem        ChatMessageKind = "system"
-	ChatMessageKindTeamStatus    ChatMessageKind = "team_status"
-	ChatMessageKindText          ChatMessageKind = "text"
-	ChatMessageKindTool          ChatMessageKind = "tool"
+	ChatMessageKindApproval            ChatMessageKind = "approval"
+	ChatMessageKindCard                ChatMessageKind = "card"
+	ChatMessageKindGitChanges          ChatMessageKind = "git_changes"
+	ChatMessageKindGuardrail           ChatMessageKind = "guardrail"
+	ChatMessageKindKnowledgeSuggestion ChatMessageKind = "knowledge_suggestion"
+	ChatMessageKindMemory              ChatMessageKind = "memory"
+	ChatMessageKindProgress            ChatMessageKind = "progress"
+	ChatMessageKindSecretRequest       ChatMessageKind = "secret_request"
+	ChatMessageKindSystem              ChatMessageKind = "system"
+	ChatMessageKindTeamStatus          ChatMessageKind = "team_status"
+	ChatMessageKindText                ChatMessageKind = "text"
+	ChatMessageKindTool                ChatMessageKind = "tool"
 )
 
 // Valid indicates whether the value is a known member of the ChatMessageKind enum.
@@ -284,6 +285,8 @@ func (e ChatMessageKind) Valid() bool {
 	case ChatMessageKindGitChanges:
 		return true
 	case ChatMessageKindGuardrail:
+		return true
+	case ChatMessageKindKnowledgeSuggestion:
 		return true
 	case ChatMessageKindMemory:
 		return true
@@ -2103,6 +2106,12 @@ type ChatMessage struct {
 	InputRequest *GroupInputRequest     `json:"inputRequest,omitempty"`
 	Kind         ChatMessageKind        `json:"kind"`
 
+	// KnowledgeReads Workspace knowledge entries that the bot opened for this reply.
+	KnowledgeReads *[]KnowledgeRead `json:"knowledgeReads,omitempty"`
+
+	// KnowledgeSuggestion The current state of the suggestion. Missing when its knowledge entry was deleted.
+	KnowledgeSuggestion *KnowledgeSuggestion `json:"knowledgeSuggestion,omitempty"`
+
 	// LastReplyAt Time of the newest text reply in this message's thread.
 	LastReplyAt     *time.Time         `json:"lastReplyAt,omitempty"`
 	Memory          *ChatMessageMemory `json:"memory,omitempty"`
@@ -3002,6 +3011,12 @@ type KnowledgeList struct {
 	FilteredCount int64            `json:"filteredCount"`
 	Summary       KnowledgeSummary `json:"summary"`
 	Tags          []string         `json:"tags"`
+}
+
+// KnowledgeRead defines model for KnowledgeRead.
+type KnowledgeRead struct {
+	EntryId openapi_types.UUID `json:"entryId"`
+	Title   string             `json:"title"`
 }
 
 // KnowledgeRevision defines model for KnowledgeRevision.

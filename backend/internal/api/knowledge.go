@@ -4,6 +4,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -503,4 +504,82 @@ func (s *server) handleUndoKnowledgeSuggestion(w http.ResponseWriter, r *http.Re
 	s.decideKnowledgeSuggestion(w, r, nil, func(ctx context.Context, svc knowledge.Service, req knowledgeRequest, id uuid.UUID) (knowledge.Suggestion, error) {
 		return svc.Undo(ctx, req.workspaceID, req.userID, id)
 	})
+}
+
+// chatKnowledge holds the knowledge data of one history page.
+type chatKnowledge struct {
+	suggestions map[uuid.UUID]apigen.KnowledgeSuggestion
+	reads       map[uuid.UUID][]apigen.KnowledgeRead
+}
+
+// knowledgeLink is the part of the message metadata that points to knowledge.
+// Titles and texts are always loaded, because entries can change or disappear.
+type knowledgeLink struct {
+	SuggestionID uuid.UUID `json:"suggestionId"`
+	TurnID       uuid.UUID `json:"turnId"`
+}
+
+func knowledgeLinkOf(m db.Message) knowledgeLink {
+	var link knowledgeLink
+	if m.Kind == knowledge.MessageKind || (m.Kind == "text" && m.SenderType == "bot") {
+		if json.Unmarshal(m.Metadata, &link) != nil {
+			return knowledgeLink{}
+		}
+	}
+	return link
+}
+
+func (s *server) chatKnowledge(ctx context.Context, workspaceID, conversationID pgtype.UUID, rows []db.Message) (chatKnowledge, error) {
+	out := chatKnowledge{suggestions: map[uuid.UUID]apigen.KnowledgeSuggestion{}, reads: map[uuid.UUID][]apigen.KnowledgeRead{}}
+	var suggestions, turns []pgtype.UUID
+	for _, m := range rows {
+		link := knowledgeLinkOf(m)
+		if link.SuggestionID != uuid.Nil {
+			suggestions = append(suggestions, toPGUUID(link.SuggestionID))
+		}
+		if link.TurnID != uuid.Nil {
+			turns = append(turns, toPGUUID(link.TurnID))
+		}
+	}
+	if len(turns) > 0 {
+		reads, err := s.queries.ListKnowledgeReadsByTurns(ctx, db.ListKnowledgeReadsByTurnsParams{WorkspaceID: workspaceID, TurnIds: turns})
+		if err != nil {
+			return out, err
+		}
+		for _, read := range reads {
+			turn := fromPGUUID(read.TurnID)
+			out.reads[turn] = append(out.reads[turn], apigen.KnowledgeRead{EntryId: fromPGUUID(read.EntryID), Title: read.Title})
+		}
+	}
+	claims, ok := claimsFromContext(ctx)
+	if len(suggestions) == 0 || !ok {
+		return out, nil
+	}
+	svc := s.knowledgeService()
+	found, err := svc.ForChat(ctx, fromPGUUID(workspaceID), fromPGUUID(conversationID), claims.Subject, suggestions)
+	if err != nil {
+		return out, err
+	}
+	items := make([]knowledge.Suggestion, 0, len(found))
+	for _, item := range found {
+		items = append(items, item)
+	}
+	presented, err := s.presentKnowledgeSuggestions(ctx, svc, fromPGUUID(workspaceID), items)
+	if err != nil {
+		return out, err
+	}
+	for _, item := range presented {
+		out.suggestions[item.Id] = item
+	}
+	return out, nil
+}
+
+func (k chatKnowledge) apply(m db.Message, out *apigen.ChatMessage) {
+	link := knowledgeLinkOf(m)
+	if item, ok := k.suggestions[link.SuggestionID]; ok {
+		out.KnowledgeSuggestion = &item
+	}
+	if reads := k.reads[link.TurnID]; len(reads) > 0 {
+		out.KnowledgeReads = &reads
+	}
 }

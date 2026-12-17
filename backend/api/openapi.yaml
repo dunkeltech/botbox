@@ -4359,7 +4359,7 @@ components:
           description: Up to three people or bots who replied most recently, oldest first.
           items: {$ref: '#/components/schemas/ThreadReplySender'}
         threadActivity: {$ref: '#/components/schemas/ThreadActivity'}
-        kind: {type: string, enum: [text, tool, system, card, approval, secret_request, progress, team_status, memory, guardrail, git_changes]}
+        kind: {type: string, enum: [text, tool, system, card, approval, secret_request, progress, team_status, memory, guardrail, git_changes, knowledge_suggestion]}
         content: {type: string}
         attachments:
           type: array
@@ -4373,6 +4373,13 @@ components:
         memory: {$ref: '#/components/schemas/ChatMessageMemory'}
         guardrail: {$ref: '#/components/schemas/ChatMessageGuardrail'}
         gitChanges: {$ref: '#/components/schemas/ChatMessageGitChanges'}
+        knowledgeSuggestion:
+          description: The current state of the suggestion. Missing when its knowledge entry was deleted.
+          allOf: [{$ref: '#/components/schemas/KnowledgeSuggestion'}]
+        knowledgeReads:
+          type: array
+          description: Workspace knowledge entries that the bot opened for this reply.
+          items: {$ref: '#/components/schemas/KnowledgeRead'}
         createdAt: {type: string, format: date-time}
     GitFileStatus:
       type: string
@@ -6533,6 +6540,13 @@ components:
         publishedByPolicy: {type: boolean, description: True when the add_new policy published it without a review.}
         canDecide: {type: boolean}
         createdAt: {type: string, format: date-time}
+
+    KnowledgeRead:
+      type: object
+      required: [entryId, title]
+      properties:
+        entryId: {type: string, format: uuid}
+        title: {type: string}
 
     KnowledgeSuggestionList:
       type: object

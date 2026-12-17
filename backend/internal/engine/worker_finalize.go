@@ -63,7 +63,7 @@ func (w *Worker) finalizeTurn(ctx context.Context, q *db.Queries, events *turnEv
 		content := visibleReply(kind, events.text.String())
 		reply, err = q.CreateChatMessage(finalCtx, db.CreateChatMessageParams{
 			ID: pgID(uuid.New()), WorkspaceID: turn.WorkspaceID, ConversationID: turn.ConversationID,
-			ThreadRootID: nullablePGID(events.session.ThreadRootID), SenderType: "bot", SenderBotID: turn.BotID, Kind: "text", Content: content, Metadata: []byte("{}"),
+			ThreadRootID: nullablePGID(events.session.ThreadRootID), SenderType: "bot", SenderBotID: turn.BotID, Kind: "text", Content: content, Metadata: replyMetadata(turn.ID),
 		})
 		if err != nil {
 			return fmt.Errorf("persist bot reply: %w", err)
@@ -254,4 +254,10 @@ func (w *Worker) recordTurnGitSnapshots(ctx context.Context, q *db.Queries, even
 		}
 		_ = events.publish(snapCtx, *events.session, Event{Kind: EventKindCard, Text: summaryText, Metadata: metaBytes})
 	}
+}
+
+// replyMetadata links a reply to its turn, so the chat can show which knowledge
+// entries the bot has read for it (ADR-0068).
+func replyMetadata(turnID pgtype.UUID) []byte {
+	return fmt.Appendf(nil, `{"turnId":%q}`, uuidID(turnID))
 }

@@ -2447,7 +2447,8 @@ export interface components {
         | 'team_status'
         | 'memory'
         | 'guardrail'
-        | 'git_changes';
+        | 'git_changes'
+        | 'knowledge_suggestion';
       content: string;
       attachments?: components['schemas']['ChatAttachment'][];
       secretRequest?: components['schemas']['SecretRequestSummary'];
@@ -2458,6 +2459,10 @@ export interface components {
       memory?: components['schemas']['ChatMessageMemory'];
       guardrail?: components['schemas']['ChatMessageGuardrail'];
       gitChanges?: components['schemas']['ChatMessageGitChanges'];
+      /** @description The current state of the suggestion. Missing when its knowledge entry was deleted. */
+      knowledgeSuggestion?: components['schemas']['KnowledgeSuggestion'];
+      /** @description Workspace knowledge entries that the bot opened for this reply. */
+      knowledgeReads?: components['schemas']['KnowledgeRead'][];
       /** Format: date-time */
       createdAt: string;
     };
@@ -3787,6 +3792,11 @@ export interface components {
       canDecide: boolean;
       /** Format: date-time */
       createdAt: string;
+    };
+    KnowledgeRead: {
+      /** Format: uuid */
+      entryId: string;
+      title: string;
     };
     KnowledgeSuggestionList: {
       suggestions: components['schemas']['KnowledgeSuggestion'][];
