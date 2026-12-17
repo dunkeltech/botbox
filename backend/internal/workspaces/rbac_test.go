@@ -72,6 +72,15 @@ func TestCan(t *testing.T) {
 		{name: "member cannot manage workspace", role: RoleMember, action: ActionManageWorkspace, want: false},
 		{name: "viewer cannot manage workspace", role: RoleViewer, action: ActionManageWorkspace, want: false},
 
+		{name: "owner manages knowledge", role: RoleOwner, action: ActionManageKnowledge, want: true},
+		{name: "admin manages knowledge", role: RoleAdmin, action: ActionManageKnowledge, want: true},
+		{name: "member cannot manage knowledge", role: RoleMember, action: ActionManageKnowledge, isBotOwner: true, want: false},
+		{name: "viewer cannot manage knowledge", role: RoleViewer, action: ActionManageKnowledge, want: false},
+		{name: "owner writes knowledge", role: RoleOwner, action: ActionWriteKnowledge, want: true},
+		{name: "admin writes knowledge", role: RoleAdmin, action: ActionWriteKnowledge, want: true},
+		{name: "member writes knowledge", role: RoleMember, action: ActionWriteKnowledge, want: true},
+		{name: "viewer cannot write knowledge", role: RoleViewer, action: ActionWriteKnowledge, isBotOwner: true, want: false},
+
 		// Manage members and invitations
 		{name: "owner manages members", role: RoleOwner, action: ActionManageMembers, want: true},
 		{name: "admin manages members", role: RoleAdmin, action: ActionManageMembers, want: true},

@@ -448,6 +448,66 @@ type Invitation struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type KnowledgeEntry struct {
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	Title            string             `json:"title"`
+	Content          string             `json:"content"`
+	Mode             string             `json:"mode"`
+	Tags             []string           `json:"tags"`
+	Version          int32              `json:"version"`
+	TokenEstimate    int32              `json:"token_estimate"`
+	AuthorUserID     pgtype.UUID        `json:"author_user_id"`
+	AuthorBotID      pgtype.UUID        `json:"author_bot_id"`
+	ApprovedByUserID pgtype.UUID        `json:"approved_by_user_id"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+type KnowledgeRead struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	TurnID      pgtype.UUID        `json:"turn_id"`
+	EntryID     pgtype.UUID        `json:"entry_id"`
+	BotID       pgtype.UUID        `json:"bot_id"`
+	ReadAt      pgtype.Timestamptz `json:"read_at"`
+}
+
+type KnowledgeRevision struct {
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	EntryID          pgtype.UUID        `json:"entry_id"`
+	Version          int32              `json:"version"`
+	Action           string             `json:"action"`
+	Title            string             `json:"title"`
+	Content          string             `json:"content"`
+	Mode             string             `json:"mode"`
+	Tags             []string           `json:"tags"`
+	AuthorUserID     pgtype.UUID        `json:"author_user_id"`
+	AuthorBotID      pgtype.UUID        `json:"author_bot_id"`
+	ApprovedByUserID pgtype.UUID        `json:"approved_by_user_id"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
+type KnowledgeSuggestion struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	EntryID         pgtype.UUID        `json:"entry_id"`
+	BaseVersion     pgtype.Int4        `json:"base_version"`
+	Title           string             `json:"title"`
+	Content         string             `json:"content"`
+	Tags            []string           `json:"tags"`
+	Reason          string             `json:"reason"`
+	Digest          string             `json:"digest"`
+	BotID           pgtype.UUID        `json:"bot_id"`
+	ConversationID  pgtype.UUID        `json:"conversation_id"`
+	TurnID          pgtype.UUID        `json:"turn_id"`
+	Status          string             `json:"status"`
+	DecidedByUserID pgtype.UUID        `json:"decided_by_user_id"`
+	DecidedAt       pgtype.Timestamptz `json:"decided_at"`
+	AppliedEntryID  pgtype.UUID        `json:"applied_entry_id"`
+	AppliedVersion  pgtype.Int4        `json:"applied_version"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
 type LlmEndpoint struct {
 	ID                          pgtype.UUID        `json:"id"`
 	WorkspaceID                 pgtype.UUID        `json:"workspace_id"`
@@ -733,6 +793,7 @@ type Workspace struct {
 	ScreenshotRetentionDays   int32              `json:"screenshot_retention_days"`
 	CountSubscriptionUsage    bool               `json:"count_subscription_usage"`
 	SandboxIdleTimeoutMinutes pgtype.Int4        `json:"sandbox_idle_timeout_minutes"`
+	KnowledgeBotPolicy        string             `json:"knowledge_bot_policy"`
 }
 
 type WorkspaceGuardrailPolicy struct {
