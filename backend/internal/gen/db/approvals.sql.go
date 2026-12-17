@@ -46,6 +46,24 @@ func (q *Queries) ClearApprovalPause(ctx context.Context, arg ClearApprovalPause
 	return result.RowsAffected(), nil
 }
 
+const countPendingConversationApprovals = `-- name: CountPendingConversationApprovals :one
+SELECT count(*)::bigint
+FROM approvals
+WHERE workspace_id = $1 AND conversation_id = $2 AND status = 'pending'
+`
+
+type CountPendingConversationApprovalsParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	ConversationID pgtype.UUID `json:"conversation_id"`
+}
+
+func (q *Queries) CountPendingConversationApprovals(ctx context.Context, arg CountPendingConversationApprovalsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countPendingConversationApprovals, arg.WorkspaceID, arg.ConversationID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createAskApproval = `-- name: CreateAskApproval :one
 INSERT INTO approvals(workspace_id, bot_id, conversation_id, kind, payload)
 VALUES ($1, $2, $3, $4, $5)
@@ -307,6 +325,83 @@ func (q *Queries) LatestRunnableGroupMessage(ctx context.Context, arg LatestRunn
 	var id pgtype.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const listBotsWithPendingNewHostApprovals = `-- name: ListBotsWithPendingNewHostApprovals :many
+SELECT DISTINCT workspace_id, bot_id
+FROM approvals
+WHERE kind = 'new_host' AND status = 'pending'
+`
+
+type ListBotsWithPendingNewHostApprovalsRow struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	BotID       pgtype.UUID `json:"bot_id"`
+}
+
+func (q *Queries) ListBotsWithPendingNewHostApprovals(ctx context.Context) ([]ListBotsWithPendingNewHostApprovalsRow, error) {
+	rows, err := q.db.Query(ctx, listBotsWithPendingNewHostApprovals)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBotsWithPendingNewHostApprovalsRow
+	for rows.Next() {
+		var i ListBotsWithPendingNewHostApprovalsRow
+		if err := rows.Scan(&i.WorkspaceID, &i.BotID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingNewHostApprovalsByBot = `-- name: ListPendingNewHostApprovalsByBot :many
+SELECT id, workspace_id, bot_id, budget_id, kind, status, decided_by, created_at, decided_at, conversation_id, message_id, payload, egress_reason FROM approvals
+WHERE workspace_id = $1 AND bot_id = $2 AND kind = 'new_host' AND status = 'pending'
+ORDER BY created_at ASC
+FOR UPDATE
+`
+
+type ListPendingNewHostApprovalsByBotParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	BotID       pgtype.UUID `json:"bot_id"`
+}
+
+func (q *Queries) ListPendingNewHostApprovalsByBot(ctx context.Context, arg ListPendingNewHostApprovalsByBotParams) ([]Approval, error) {
+	rows, err := q.db.Query(ctx, listPendingNewHostApprovalsByBot, arg.WorkspaceID, arg.BotID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Approval
+	for rows.Next() {
+		var i Approval
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.BotID,
+			&i.BudgetID,
+			&i.Kind,
+			&i.Status,
+			&i.DecidedBy,
+			&i.CreatedAt,
+			&i.DecidedAt,
+			&i.ConversationID,
+			&i.MessageID,
+			&i.Payload,
+			&i.EgressReason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listVisibleApprovals = `-- name: ListVisibleApprovals :many

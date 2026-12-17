@@ -99,6 +99,11 @@ func Apply(ctx context.Context, q *db.Queries, approval db.Approval, decision st
 		return nil, err
 	}
 	if !approval.ConversationID.Valid {
+		if decision == "approved" && approval.Kind == kindNewHost {
+			if err = resolveDuplicateAllowedHostApprovalsTx(ctx, q, approval, actor); err != nil {
+				return nil, err
+			}
+		}
 		return nil, nil
 	}
 	if decision == "denied" {
@@ -119,6 +124,14 @@ func Apply(ctx context.Context, q *db.Queries, approval db.Approval, decision st
 	})
 	if err != nil {
 		return nil, err
+	}
+	// Resolve sibling pending cards for the same allowed host only after this
+	// approval's ClearApprovalPause runs, so same-group duplicates cannot consume
+	// cleared=1 and suppress queueResume.
+	if approval.Kind == kindNewHost {
+		if err = resolveDuplicateAllowedHostApprovalsTx(ctx, q, approval, actor); err != nil {
+			return nil, err
+		}
 	}
 	// Only an approval pause resumes a group. A turn limit stays in place.
 	// Direct messages do not set group pause flags, so approved DM cards still
@@ -250,9 +263,132 @@ func allowHost(ctx context.Context, q *db.Queries, approval db.Approval, actor p
 		canManageBot,
 	)
 	if errors.Is(err, egresspolicy.ErrAlreadyAllowed) {
-		return ErrHostNotBlocked
+		return nil
 	}
 	return err
+}
+
+func resolveDuplicateAllowedHostApprovalsTx(ctx context.Context, q *db.Queries, approval db.Approval, actor pgtype.UUID) error {
+	rule, err := q.GetEgressRuleByWorkspaceAndBot(ctx, db.GetEgressRuleByWorkspaceAndBotParams{
+		WorkspaceID: approval.WorkspaceID,
+		BotID:       approval.BotID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = ResolveAllowedHostApprovalsTx(
+		ctx,
+		q,
+		uuid.UUID(approval.WorkspaceID.Bytes),
+		uuid.UUID(approval.BotID.Bytes),
+		actor,
+		mitmproxy.EgressPolicy(rule.Policy),
+		rule.AllowedHosts,
+		rule.BlockedHosts,
+		"duplicate_host_approved",
+	)
+	return err
+}
+
+// ResolveAllowedHostApprovalsTx auto-approves any pending new_host approvals for
+// the bot whose host is already permitted by the given effective egress policy
+// (excluding explicit or wildcard blocks) and clears stale approval pauses when no
+// pending approvals remain on a conversation.
+func ResolveAllowedHostApprovalsTx(
+	ctx context.Context,
+	q *db.Queries,
+	workspaceID, botID uuid.UUID,
+	actor pgtype.UUID,
+	policy mitmproxy.EgressPolicy,
+	allowedHosts, blockedHosts []string,
+	reason string,
+) (int, error) {
+	wsPG := pgID(workspaceID)
+	botPG := pgID(botID)
+	rows, err := q.ListPendingNewHostApprovalsByBot(ctx, db.ListPendingNewHostApprovalsByBotParams{
+		WorkspaceID: wsPG,
+		BotID:       botPG,
+	})
+	if err != nil {
+		return 0, err
+	}
+	resolved := 0
+	touchedConvs := make([]pgtype.UUID, 0)
+	seenConvs := make(map[uuid.UUID]bool)
+	for _, row := range rows {
+		var payload cardPayload
+		if err := json.Unmarshal(row.Payload, &payload); err != nil {
+			continue
+		}
+		host := mitmproxy.NormalizeHostPattern(payload.Host)
+		if host == "" {
+			continue
+		}
+		allowed, _ := mitmproxy.EvaluateHostAccess(policy, allowedHosts, blockedHosts, host)
+		if !allowed {
+			continue
+		}
+		n, err := q.DecideApproval(ctx, db.DecideApprovalParams{
+			WorkspaceID: row.WorkspaceID,
+			ID:          row.ID,
+			Status:      "approved",
+			DecidedBy:   actor,
+		})
+		if err != nil {
+			return resolved, err
+		}
+		if n == 0 {
+			continue
+		}
+		meta, err := json.Marshal(map[string]string{
+			"decision": "approved",
+			"kind":     kindNewHost,
+			"reason":   reason,
+		})
+		if err != nil {
+			return resolved, err
+		}
+		if _, err := q.CreateAuditLog(ctx, db.CreateAuditLogParams{
+			WorkspaceID: row.WorkspaceID,
+			ActorUserID: actor,
+			Action:      "approval.auto_resolved",
+			TargetType:  pgtype.Text{String: "approval", Valid: true},
+			TargetID:    row.ID,
+			Metadata:    meta,
+		}); err != nil {
+			return resolved, err
+		}
+		resolved++
+		if row.ConversationID.Valid {
+			convID := uuid.UUID(row.ConversationID.Bytes)
+			if !seenConvs[convID] {
+				seenConvs[convID] = true
+				touchedConvs = append(touchedConvs, row.ConversationID)
+			}
+		}
+	}
+	for _, convID := range touchedConvs {
+		remaining, err := q.CountPendingConversationApprovals(ctx, db.CountPendingConversationApprovalsParams{
+			WorkspaceID:    wsPG,
+			ConversationID: convID,
+		})
+		if err != nil {
+			return resolved, err
+		}
+		if remaining > 0 {
+			continue
+		}
+		if _, err := q.ClearApprovalPause(ctx, db.ClearApprovalPauseParams{
+			WorkspaceID: wsPG,
+			ID:          convID,
+		}); err != nil {
+			return resolved, err
+		}
+	}
+	return resolved, nil
 }
 
 func allowGroupCap(ctx context.Context, q *db.Queries, approval db.Approval) error {

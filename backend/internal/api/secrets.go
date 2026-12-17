@@ -1059,6 +1059,22 @@ func (s *server) handleUpdateBotEgressPolicy(w http.ResponseWriter, r *http.Requ
 		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to load egress policy")
 		return
 	}
+	combinedAllowed := append(append([]string(nil), res.Rule.AllowedHosts...), effectiveHosts...)
+	if _, err := approvals.ResolveAllowedHostApprovalsTx(
+		r.Context(),
+		txq,
+		wsID,
+		botUUID,
+		toPGUUID(actorID),
+		mitmproxy.EgressPolicy(res.Rule.Policy),
+		combinedAllowed,
+		res.Rule.BlockedHosts,
+		"egress_policy_updated",
+	); err != nil {
+		s.logger.Error("resolve allowed host approvals", "err", err)
+		writeError(w, s.logger, http.StatusInternalServerError, "internal_error", "failed to save egress policy")
+		return
+	}
 	liveProxy, err := isBotEnvironmentLive(r.Context(), txq, wsRow.ID, botRow.ID)
 	if err != nil {
 		s.logger.Error("load environment status for egress policy", "err", err)

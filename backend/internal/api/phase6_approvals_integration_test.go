@@ -429,11 +429,17 @@ func TestPhase6BlockedHostApproval(t *testing.T) {
 	if r := h.request(http.MethodPatch, base+"/bots/"+atlas.Id.String()+"/egress", map[string]any{"policy": "allowlist", "allowedHosts": []string{"docs.example.com", "sneak.example.com"}, "expectedRevision": 1}, owner.AccessToken, nil, true); r.status != http.StatusOK {
 		t.Fatalf("patch sneak=%d %s", r.status, r.body)
 	}
-	if r := h.request(http.MethodPost, base+"/approvals/"+sneak.Id.String()+"/decision", map[string]any{"decision": "approved"}, member.AccessToken, nil, true); r.status != http.StatusConflict || r.errorCode(t) != "approval.host_not_blocked" {
-		t.Fatalf("already allowed=%d %s", r.status, r.body)
+	// Allowing sneak.example.com via egress PATCH automatically resolves its pending
+	// card while keeping evil.example.com pending and the group paused until evil is decided.
+	pendingAfterPatch := listApprovals(t, h, base, member.AccessToken, "pending")
+	if len(pendingAfterPatch.Approvals) != 1 || pendingAfterPatch.Approvals[0].Id != evil.Id {
+		t.Fatalf("expected only evil pending after patching sneak, got %+v", pendingAfterPatch.Approvals)
 	}
-	if findApproval(t, listApprovals(t, h, base, member.AccessToken, "pending"), apigen.ApprovalKindNewHost, "sneak.example.com").Id != sneak.Id {
-		t.Fatal("rejected approval was closed")
+	if gotSneak := findApprovalWithStatus(t, listApprovals(t, h, base, member.AccessToken, "approved"), apigen.ApprovalKindNewHost, apigen.ApprovalStatusApproved, "sneak.example.com"); gotSneak.Id != sneak.Id {
+		t.Fatalf("expected sneak in approved list, got %+v", gotSneak)
+	}
+	if r := h.request(http.MethodPost, base+"/approvals/"+sneak.Id.String()+"/decision", map[string]any{"decision": "approved"}, member.AccessToken, nil, true); r.status != http.StatusConflict || r.errorCode(t) != "approval.conflict" {
+		t.Fatalf("deciding auto-resolved card=%d %s, want 409 approval.conflict", r.status, r.body)
 	}
 	mustFailGet(t, client, "https://evil.example.com/still")
 	if r := h.request(http.MethodPost, base+"/approvals/"+evil.Id.String()+"/decision", map[string]any{"decision": "approved"}, member.AccessToken, nil, true); r.status != http.StatusNoContent {
@@ -540,8 +546,13 @@ func mustListBody(t *testing.T, h *testHarness, base, token string) []byte {
 
 func findApproval(t *testing.T, list apigen.ApprovalList, kind apigen.ApprovalKind, host string) apigen.Approval {
 	t.Helper()
+	return findApprovalWithStatus(t, list, kind, apigen.ApprovalStatusPending, host)
+}
+
+func findApprovalWithStatus(t *testing.T, list apigen.ApprovalList, kind apigen.ApprovalKind, status apigen.ApprovalStatus, host string) apigen.Approval {
+	t.Helper()
 	for _, row := range list.Approvals {
-		if row.Kind != kind || row.Status != apigen.ApprovalStatusPending {
+		if row.Kind != kind || row.Status != status {
 			continue
 		}
 		if host != "" && (row.Host == nil || *row.Host != host) {
@@ -549,7 +560,7 @@ func findApproval(t *testing.T, list apigen.ApprovalList, kind apigen.ApprovalKi
 		}
 		return row
 	}
-	t.Fatalf("missing pending %s host=%s in %d rows", kind, host, len(list.Approvals))
+	t.Fatalf("missing %s %s host=%s in %d rows", status, kind, host, len(list.Approvals))
 	return apigen.Approval{}
 }
 
@@ -658,4 +669,206 @@ func botProxyClient(t *testing.T, h *testHarness, ws, bot uuid.UUID) (*http.Clie
 		},
 	}}
 	return client, upstream
+}
+
+func TestStaleHostApprovalAutoResolutionAndIdempotency(t *testing.T) {
+	t.Parallel()
+
+	queue := &fakeTurnQueue{}
+	h := newTestHarness(t, nil, harnessOpts{turnQueue: queue, chatLimit: 20})
+	owner, _ := h.completeSetup("owner@example.com", "CorrectHorse123!", "Owner", "Workspace", "workspace")
+	ws := owner.ActiveWorkspace.Id
+	base := "/api/workspaces/" + ws.String()
+	var otherWS apigen.WorkspaceSummary
+	if r := h.request(http.MethodPost, "/api/workspaces", map[string]any{"name": "Foreign", "slug": "foreign"}, owner.AccessToken, nil, true); r.status != http.StatusCreated && r.status != http.StatusOK {
+		t.Fatalf("create second workspace=%d %s", r.status, r.body)
+	} else {
+		r.decode(t, &otherWS)
+	}
+
+	member, _ := h.inviteAndAcceptNewUser(owner.AccessToken, ws, "member@example.com", "member", "Member", "CorrectHorse123!")
+	viewer, _ := h.inviteAndAcceptNewUser(owner.AccessToken, ws, "viewer@example.com", "viewer", "Viewer", "CorrectHorse123!")
+	atlas := createPiBot(t, h, base, owner.AccessToken, "Atlas", "atlas-seed")
+
+	if r := h.request(http.MethodPatch, base+"/bots/"+atlas.Id.String()+"/egress", map[string]any{
+		"policy":           "allowlist",
+		"allowedHosts":     []string{"docs.example.com"},
+		"blockedHosts":     []string{"*.blocked.example", "exact.blocked.example"},
+		"expectedRevision": 0,
+	}, owner.AccessToken, nil, true); r.status != http.StatusOK {
+		t.Fatalf("seed egress=%d %s", r.status, r.body)
+	}
+
+	g1 := askGroup(t, h, base, member.AccessToken, "GroupOne", atlas.Id, false, 20, []any{map[string]any{"kind": "new_host"}}, []any{groupBot(atlas.Id, "lead")})
+	g2 := askGroup(t, h, base, member.AccessToken, "GroupTwo", atlas.Id, false, 20, []any{map[string]any{"kind": "new_host"}}, []any{groupBot(atlas.Id, "lead"), groupUser(viewer.User.Id, "reader")})
+	// Seed a runnable message in g2 so approving a paused group approval has a turn message to resume.
+	postGroup(t, h, base, member.AccessToken, g2.Id, "initial task in g2")
+	queue.jobs = nil
+
+	seedPendingHostCard := func(convID *uuid.UUID, host string) uuid.UUID {
+		t.Helper()
+		id := uuid.New()
+		payload, _ := json.Marshal(map[string]string{"host": host})
+		var convPG pgtype.UUID
+		if convID != nil {
+			convPG = pgtype.UUID{Bytes: *convID, Valid: true}
+			if _, err := h.pool.Exec(context.Background(), `UPDATE conversations SET paused = true, pause_reason = 'approval' WHERE workspace_id = $1 AND id = $2`, ws, *convID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := h.pool.Exec(context.Background(), `
+			INSERT INTO approvals (id, workspace_id, conversation_id, bot_id, kind, status, payload)
+			VALUES ($1, $2, $3, $4, 'new_host', 'pending', $5)`,
+			id, ws, convPG, atlas.Id, payload,
+		); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+
+	// 1. Wildcard & open-mode PATCH auto-resolves matching cards while keeping wildcard-blocked pending.
+	cdnA := seedPendingHostCard(&g1.Id, "a.cdn.example")
+	cdnB := seedPendingHostCard(&g1.Id, "b.cdn.example")
+	wildBlocked := seedPendingHostCard(&g1.Id, "sub.blocked.example")
+	if r := h.request(http.MethodPatch, base+"/bots/"+atlas.Id.String()+"/egress", map[string]any{
+		"policy":           "allowlist",
+		"allowedHosts":     []string{"docs.example.com", "*.cdn.example"},
+		"expectedRevision": 1,
+	}, owner.AccessToken, nil, true); r.status != http.StatusOK {
+		t.Fatalf("patch wildcard=%d %s", r.status, r.body)
+	}
+	pending := listApprovals(t, h, base, member.AccessToken, "pending")
+	if len(pending.Approvals) != 1 || pending.Approvals[0].Id != wildBlocked {
+		t.Fatalf("wildcard patch should leave only sub.blocked.example pending, got %+v", pending.Approvals)
+	}
+	if !getGroup(t, h, base, member.AccessToken, g1.Id).Paused {
+		t.Fatal("g1 should stay paused while wildBlocked remains pending")
+	}
+	approved := listApprovals(t, h, base, member.AccessToken, "approved")
+	for _, wantID := range []uuid.UUID{cdnA, cdnB} {
+		found := false
+		for _, a := range approved.Approvals {
+			if a.Id == wantID {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("wildcard card %s not auto-resolved", wantID)
+		}
+	}
+
+	// Switching to open policy auto-resolves non-blocked hosts but leaves wildcard-blocked card pending.
+	openHost := seedPendingHostCard(&g2.Id, "open.example.org")
+	if r := h.request(http.MethodPatch, base+"/bots/"+atlas.Id.String()+"/egress", map[string]any{
+		"policy":           "open",
+		"allowedHosts":     []string{"docs.example.com", "*.cdn.example"},
+		"expectedRevision": 2,
+	}, owner.AccessToken, nil, true); r.status != http.StatusOK {
+		t.Fatalf("patch open=%d %s", r.status, r.body)
+	}
+	if getGroup(t, h, base, member.AccessToken, g2.Id).Paused {
+		t.Fatal("g2 should unpause once open policy auto-resolves its only pending approval")
+	}
+	if got := findApprovalWithStatus(t, listApprovals(t, h, base, member.AccessToken, "approved"), apigen.ApprovalKindNewHost, apigen.ApprovalStatusApproved, "open.example.org"); got.Id != openHost {
+		t.Fatalf("open-mode host not auto-resolved: %+v", got)
+	}
+
+	// Restore allowlist (rev 4) so exact-block & wildcard-block negative checks hold.
+	if r := h.request(http.MethodPatch, base+"/bots/"+atlas.Id.String()+"/egress", map[string]any{
+		"policy":           "allowlist",
+		"allowedHosts":     []string{"docs.example.com"},
+		"blockedHosts":     []string{"*.blocked.example", "exact.blocked.example"},
+		"expectedRevision": 3,
+	}, owner.AccessToken, nil, true); r.status != http.StatusOK {
+		t.Fatalf("restore allowlist=%d %s", r.status, r.body)
+	}
+
+	// 2. Duplicate pending cards across g1 & g2 for the same newly approved host: approving one closes both.
+	postGroup(t, h, base, member.AccessToken, g1.Id, "resume me after dup1")
+	queue.jobs = nil
+	dup1 := seedPendingHostCard(&g1.Id, "shared.example.com")
+	dup2 := seedPendingHostCard(&g2.Id, "shared.example.com")
+	if r := h.request(http.MethodPost, base+"/approvals/"+dup1.String()+"/decision", map[string]any{"decision": "approved"}, member.AccessToken, nil, true); r.status != http.StatusNoContent {
+		t.Fatalf("approve dup1=%d %s", r.status, r.body)
+	}
+	if getGroup(t, h, base, member.AccessToken, g2.Id).Paused {
+		t.Fatal("g2 should unpause when sibling duplicate host approval closes")
+	}
+	for _, a := range listApprovals(t, h, base, member.AccessToken, "pending").Approvals {
+		if a.Id == dup1 || a.Id == dup2 {
+			t.Fatalf("duplicate host approval %s stayed pending", a.Id)
+		}
+	}
+	if len(queue.jobs) != 1 || queue.jobs[0].BotID != atlas.Id {
+		t.Fatalf("expected resumed turn for Atlas, got %+v", queue.jobs)
+	}
+	var resumedConvID uuid.UUID
+	if err := h.pool.QueryRow(context.Background(), `SELECT conversation_id FROM bot_turns WHERE workspace_id = $1 AND id = $2`, ws, queue.jobs[0].TurnID).Scan(&resumedConvID); err != nil {
+		t.Fatal(err)
+	}
+	if resumedConvID != g1.Id {
+		t.Fatalf("resumed turn conversation=%s want=%s", resumedConvID, g1.Id)
+	}
+	queue.jobs = nil
+
+	// 3. Idempotent manual approve of a pre-existing stale pending card (seeded for docs.example.com).
+	staleID := seedPendingHostCard(&g2.Id, "docs.example.com")
+	// Negative: viewer forbidden (403) and cross-workspace not found (404), card stays pending.
+	if r := h.request(http.MethodPost, base+"/approvals/"+staleID.String()+"/decision", map[string]any{"decision": "approved"}, viewer.AccessToken, nil, true); r.status != http.StatusForbidden {
+		t.Fatalf("viewer approve stale=%d %s, want 403", r.status, r.body)
+	}
+	if r := h.request(http.MethodPost, "/api/workspaces/"+otherWS.Id.String()+"/approvals/"+staleID.String()+"/decision", map[string]any{"decision": "approved"}, owner.AccessToken, nil, true); r.status != http.StatusNotFound {
+		t.Fatalf("cross-workspace stale=%d %s, want 404", r.status, r.body)
+	}
+	var beforeResp apigen.EgressPolicyResponse
+	h.request(http.MethodGet, base+"/bots/"+atlas.Id.String()+"/egress", nil, owner.AccessToken, nil, false).decode(t, &beforeResp)
+	if r := h.request(http.MethodPost, base+"/approvals/"+staleID.String()+"/decision", map[string]any{"decision": "approved"}, member.AccessToken, nil, true); r.status != http.StatusNoContent {
+		t.Fatalf("idempotent approve stale=%d %s", r.status, r.body)
+	}
+	var afterResp apigen.EgressPolicyResponse
+	h.request(http.MethodGet, base+"/bots/"+atlas.Id.String()+"/egress", nil, owner.AccessToken, nil, false).decode(t, &afterResp)
+	if afterResp.Revision != beforeResp.Revision {
+		t.Fatalf("idempotent approve bumped revision from %d to %d", beforeResp.Revision, afterResp.Revision)
+	}
+	if getGroup(t, h, base, member.AccessToken, g2.Id).Paused {
+		t.Fatal("g2 should unpause after idempotent approve")
+	}
+
+	// Negative guards preserved: wildcard-blocked stays 409, non-manager removing exact block stays 403.
+	exactBlocked := seedPendingHostCard(&g1.Id, "exact.blocked.example")
+	if r := h.request(http.MethodPost, base+"/approvals/"+wildBlocked.String()+"/decision", map[string]any{"decision": "approved"}, owner.AccessToken, nil, true); r.status != http.StatusConflict || r.errorCode(t) != "approval.wildcard_blocked" {
+		t.Fatalf("wildcard block=%d %s", r.status, r.body)
+	}
+	if r := h.request(http.MethodPost, base+"/approvals/"+exactBlocked.String()+"/decision", map[string]any{"decision": "approved"}, member.AccessToken, nil, true); r.status != http.StatusForbidden {
+		t.Fatalf("non-manager exact block=%d %s", r.status, r.body)
+	}
+
+	// Clear wildBlocked & exactBlocked manually via deny so g1 starts clean for startup reconcile test.
+	for _, id := range []uuid.UUID{wildBlocked, exactBlocked} {
+		if r := h.request(http.MethodPost, base+"/approvals/"+id.String()+"/decision", map[string]any{"decision": "denied"}, owner.AccessToken, nil, true); r.status != http.StatusNoContent {
+			t.Fatalf("deny cleanup %s=%d %s", id, r.status, r.body)
+		}
+	}
+
+	// 4. Startup ReconcileStaleHostApprovals resolves pre-existing stale cards (docs.example.com)
+	// and unpauses g2 while leaving disallowed hosts pending in paused g1.
+	reconcileAllowed := seedPendingHostCard(&g2.Id, "docs.example.com")
+	reconcileBlocked := seedPendingHostCard(&g1.Id, "still.disallowed.example")
+	resolvedCount, err := api.ReconcileStaleHostApprovals(context.Background(), h.pool, h.logger)
+	if err != nil {
+		t.Fatalf("ReconcileStaleHostApprovals: %v", err)
+	}
+	if resolvedCount != 1 {
+		t.Fatalf("resolvedCount=%d want=1", resolvedCount)
+	}
+	if getGroup(t, h, base, member.AccessToken, g2.Id).Paused {
+		t.Fatal("g2 should unpause after startup reconciliation")
+	}
+	if !getGroup(t, h, base, member.AccessToken, g1.Id).Paused {
+		t.Fatal("g1 should stay paused while still.disallowed.example remains pending")
+	}
+	finalPending := listApprovals(t, h, base, member.AccessToken, "pending")
+	if len(finalPending.Approvals) != 1 || finalPending.Approvals[0].Id != reconcileBlocked {
+		t.Fatalf("expected only reconcileBlocked pending, got %+v (reconcileAllowed=%s)", finalPending.Approvals, reconcileAllowed)
+	}
 }
