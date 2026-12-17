@@ -3,7 +3,7 @@
 # 0068. Workspace knowledge base with reviewed bot suggestions
 
 - **Date:** 2026-12-17
-- **Status:** Proposed
+- **Status:** Accepted
 - **Extends:** [ADR-0033](0033-bot-knowledge-base.md)
 
 ## Context
@@ -110,8 +110,8 @@ running and the bot is neither paused nor under human control.
 A bot cannot suggest `always`. It can suggest new text for an entry that already
 is `always`.
 
-The same pending suggestion from the same bot is stored once. A suggestion does
-not pause the bot or its group.
+The same pending suggestion from the same bot and chat is stored once. A
+suggestion does not pause the bot or its group.
 
 ### 3. Who sees and decides a suggestion
 
@@ -200,7 +200,9 @@ The UI then shows "Deleted bot". Bots are always referenced by ID.
   workers survive a computer restart and have to be recreated once.
 - agy bots on the native ACP path ([ADR-0041](0041-native-antigravity-acp.md))
   may call only the tools on an allowlist. It has the desktop tools, but no
-  memory tools. Until the new tools are added there, these bots get the `always`
-  entries but cannot search or suggest.
+  memory tools. The egress worker rejects a request that declares any other tool,
+  so extending the list needs a versioned rollout of both images. Until then,
+  these bots get the `always` entries, and their prompt does not mention the
+  tools.
 - Not part of this decision: file attachments, folders, semantic search and
   sharing between workspaces.

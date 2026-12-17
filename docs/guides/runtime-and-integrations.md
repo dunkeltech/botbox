@@ -360,6 +360,28 @@ unless you count subscription usage toward budgets.
 Rebuild `make sandbox-image proxy-image` after updating and restart bot
 computers.
 
+### Workspace knowledge
+
+All bots of a workspace share the entries under **Knowledge**
+([ADR-0068](../adr/0068-workspace-knowledge-base.md)). Bots reach them through the
+tools `knowledge_search`, `knowledge_read` and `knowledge_suggest` on the
+`/memory-mcp` endpoint of their egress worker.
+
+After updating, rebuild with `make proxy-image`. A restart of the bot computer
+keeps the existing egress containers, so the new tools are missing until you
+remove both containers of a bot and start its computer again:
+
+```bash
+docker rm -f botbox-egress-<bot-id> botbox-egress-worker-<bot-id>
+```
+
+The sandbox image does not change. Bots that use agy with Google sign-in get the
+entries that are always in context, but cannot call the tools.
+
+To check the setup, ask a bot in a group chat to remember something for everyone.
+A card with the suggestion appears below its reply. Approve it, then ask another
+bot about it.
+
 ### Deterministic engine doubles
 
 `backend/internal/engine/enginetest` provides a scripted HTTP provider and a fake
