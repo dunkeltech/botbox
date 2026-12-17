@@ -11,10 +11,17 @@ import (
 	"unicode/utf8"
 
 	"github.com/dunkeltech/botbox/backend/internal/desk"
+	"github.com/dunkeltech/botbox/backend/internal/knowledge"
 )
 
 // ServerName identifies the only computer MCP server exposed to native ACP.
 const ServerName = "botbox-computer"
+
+// ToolsVersion names the tool list that the API and the egress worker must share.
+// The worker refuses model calls to tools it does not know, which ends the turn.
+// Raise it with every new tool, together with the botbox.agy_acp_tools label in
+// images/egress-proxy/Dockerfile. v2 added the workspace knowledge tools.
+const ToolsVersion = "v2"
 
 const (
 	toolListFiles     = "list_files"
@@ -40,6 +47,14 @@ var desktopNames = func() map[string]bool {
 	return names
 }()
 
+var knowledgeNames = func() map[string]bool {
+	names := make(map[string]bool)
+	for _, tool := range knowledge.ToolDefinitions(false) {
+		names[tool.Name] = true
+	}
+	return names
+}()
+
 // Tools returns the schemas offered for the work sandbox. Terminal IDs are
 // valid only during the turn that opened them.
 func Tools() []map[string]any {
@@ -47,7 +62,7 @@ func Tools() []map[string]any {
 	num := map[string]any{"type": "integer"}
 	flag := map[string]any{"type": "boolean"}
 	command := map[string]any{"command": str, "args": map[string]any{"type": "array", "items": str}, "workdir": str, "timeout_ms": num}
-	return append(desk.MCPTools(),
+	tools := append(desk.MCPTools(),
 		schema(toolListFiles, "List files and directories in the bot computer. Paths are relative to /home/bot.", map[string]any{"path": str}),
 		schema(toolReadFile, "Read a UTF-8 file from the bot computer under /home/bot.", map[string]any{"path": str}, "path"),
 		schema(toolWriteFile, "Write a UTF-8 file in the bot computer under /home/bot.", map[string]any{"path": str, "content": str}, "path", "content"),
@@ -59,6 +74,10 @@ func Tools() []map[string]any {
 		schema(toolTerminalSend, "Send text to a running command's stdin. Set close_input to send EOF.", map[string]any{"terminal_id": str, "input": str, "close_input": flag}, "terminal_id"),
 		schema(toolTerminalStop, "Stop a running command on the bot computer.", map[string]any{"terminal_id": str}, "terminal_id"),
 	)
+	for _, tool := range knowledge.ToolDefinitions(false) {
+		tools = append(tools, map[string]any{"name": tool.Name, "description": tool.Description, "inputSchema": tool.InputSchema})
+	}
+	return tools
 }
 
 func schema(name, description string, properties map[string]any, required ...string) map[string]any {
@@ -68,6 +87,11 @@ func schema(name, description string, properties map[string]any, required ...str
 	}
 	return map[string]any{"name": name, "description": description, "inputSchema": body}
 }
+
+// knowledgeArguments carries a checked call to the workspace knowledge base. It
+// may hold a turn_id: the instructions for other tools mention one, and the
+// callback compares it with the turn of the session.
+type knowledgeArguments json.RawMessage
 
 type fileArguments struct {
 	Path     string  `json:"path"`
@@ -143,6 +167,12 @@ func parseArguments(name string, raw json.RawMessage) (any, error) {
 	if desktopNames[name] {
 		_, err := desk.Parse(name, raw)
 		return raw, err
+	}
+	if knowledgeNames[name] {
+		if knowledge.ValidateArguments(raw) != nil {
+			return nil, errInvalid
+		}
+		return knowledgeArguments(raw), nil
 	}
 	switch name {
 	case toolListFiles, toolReadFile, toolWriteFile, toolReadImage, toolAttachChatImg:

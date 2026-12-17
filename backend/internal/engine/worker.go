@@ -85,6 +85,9 @@ type Session struct {
 	TeamTool func(context.Context, string, json.RawMessage) (string, error)
 	// MemoryTool is bound to the active turn across both DMs and groups.
 	MemoryTool func(context.Context, string, json.RawMessage) (string, error)
+	// KnowledgeTool runs a workspace knowledge tool for the active turn. Runners
+	// without access to the egress worker's MCP endpoint use it.
+	KnowledgeTool func(context.Context, string, json.RawMessage) (string, error)
 }
 
 // ExecuteTurn runs one bounded turn and propagates event sink failures.
@@ -349,15 +352,21 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 	} else {
 		return memErr
 	}
-	// The native ACP runner offers only an inspected list of computer tools.
-	// Until that list has the knowledge tools, its prompt must not mention them.
-	knowledgeTools := bot.LlmProvider != bots.AgyACPProvider
-	if session.KnowledgePrompt, err = (knowledge.Service{Pool: w.Pool, Now: w.now}).PromptSection(runCtx, session.WorkspaceID, session.TurnID, knowledgeTools); err != nil {
+	shared := knowledge.Service{Pool: w.Pool, Ring: w.KeyRing, Signal: w.Signal, Now: w.now}
+	access := knowledge.ToolAccess{Server: knowledge.MemoryServer, TurnID: session.TurnID}
+	if bot.LlmProvider == bots.AgyACPProvider {
+		// The session of this runner is bound to the turn already (ADR-0041).
+		access = knowledge.ToolAccess{Server: knowledge.NativeServer}
+	}
+	if session.KnowledgePrompt, err = shared.PromptSection(runCtx, session.WorkspaceID, access); err != nil {
 		return err
 	}
 	memScope := memory.ToolScope{WorkspaceID: session.WorkspaceID, BotID: session.BotID, TurnID: session.TurnID}
 	session.MemoryTool = func(ctx context.Context, name string, args json.RawMessage) (string, error) {
 		return memSvc.Call(ctx, memScope, name, args)
+	}
+	session.KnowledgeTool = func(ctx context.Context, name string, args json.RawMessage) (string, error) {
+		return shared.Call(ctx, memScope, name, args)
 	}
 	events := turnEvents{
 		worker: w, queries: q, turn: turn, session: &session, publish: publish,

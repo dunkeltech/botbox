@@ -107,6 +107,13 @@ feature needs no new sandbox image. Workspace, bot and turn come from the pinned
 worker identity, as for the memory tools. A call works only while its turn is
 running and the bot is neither paused nor under human control.
 
+agy bots with Google sign-in cannot reach that endpoint. Their only MCP server is
+the bridge to the work computer ([ADR-0041](0041-native-antigravity-acp.md)), so
+it offers the same three tools. The API runs them for the turn that owns the
+session. The egress worker refuses model calls to tools it does not know, which
+ends the turn. The API and the proxy image therefore carry a version of the tool
+list, and the API does not start this runner with an older image.
+
 A bot cannot suggest `always`. It can suggest new text for an entry that already
 is `always`.
 
@@ -198,11 +205,7 @@ The UI then shows "Deleted bot". Bots are always referenced by ID.
   it does today.
 - Egress workers must run the new image before bots see the tools. The driver now
   replaces a worker whose image is outdated when the computer or the API starts.
-- agy bots on the native ACP path ([ADR-0041](0041-native-antigravity-acp.md))
-  may call only the tools on an allowlist. It has the desktop tools, but no
-  memory tools. The egress worker rejects a request that declares any other tool,
-  so extending the list needs a versioned rollout of both images. Until then,
-  these bots get the `always` entries, and their prompt does not mention the
-  tools.
+- agy bots on the native ACP path need the API and the egress proxy image from
+  the same release. With an older image, their turns fail until it is rebuilt.
 - Not part of this decision: file attachments, folders, semantic search and
   sharing between workspaces.

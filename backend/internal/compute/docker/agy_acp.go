@@ -92,7 +92,7 @@ func computerMCPHandler(tools *computermcp.Session, report func(engine.Event) er
 			return nil, err
 		}
 		result, err := tools.Call(ctx, name, args)
-		if err := report(engine.Event{Kind: engine.EventKindToolResult, ToolID: id, ToolName: name, IsError: err != nil}); err != nil {
+		if err := report(engine.Event{Kind: engine.EventKindToolResult, ToolID: id, ToolName: name, IsError: err != nil || computermcp.Failed(result)}); err != nil {
 			return nil, err
 		}
 		return result, err

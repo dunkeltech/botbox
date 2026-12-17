@@ -281,7 +281,7 @@ func databaseHandlerWithLifecycle(
 			Guardrails: guardrailSvc.ForBot(workspace, bot),
 			OnAudit:    onLLMAudit,
 		}
-		if os.Getenv("EGRESS_PROXY_AGY_ACP_TOOLS") == "v1" {
+		if os.Getenv("EGRESS_PROXY_AGY_ACP_TOOLS") == computermcp.ToolsVersion {
 			options.NativeComputerTools = computermcp.ModelTools()
 		}
 		nativeGoogle := llmproxy.NewNativeGoogleProxy(bot.String(), options)

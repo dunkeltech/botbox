@@ -14,6 +14,7 @@ import (
 	"github.com/dunkeltech/botbox/backend/internal/chatattachments"
 	"github.com/dunkeltech/botbox/backend/internal/compute"
 	"github.com/dunkeltech/botbox/backend/internal/desk"
+	"github.com/dunkeltech/botbox/backend/internal/knowledge"
 )
 
 // Backend performs operations on the work sandbox, using a trusted driver.
@@ -38,6 +39,7 @@ type Session struct {
 	target          compute.EnvID
 	check           func(context.Context) error
 	attachChatImage func(context.Context, string, []byte) (chatattachments.StagedAttachment, error)
+	knowledgeTool   func(context.Context, string, json.RawMessage) (string, error)
 	jobs            map[string]*terminalJob
 	order           []string
 }
@@ -50,6 +52,11 @@ func NewSession(backend Backend, target compute.EnvID, check func(context.Contex
 // SetAttachChatImage registers the callback used by attach_chat_image for this turn.
 func (s *Session) SetAttachChatImage(fn func(context.Context, string, []byte) (chatattachments.StagedAttachment, error)) {
 	s.attachChatImage = fn
+}
+
+// SetKnowledgeTool registers the workspace knowledge tools of this turn.
+func (s *Session) SetKnowledgeTool(fn func(context.Context, string, json.RawMessage) (string, error)) {
+	s.knowledgeTool = fn
 }
 
 // Close ends all commands owned by this MCP session.
@@ -83,6 +90,15 @@ func (s *Session) Call(ctx context.Context, name string, raw json.RawMessage) (a
 		return s.command(ctx, name, value)
 	case terminalArguments:
 		return s.terminal(name, value)
+	case knowledgeArguments:
+		if s.knowledgeTool == nil {
+			return nil, errors.New("knowledge tools unavailable")
+		}
+		// The model gets the reason of a refused call, so it can correct it.
+		text, err := s.knowledgeTool(ctx, name, json.RawMessage(value))
+		result := textResult(knowledge.ToolResult(text, err))
+		result.IsError = err != nil
+		return result, nil
 	default:
 		return nil, errInvalid
 	}
@@ -97,6 +113,13 @@ type contentBlock struct {
 
 type toolResult struct {
 	Content []contentBlock `json:"content"`
+	IsError bool           `json:"isError,omitempty"`
+}
+
+// Failed reports whether a result tells the model about a refused call.
+func Failed(result any) bool {
+	value, ok := result.(toolResult)
+	return ok && value.IsError
 }
 
 func textResult(text string) toolResult {

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/dunkeltech/botbox/backend/internal/bots"
+	"github.com/dunkeltech/botbox/backend/internal/computermcp"
 	"github.com/dunkeltech/botbox/backend/internal/engine"
 	apigen "github.com/dunkeltech/botbox/backend/internal/gen/api"
 	"github.com/dunkeltech/botbox/backend/internal/knowledge"
@@ -295,6 +296,9 @@ func TestKnowledgeSuggestionsAPI(t *testing.T) {
 	}
 }
 
+// nativeComputer stands in for the work sandbox. Knowledge tools never reach it.
+type nativeComputer struct{ computermcp.Backend }
+
 // A fact travels from one bot to another through the same MCP endpoint that the
 // CLIs use, and only after a person has approved it.
 func TestKnowledgeReachesOtherBotsAfterApproval(t *testing.T) {
@@ -446,16 +450,49 @@ func TestKnowledgeReachesOtherBotsAfterApproval(t *testing.T) {
 		t.Fatal("chat history still contains the deleted text")
 	}
 
-	// The native ACP runner cannot call the tools, so its prompt must not
-	// mention them. It still gets the entries that are always in context.
+	// agy with Google sign-in has no egress MCP endpoint. Its session with the
+	// work computer carries the same tools and is bound to the running turn.
 	if r := h.request(http.MethodPost, base+"/knowledge", map[string]any{"title": "House rules", "content": "Be kind.", "mode": "always"}, owner.AccessToken, nil, true); r.status != http.StatusCreated {
 		t.Fatalf("create = %d %s", r.status, r.body)
 	}
 	if _, err := h.pool.Exec(t.Context(), `UPDATE bots SET llm_provider = $2 WHERE id = $1`, mia.Id, bots.AgyACPProvider); err != nil {
 		t.Fatal(err)
 	}
-	session = run("@Mia hello", "Hi.", func(engine.Session) {})
-	if !strings.Contains(session.KnowledgePrompt, "Be kind.") || strings.Contains(session.KnowledgePrompt, "knowledge_search") {
+	native := func(s engine.Session, name, args string) (string, bool) {
+		t.Helper()
+		computer := computermcp.NewSession(nativeComputer{}, "work-sandbox", func(context.Context) error { return nil })
+		computer.SetKnowledgeTool(s.KnowledgeTool)
+		result, err := computer.Call(t.Context(), name, json.RawMessage(args))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		raw, err := json.Marshal(result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw), computermcp.Failed(result)
+	}
+	session = run("@Mia remember this for everyone", "Suggested.", func(s engine.Session) {
+		if out, failed := native(s, "knowledge_suggest", `{"title":"Parking","content":"Use the back yard."}`); !failed {
+			t.Fatalf("suggestion without a reason = %s", out)
+		}
+		if out, failed := native(s, "knowledge_suggest", `{"title":"Parking","content":"Use the back yard.","reason":"Olga said so."}`); failed || !strings.Contains(out, "pending") {
+			t.Fatalf("native suggestion = %s", out)
+		}
+		if out, failed := native(s, "knowledge_search", `{"query":"kind"}`); failed || !strings.Contains(out, "House rules") {
+			t.Fatalf("native search = %s", out)
+		}
+		if out, failed := native(s, "knowledge_search", `{"turn_id":"`+uuid.NewString()+`"}`); !failed {
+			t.Fatalf("call for another turn = %s", out)
+		}
+	})
+	if !strings.Contains(session.KnowledgePrompt, "Be kind.") || !strings.Contains(session.KnowledgePrompt, "server botbox-computer") || strings.Contains(session.KnowledgePrompt, session.TurnID.String()) {
 		t.Fatalf("native ACP prompt = %q", session.KnowledgePrompt)
+	}
+	if out, failed := native(session, "knowledge_search", `{}`); !failed || !strings.Contains(out, "active bot turn") {
+		t.Fatalf("call after the turn has ended = %s", out)
+	}
+	if list := history(); list[len(list)-2].KnowledgeSuggestion == nil || list[len(list)-2].KnowledgeSuggestion.Title != "Parking" {
+		t.Fatalf("native suggestion has no card: %+v", list[len(list)-2])
 	}
 }

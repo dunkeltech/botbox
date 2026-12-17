@@ -99,6 +99,17 @@ func TestAgyACPPreflightUsesNativeRunnerWithoutWorkspaceCredential(t *testing.T)
 	}
 }
 
+// knowledgeComputer calls a knowledge tool like agy does during its turn.
+type knowledgeComputer struct {
+	acpPreflightComputer
+	callErr error
+}
+
+func (d *knowledgeComputer) RunAgyACP(ctx context.Context, _ compute.EnvID, _, _, _ string, tools *computermcp.Session, _ func(engine.Event) error) error {
+	_, d.callErr = tools.Call(ctx, "knowledge_search", json.RawMessage(`{"query":"mail"}`))
+	return nil
+}
+
 func TestACPComputerToolsRequireTheActiveUncontrolledTurn(t *testing.T) {
 	pool := pgtest.Open(t)
 	q := db.New(pool)
@@ -129,6 +140,29 @@ func TestACPComputerToolsRequireTheActiveUncontrolledTurn(t *testing.T) {
 		}
 	}
 	check(approved, true)
+
+	config, err := q.GetBotByWorkspaceAndID(ctx, db.GetBotByWorkspaceAndIDParams{WorkspaceID: workspace, ID: bot})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var searched []string
+	session := engine.Session{WorkspaceID: workspace.Bytes, BotID: bot.Bytes, ConversationID: conversation.Bytes, TurnID: turn.Bytes, Bot: config, Messages: []db.Message{{Content: "fixture"}},
+		KnowledgeTool: func(_ context.Context, name string, args json.RawMessage) (string, error) {
+			searched = append(searched, name+string(args))
+			return "{}", nil
+		}}
+	search := func() error {
+		t.Helper()
+		computer := &knowledgeComputer{}
+		if err := runCLITurn(ctx, pool, q, nil, computer, session, func(engine.Event) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		return computer.callErr
+	}
+	if err := search(); err != nil || len(searched) != 1 || searched[0] != `knowledge_search{"query":"mail"}` {
+		t.Fatalf("knowledge call = %v, %v", searched, err)
+	}
+
 	check(db.CanRunACPComputerToolParams{WorkspaceID: id(), BotID: bot, TurnID: turn, EnvID: "work-id"}, false)
 	check(db.CanRunACPComputerToolParams{WorkspaceID: workspace, BotID: bot, TurnID: id(), EnvID: "work-id"}, false)
 	check(db.CanRunACPComputerToolParams{WorkspaceID: workspace, BotID: bot, TurnID: turn, EnvID: "stale-id"}, false)
@@ -140,6 +174,9 @@ func TestACPComputerToolsRequireTheActiveUncontrolledTurn(t *testing.T) {
 	run("UPDATE bot_runtime SET paused=false WHERE workspace_id=$1 AND bot_id=$2", workspace, bot)
 	run("UPDATE bot_turns SET stop_requested=true WHERE workspace_id=$1 AND id=$2", workspace, turn)
 	check(approved, false)
+	if err := search(); err == nil || len(searched) != 1 {
+		t.Fatalf("a stopped turn reached the knowledge base: %v, %v", searched, err)
+	}
 }
 
 func (d *preflightComputer) CLIProxyReady(context.Context, compute.EnvID) error { return d.proxyErr }

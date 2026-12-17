@@ -17,11 +17,12 @@ import (
 
 func TestNativeGoogleAllowsOnlyItsWorkSandboxTools(t *testing.T) {
 	const declarations = `{"model":"gemini","request":{"contents":[{}],"tools":[
-		{"functionDeclarations":[{"name":"run_command"},{"name":"mcp_botbox-computer_write_file"},{"name":"mcp_other_write_file"},{"name":"call_mcp_tool"}]},
+		{"functionDeclarations":[{"name":"run_command"},{"name":"mcp_botbox-computer_write_file"},{"name":"mcp_botbox-computer_knowledge_suggest"},{"name":"mcp_botbox-computer_knowledge_approve"},{"name":"mcp_other_write_file"},{"name":"call_mcp_tool"}]},
 		{"googleSearch":{}}
 	]}}`
 	const approved = `{"functionCall":{"id":"fixture","name":"mcp_botbox-computer_write_file","args":{"path":"fixture.txt","content":"fixture","toolSummary":"Update the fixture"}}}`
 	const wrappedApproved = `{"functionCall":{"id":"fixture","name":"call_mcp_tool","args":{"ServerName":"botbox-computer","ToolName":"write_file","Arguments":{"path":"fixture.txt","content":"fixture"}}}}`
+	const suggest = `{"functionCall":{"id":"fixture","name":"mcp_botbox-computer_knowledge_suggest","args":{"title":"Mail","content":"Wait 15 s.","reason":"It failed.","toolSummary":"Share it"}}}`
 	for _, tc := range []struct {
 		name   string
 		part   string
@@ -37,6 +38,11 @@ func TestNativeGoogleAllowsOnlyItsWorkSandboxTools(t *testing.T) {
 		{"local shell", strings.Replace(approved, "mcp_botbox-computer_write_file", "run_command", 1), 502},
 		{"other server", strings.Replace(approved, "mcp_botbox-computer_write_file", "mcp_other_write_file", 1), 502},
 		{"extra bot identity", strings.Replace(approved, `"path":"fixture.txt"`, `"path":"fixture.txt","bot_id":"other"`, 1), 502},
+		{"knowledge tool", suggest, 200},
+		{"wrapped knowledge tool", strings.NewReplacer("write_file", "knowledge_search", `{"path":"fixture.txt","content":"fixture"}`, `{"query":"mail"}`).Replace(wrappedApproved), 200},
+		{"approval by a bot", strings.Replace(suggest, "knowledge_suggest", "knowledge_approve", 1), 502},
+		{"knowledge mode set by a bot", strings.Replace(suggest, `"reason"`, `"mode":"always","reason"`, 1), 502},
+		{"blocked knowledge text", strings.Replace(suggest, "Wait 15 s.", "private fixture", 1), 403},
 		{"blocked argument", strings.Replace(approved, `"content":"fixture"`, `"content":"private fixture"`, 1), 403},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -64,7 +70,7 @@ func TestNativeGoogleAllowsOnlyItsWorkSandboxTools(t *testing.T) {
 					return nil, err
 				}
 				data := string(forwarded)
-				if !strings.Contains(data, "mcp_botbox-computer_write_file") || !strings.Contains(data, "call_mcp_tool") ||
+				if !strings.Contains(data, "mcp_botbox-computer_write_file") || !strings.Contains(data, "knowledge_suggest") || strings.Contains(data, "knowledge_approve") || !strings.Contains(data, "call_mcp_tool") ||
 					strings.Contains(data, "run_command") ||
 					strings.Contains(data, "mcp_other_write_file") || strings.Contains(data, "googleSearch") {
 					t.Fatalf("unexpected tool roster: %s", data)

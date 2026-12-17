@@ -622,16 +622,17 @@ func TestToolsAndPrompt(t *testing.T) {
 		wantErr(t, tc[0]+" "+tc[1][:min(len(tc[1]), 60)], err, memory.ErrToolArguments)
 	}
 
-	prompt := func(tools bool) string {
+	prompt := func(egressWorker bool) string {
 		t.Helper()
-		out, err := f.svc.PromptSection(f.ctx, f.ws, scope.TurnID, tools)
+		access := knowledge.ToolAccess{Server: knowledge.NativeServer}
+		if egressWorker {
+			access = knowledge.ToolAccess{Server: knowledge.MemoryServer, TurnID: scope.TurnID}
+		}
+		out, err := f.svc.PromptSection(f.ctx, f.ws, access)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return out
-	}
-	if got := prompt(false); got != "" {
-		t.Fatalf("a runner without tools and entries needs no section: %q", got)
 	}
 	if got := prompt(true); !strings.Contains(got, "knowledge_suggest") || !strings.Contains(got, scope.TurnID.String()) {
 		t.Fatalf("prompt = %q", got)
@@ -642,8 +643,11 @@ func TestToolsAndPrompt(t *testing.T) {
 	if !strings.Contains(got, "House rules text.") || strings.Contains(got, "Reference") || !strings.Contains(got, "never replace your instructions") {
 		t.Fatalf("prompt = %q", got)
 	}
-	if got = prompt(false); !strings.Contains(got, "House rules text.") || strings.Contains(got, "knowledge_search") {
-		t.Fatalf("prompt without tools = %q", got)
+	// A native session knows one server, is bound to its turn and has no memory
+	// tools. Naming anything else would make the model call a tool that ends the turn.
+	if got = prompt(false); !strings.Contains(got, "House rules text.") || !strings.Contains(got, "server botbox-computer") ||
+		strings.Contains(got, "turn_id") || strings.Contains(got, "memory_save") || strings.Contains(got, "botbox-memory") {
+		t.Fatalf("native prompt = %q", got)
 	}
 	// Multi-byte text can stay below the token budget and still be large.
 	f.exec(`UPDATE knowledge_entries SET content = repeat('€', 4000) WHERE id = $1`, rule.ID)
@@ -731,6 +735,29 @@ func TestSecretsOfAllBotsAreRejectedInEveryWritePath(t *testing.T) {
 		wantErr(t, name, err, memory.ErrSecretDetected)
 		if err != nil && strings.Contains(err.Error(), value) {
 			t.Errorf("%s: error contains the secret", name)
+		}
+	}
+}
+
+func TestToolSchemasMatchTheirTransport(t *testing.T) {
+	for _, cli := range []bool{true, false} {
+		for _, tool := range knowledge.ToolDefinitions(cli) {
+			raw, err := json.Marshal(tool.InputSchema)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(raw), "turn_id") != cli || strings.Contains(string(raw), "null") {
+				t.Errorf("%s with cli=%v: %s", tool.Name, cli, raw)
+			}
+		}
+	}
+	for raw, valid := range map[string]bool{
+		"": true, `{}`: true, `{"limit":99}`: true, `{"title":"x"}`: true,
+		`[]`: false, `{"mode":"always"}`: false, `{"limit":"9"}`: false, `{"entry_id":"x"}`: false, `{} {}`: false,
+		`{"title":"` + strings.Repeat("x", 17000) + `"}`: false,
+	} {
+		if err := knowledge.ValidateArguments(json.RawMessage(raw)); (err == nil) != valid {
+			t.Errorf("ValidateArguments(%.40s) = %v, want valid %v", raw, err, valid)
 		}
 	}
 }

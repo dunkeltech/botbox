@@ -44,7 +44,7 @@ func MemoryHandler(svc memory.Service, shared knowledge.Service, workspaceID, bo
 				"serverInfo":      map[string]string{"name": "botbox-memory", "version": "0.1.0"},
 			})
 		case "tools/list":
-			writeProxyRPCOK(w, req.ID, map[string]any{"tools": append(memory.ToolDefinitions(true), knowledge.ToolDefinitions()...)})
+			writeProxyRPCOK(w, req.ID, map[string]any{"tools": append(memory.ToolDefinitions(true), knowledge.ToolDefinitions(true)...)})
 		case "tools/call":
 			var params struct {
 				Name      string          `json:"name"`

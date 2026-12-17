@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/dunkeltech/botbox/backend/internal/compute"
+	"github.com/dunkeltech/botbox/backend/internal/computermcp"
 )
 
 func TestACPContainerIsolatesNativeCredentials(t *testing.T) {
@@ -84,5 +85,46 @@ func TestStoppingAgyACPBotStopsItsDedicatedRuntime(t *testing.T) {
 	defer mu.Unlock()
 	if !slices.Equal(stopped, []string{"/v1.45/containers/work/stop", "/v1.45/containers/acp-id/stop"}) {
 		t.Fatalf("stop calls = %v", stopped)
+	}
+}
+
+// A worker that does not know a tool refuses the model call and ends the turn,
+// so an API must never run with an older tool list in the worker.
+func TestACPNeedsAProxyWithTheSameToolList(t *testing.T) {
+	const bot = "029e8140-ccde-47d0-922e-e5502c12e663"
+	for _, tc := range []struct {
+		name, imageTools string
+		native, accepted bool
+	}{
+		{"current tools", computermcp.ToolsVersion, true, true},
+		{"older tools", "v1", true, false},
+		{"no tools label", "", true, false},
+		{"desktop bot with older tools", "v1", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = fmt.Fprintf(w, `{"Id":"sha256:image","Config":{"Labels":{%q:%q,"botbox.agy_acp_tools":%q}}}`, proxyIngressLabel, proxyIngressVersion, tc.imageTools)
+			}))
+			defer daemon.Close()
+			d, err := NewDriver(Options{BaseURL: daemon.URL, Proxy: &ProxyOptions{Image: "egress:dev", DatabaseURL: "postgres://fixture/botbox", KeySpec: "fixture-key"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			id, err := d.proxyIngressImage(t.Context(), tc.native)
+			if (err == nil) != tc.accepted || (err == nil && id != "sha256:image") {
+				t.Fatalf("image = %q %v, want accepted %v", id, err, tc.accepted)
+			}
+			if err != nil && !strings.Contains(err.Error(), "requires an ACP rebuild") {
+				t.Fatalf("error does not say what to do: %v", err)
+			}
+		})
+	}
+
+	// A running worker from before the update must not be reused.
+	d := &Driver{proxy: &ProxyOptions{DatabaseURL: "postgres://fixture/botbox", KeySpec: "fixture-key"}}
+	current := append(d.workerServiceEnv("workspace", bot), "EGRESS_PROXY_AGY_ACP=true", "EGRESS_PROXY_AGY_ACP_TOOLS="+computermcp.ToolsVersion)
+	old := append(d.workerServiceEnv("workspace", bot), "EGRESS_PROXY_AGY_ACP=true", "EGRESS_PROXY_AGY_ACP_TOOLS=v1")
+	if !workerSettingsMatch(current, current) || workerSettingsMatch(old, current) {
+		t.Fatal("a worker with an older tool list counts as current")
 	}
 }

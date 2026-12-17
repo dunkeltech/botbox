@@ -369,8 +369,12 @@ tools `knowledge_search`, `knowledge_read` and `knowledge_suggest` on the
 
 Rebuild `make proxy-image` after updating. Existing egress workers are replaced
 when their bot computer or the API starts. Until then, bots do not have the new
-tools. The sandbox image does not change. Bots that use agy with Google sign-in get the
-entries that are always in context, but cannot call the tools.
+tools. The sandbox image does not change.
+
+Bots that use agy with Google sign-in get the same tools from the
+`botbox-computer` MCP server. They need the API and the proxy image from the same
+release: with an older proxy image, their turns end with an error until you
+rebuild it.
 
 To check the setup, ask a bot in a group chat to remember something for everyone.
 A card with the suggestion appears below its reply. Approve it, then ask another
