@@ -13,6 +13,7 @@ const (
 	SectionTeamGuidance     = "team_guidance"
 	SectionAskBefore        = "ask_before"
 	SectionMemory           = "memory"
+	SectionKnowledge        = "knowledge"
 	SectionChatInstructions = "chat_instructions"
 	SectionGroupHeader      = "group_header"
 	SectionGroupSummary     = "group_summary"

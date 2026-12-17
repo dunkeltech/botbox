@@ -25,6 +25,7 @@ import (
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/groups"
 	"github.com/dunkeltech/botbox/backend/internal/guardrails"
+	"github.com/dunkeltech/botbox/backend/internal/knowledge"
 	"github.com/dunkeltech/botbox/backend/internal/llmendpoints"
 	"github.com/dunkeltech/botbox/backend/internal/mcpproxy"
 	"github.com/dunkeltech/botbox/backend/internal/memory"
@@ -368,7 +369,7 @@ func databaseHandlerWithLifecycle(
 		LLM:                llm,
 		MCP:                mcpSvc.Handler(workspace, bot),
 		TeamMCP:            mcpproxy.TeamHandler(groups.TeamTools{Pool: pool, Signal: signal}, workspace, bot),
-		MemoryMCP:          mcpproxy.MemoryHandler(memory.Service{Pool: pool, Ring: ring, Signal: signal}, workspace, bot),
+		MemoryMCP:          mcpproxy.MemoryHandler(memory.Service{Pool: pool, Ring: ring, Signal: signal}, knowledge.Service{Pool: pool, Ring: ring, Signal: signal}, workspace, bot),
 		ChatAttachments:    mcpproxy.AttachmentHandler(pool, workspace, bot),
 		AuthMode: func(ctx context.Context) (string, error) {
 			return llmproxy.AuthMode(ctx, resolve, bot.String(), llmproxy.ProviderAnthropic)

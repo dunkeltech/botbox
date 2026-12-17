@@ -27,6 +27,7 @@ var promptSectionKeys = map[string]bool{
 	contextprofile.SectionTeamGuidance:     true,
 	contextprofile.SectionAskBefore:        true,
 	contextprofile.SectionMemory:           true,
+	contextprofile.SectionKnowledge:        true,
 	contextprofile.SectionChatInstructions: true,
 	contextprofile.SectionGroupHeader:      true,
 	contextprofile.SectionGroupSummary:     true,

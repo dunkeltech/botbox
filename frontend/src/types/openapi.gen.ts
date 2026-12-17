@@ -2349,6 +2349,7 @@ export interface components {
         | 'team_guidance'
         | 'ask_before'
         | 'memory'
+        | 'knowledge'
         | 'chat_instructions'
         | 'group_header'
         | 'group_summary'

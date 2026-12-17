@@ -4286,7 +4286,7 @@ components:
       type: object
       required: [section, bytes, tokens]
       properties:
-        section: {type: string, enum: [identity, desktop_guidance, mcp_tools, team_guidance, ask_before, memory, chat_instructions, group_header, group_summary, group_messages, group_guidance, thread_history, message, continuation]}
+        section: {type: string, enum: [identity, desktop_guidance, mcp_tools, team_guidance, ask_before, memory, knowledge, chat_instructions, group_header, group_summary, group_messages, group_guidance, thread_history, message, continuation]}
         bytes: {type: integer, format: int64}
         tokens: {type: integer, format: int64}
     ChatConversation:

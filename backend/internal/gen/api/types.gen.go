@@ -465,6 +465,7 @@ const (
 	ContextUsagePromptSectionSectionGroupMessages    ContextUsagePromptSectionSection = "group_messages"
 	ContextUsagePromptSectionSectionGroupSummary     ContextUsagePromptSectionSection = "group_summary"
 	ContextUsagePromptSectionSectionIdentity         ContextUsagePromptSectionSection = "identity"
+	ContextUsagePromptSectionSectionKnowledge        ContextUsagePromptSectionSection = "knowledge"
 	ContextUsagePromptSectionSectionMcpTools         ContextUsagePromptSectionSection = "mcp_tools"
 	ContextUsagePromptSectionSectionMemory           ContextUsagePromptSectionSection = "memory"
 	ContextUsagePromptSectionSectionMessage          ContextUsagePromptSectionSection = "message"
@@ -492,6 +493,8 @@ func (e ContextUsagePromptSectionSection) Valid() bool {
 	case ContextUsagePromptSectionSectionGroupSummary:
 		return true
 	case ContextUsagePromptSectionSectionIdentity:
+		return true
+	case ContextUsagePromptSectionSectionKnowledge:
 		return true
 	case ContextUsagePromptSectionSectionMcpTools:
 		return true

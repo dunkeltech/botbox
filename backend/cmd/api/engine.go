@@ -333,6 +333,9 @@ func cliTurnPromptParts(s engine.Session, external string, guidance ...promptPar
 	if s.MemoryPrompt != "" {
 		parts = append(parts, promptPart{contextprofile.SectionMemory, "\n" + s.MemoryPrompt})
 	}
+	if s.KnowledgePrompt != "" {
+		parts = append(parts, promptPart{contextprofile.SectionKnowledge, "\n" + s.KnowledgePrompt})
+	}
 
 	var chat []promptPart
 	if s.ChatInstructions != nil {

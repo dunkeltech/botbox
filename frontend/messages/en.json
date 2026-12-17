@@ -1742,6 +1742,7 @@
         "team_guidance": "Team tool guidance",
         "ask_before": "Ask-before rules",
         "memory": "Knowledge base",
+        "knowledge": "Workspace knowledge",
         "chat_instructions": "Chat instructions",
         "group_header": "Group roster and rules",
         "group_summary": "Earlier group summary",

@@ -13,12 +13,14 @@ import (
 
 	"github.com/dunkeltech/botbox/backend/internal/approvals"
 	"github.com/dunkeltech/botbox/backend/internal/authbroker"
+	"github.com/dunkeltech/botbox/backend/internal/bots"
 	"github.com/dunkeltech/botbox/backend/internal/chatattachments"
 	"github.com/dunkeltech/botbox/backend/internal/compute"
 	"github.com/dunkeltech/botbox/backend/internal/events"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/gitdiff"
 	"github.com/dunkeltech/botbox/backend/internal/groups"
+	"github.com/dunkeltech/botbox/backend/internal/knowledge"
 	"github.com/dunkeltech/botbox/backend/internal/memory"
 	"github.com/dunkeltech/botbox/backend/internal/notify"
 	"github.com/dunkeltech/botbox/backend/internal/observability"
@@ -74,6 +76,9 @@ type Session struct {
 	ContinuationPrompt string
 	// MemoryPrompt injects always-in-context knowledge base entries and tool guidance.
 	MemoryPrompt string
+	// KnowledgePrompt explains the shared workspace knowledge base and holds its
+	// always-in-context entries (ADR-0068).
+	KnowledgePrompt string
 	// ChatInstructions holds the current private-chat guidance, including an explicit clear.
 	ChatInstructions *string
 	// TeamTool is bound to the active turn. Group coordination requires a group.
@@ -343,6 +348,12 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 		session.MemoryPrompt = memPrompt
 	} else {
 		return memErr
+	}
+	// The native ACP runner offers only an inspected list of computer tools.
+	// Until that list has the knowledge tools, its prompt must not mention them.
+	knowledgeTools := bot.LlmProvider != bots.AgyACPProvider
+	if session.KnowledgePrompt, err = (knowledge.Service{Pool: w.Pool, Now: w.now}).PromptSection(runCtx, session.WorkspaceID, session.TurnID, knowledgeTools); err != nil {
+		return err
 	}
 	memScope := memory.ToolScope{WorkspaceID: session.WorkspaceID, BotID: session.BotID, TurnID: session.TurnID}
 	session.MemoryTool = func(ctx context.Context, name string, args json.RawMessage) (string, error) {

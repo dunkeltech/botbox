@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/dunkeltech/botbox/backend/internal/knowledge"
 	"github.com/dunkeltech/botbox/backend/internal/mcpproxy"
 	"github.com/dunkeltech/botbox/backend/internal/memory"
 	"github.com/google/uuid"
@@ -17,7 +19,7 @@ import (
 func TestMemoryHandlerProtocolAndTurnIDValidation(t *testing.T) {
 	t.Parallel()
 
-	handler := mcpproxy.MemoryHandler(memory.Service{}, uuid.New(), uuid.New())
+	handler := mcpproxy.MemoryHandler(memory.Service{}, knowledge.Service{}, uuid.New(), uuid.New())
 
 	t.Run("rejects non-POST", func(t *testing.T) {
 		t.Parallel()
@@ -58,8 +60,14 @@ func TestMemoryHandlerProtocolAndTurnIDValidation(t *testing.T) {
 			}
 			if method == "tools/list" {
 				tools, _ := resp.Result["tools"].([]any)
-				if len(tools) != 4 {
-					t.Fatalf("tools/list count = %d, want 4", len(tools))
+				var names []string
+				for _, tool := range tools {
+					names = append(names, tool.(map[string]any)["name"].(string))
+				}
+				// No tool may approve, edit or delete shared knowledge (ADR-0068).
+				want := "memory_save,memory_search,memory_update,memory_delete,knowledge_search,knowledge_read,knowledge_suggest"
+				if got := strings.Join(names, ","); got != want {
+					t.Fatalf("tools/list = %s, want %s", got, want)
 				}
 			}
 		}
