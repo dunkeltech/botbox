@@ -12,6 +12,7 @@ import (
 	"github.com/dunkeltech/botbox/backend/internal/compute"
 	"github.com/dunkeltech/botbox/backend/internal/gen/api"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
+	"github.com/dunkeltech/botbox/backend/internal/roletemplates"
 	"github.com/dunkeltech/botbox/backend/internal/workspaces"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -202,14 +203,6 @@ func (s *server) handleCreateBot(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "name must be 1..100 characters")
 		return
 	}
-	desc := ""
-	if req.Description != nil {
-		if len(*req.Description) > 4000 {
-			writeError(w, s.logger, http.StatusBadRequest, "validation_error", "description must be at most 4000 characters")
-			return
-		}
-		desc = strings.TrimSpace(*req.Description)
-	}
 	if err := bots.ValidateAvatarSeed(req.AvatarSeed); err != nil {
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", err.Error())
 		return
@@ -288,11 +281,19 @@ func (s *server) handleCreateBot(w http.ResponseWriter, r *http.Request) {
 	defer rollbackTx(r.Context(), tx)
 
 	txq := s.queries.WithTx(tx)
+	role, ok := s.resolveBotRole(w, r, txq, fromPGUUID(wsRow.ID), botRoleRequest{
+		description: req.Description, templateID: req.RoleTemplateId, addition: req.RoleAddition,
+	}, botRole{})
+	if !ok {
+		return
+	}
 	botRow, err := txq.CreateBot(r.Context(), db.CreateBotParams{
 		WorkspaceID:        wsRow.ID,
 		OwnerUserID:        toPGUUID(claims.Subject),
 		Name:               name,
-		Description:        desc,
+		Description:        role.description,
+		RoleTemplateID:     role.templateID,
+		RoleAddition:       role.addition,
 		AvatarSeed:         req.AvatarSeed,
 		LlmMode:            string(req.LlmMode),
 		LlmProvider:        provider,
@@ -431,6 +432,13 @@ func (s *server) handleUpdateBot(w http.ResponseWriter, r *http.Request) {
 	defer rollbackTx(r.Context(), tx)
 
 	txq := s.queries.WithTx(tx)
+	if req.RoleTemplateId != nil || req.RoleAddition != nil {
+		// This lock must come before the bot lock, see roletemplates.Lock.
+		if err := roletemplates.Lock(r.Context(), txq, fromPGUUID(wsRow.ID)); err != nil {
+			s.writeRoleTemplateError(w, err)
+			return
+		}
+	}
 	existing, err := txq.LockBotByWorkspaceAndID(r.Context(), db.LockBotByWorkspaceAndIDParams{
 		WorkspaceID: wsRow.ID,
 		ID:          toPGUUID(botID),
@@ -473,6 +481,8 @@ func (s *server) handleUpdateBot(w http.ResponseWriter, r *http.Request) {
 		ID:                 existing.ID,
 		Name:               existing.Name,
 		Description:        existing.Description,
+		RoleTemplateID:     existing.RoleTemplateID,
+		RoleAddition:       existing.RoleAddition,
 		AvatarSeed:         existing.AvatarSeed,
 		LlmMode:            existing.LlmMode,
 		LlmProvider:        existing.LlmProvider,
@@ -497,13 +507,14 @@ func (s *server) handleUpdateBot(w http.ResponseWriter, r *http.Request) {
 		}
 		params.Name = name
 	}
-	if req.Description != nil {
-		if len(*req.Description) > 4000 {
-			writeError(w, s.logger, http.StatusBadRequest, "validation_error", "description must be at most 4000 characters")
-			return
-		}
-		params.Description = strings.TrimSpace(*req.Description)
+	role, ok := s.resolveBotRole(w, r, txq, fromPGUUID(wsRow.ID), botRoleRequest{
+		description: req.Description, templateID: req.RoleTemplateId, addition: req.RoleAddition,
+		clear: req.ClearRoleTemplate != nil && *req.ClearRoleTemplate,
+	}, botRole{description: existing.Description, templateID: existing.RoleTemplateID, addition: existing.RoleAddition})
+	if !ok {
+		return
 	}
+	params.Description, params.RoleTemplateID, params.RoleAddition = role.description, role.templateID, role.addition
 	if req.AvatarSeed != nil {
 		if err := bots.ValidateAvatarSeed(*req.AvatarSeed); err != nil {
 			writeError(w, s.logger, http.StatusBadRequest, "validation_error", err.Error())

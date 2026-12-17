@@ -1694,6 +1694,65 @@ export interface paths {
     patch: operations['updateBotMemory'];
     trace?: never;
   };
+  '/api/workspaces/{workspaceID}/role-templates': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    get: operations['listRoleTemplates'];
+    put?: never;
+    post: operations['createRoleTemplate'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/role-templates/{templateID}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        templateID: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** @description Deletes the template. Its bots keep the text as their own role. */
+    delete: operations['deleteRoleTemplate'];
+    options?: never;
+    head?: never;
+    /** @description Changes the template and the role of every bot that uses it, from the bot's next turn. */
+    patch: operations['updateRoleTemplate'];
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/role-templates/{templateID}/assignments': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        templateID: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Gives the template to bots or takes it away. The caller must be allowed to manage every named bot, otherwise nothing changes. */
+    post: operations['assignRoleTemplate'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/workspaces/{workspaceID}/knowledge': {
     parameters: {
       query?: never;
@@ -3040,7 +3099,15 @@ export interface components {
       /** Format: uuid */
       ownerUserId?: string | null;
       name: string;
+      /** @description Complete role of the bot. With a role template it contains the template and the addition. */
       description: string;
+      /**
+       * Format: uuid
+       * @description Role template that this bot follows. Absent when the bot has its own role text.
+       */
+      roleTemplateId?: string;
+      /** @description Text that only this bot adds to its role template. */
+      roleAddition?: string;
       avatarSeed: string;
       llmMode: components['schemas']['LlmMode'];
       /** @description Selects the sandbox CLI. OpenRouter uses Pi, openai-compatible uses Pi with a workspace LLM endpoint, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing. */
@@ -3172,7 +3239,15 @@ export interface components {
     };
     CreateBotRequest: {
       name: string;
+      /** @description The bot's own role text, at most 4000 characters. */
       description?: string;
+      /**
+       * Format: uuid
+       * @description Role template of the workspace. The bot follows its changes. Cannot be combined with description.
+       */
+      roleTemplateId?: string;
+      /** @description Text that only this bot adds to its role template. Needs a template. Template and addition together are limited to 4000 characters. */
+      roleAddition?: string;
       avatarSeed: string;
       llmMode: components['schemas']['LlmMode'];
       /** @description Selects the sandbox CLI. OpenRouter uses Pi, openai-compatible uses Pi with a workspace LLM endpoint, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing. */
@@ -3202,7 +3277,17 @@ export interface components {
     };
     UpdateBotRequest: {
       name?: string;
+      /** @description The bot's own role text, at most 4000 characters. A bot with a role template needs clearRoleTemplate as well. */
       description?: string;
+      /**
+       * Format: uuid
+       * @description Role template of the workspace. The bot follows its changes. Cannot be combined with description.
+       */
+      roleTemplateId?: string;
+      /** @description Text that only this bot adds to its role template. Needs a template. Template and addition together are limited to 4000 characters. */
+      roleAddition?: string;
+      /** @description Detaches the bot from its role template. It keeps the complete role as its own text unless description is set. Cannot be combined with roleTemplateId or roleAddition. */
+      clearRoleTemplate?: boolean;
       avatarSeed?: string;
       llmMode?: components['schemas']['LlmMode'];
       /** @description Selects the sandbox CLI. OpenRouter uses Pi, openai-compatible uses Pi with a workspace LLM endpoint, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing. */
@@ -3636,6 +3721,50 @@ export interface components {
     };
     UpdateBotMemoryPolicyRequest: {
       autoSave: boolean;
+    };
+    RoleTemplateBot: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      avatarSeed: string;
+      /** @description Text that only this bot adds to the template. */
+      roleAddition: string;
+    };
+    RoleTemplate: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      content: string;
+      /** Format: int32 */
+      version: number;
+      /** Format: date-time */
+      updatedAt: string;
+      /** @description Absent when the last editor left the workspace. */
+      updatedByName?: string;
+      bots: components['schemas']['RoleTemplateBot'][];
+    };
+    RoleTemplateList: {
+      templates: components['schemas']['RoleTemplate'][];
+    };
+    CreateRoleTemplateRequest: {
+      name: string;
+      content: string;
+    };
+    UpdateRoleTemplateRequest: {
+      /**
+       * Format: int32
+       * @description Version that the caller edited.
+       */
+      version: number;
+      name: string;
+      content: string;
+    };
+    /** @description Names 1 to 200 bots in total. */
+    AssignRoleTemplateRequest: {
+      /** @description Replaces their current role text. Additions are kept. */
+      assign?: string[];
+      /** @description These bots have no role afterwards. */
+      unassign?: string[];
     };
     /** @description The name is missing for a deleted bot and for a person who left the workspace. */
     KnowledgeAuthor: {
@@ -11414,6 +11543,316 @@ export interface operations {
         };
       };
       /** @description Always-in-context budget exceeded */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  listRoleTemplates: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Role templates of the workspace and the bots that use them */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RoleTemplateList'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  createRoleTemplate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CreateRoleTemplateRequest'];
+      };
+    };
+    responses: {
+      /** @description Template created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RoleTemplate'];
+        };
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Name already used or limit reached */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  deleteRoleTemplate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        templateID: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Template deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  updateRoleTemplate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        templateID: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UpdateRoleTemplateRequest'];
+      };
+    };
+    responses: {
+      /** @description Template and its bots updated */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RoleTemplate'];
+        };
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Version conflict, name already used, or a bot role would be too long */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  assignRoleTemplate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        templateID: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AssignRoleTemplateRequest'];
+      };
+    };
+    responses: {
+      /** @description Assignment saved */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description The template and the addition of a bot are too long together */
       409: {
         headers: {
           [name: string]: unknown;

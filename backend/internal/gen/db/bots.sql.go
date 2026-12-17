@@ -30,12 +30,15 @@ INSERT INTO bots (
     llm_context_window,
     llm_image_input,
     summary_model,
-    summary_effort
+    summary_effort,
+    role_template_id,
+    role_addition
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12::integer, 10), COALESCE($13::jsonb, '[]'::jsonb),
     $14::uuid, $15::integer, $16::boolean,
-    $17::text, $18::text)
-RETURNING id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project, llm_endpoint_id, llm_context_window, llm_image_input, summary_model, summary_effort
+    $17::text, $18::text,
+    $19::uuid, $20::text)
+RETURNING id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project, llm_endpoint_id, llm_context_window, llm_image_input, summary_model, summary_effort, role_template_id, role_addition
 `
 
 type CreateBotParams struct {
@@ -57,6 +60,8 @@ type CreateBotParams struct {
 	LlmImageInput      bool        `json:"llm_image_input"`
 	SummaryModel       pgtype.Text `json:"summary_model"`
 	SummaryEffort      pgtype.Text `json:"summary_effort"`
+	RoleTemplateID     pgtype.UUID `json:"role_template_id"`
+	RoleAddition       string      `json:"role_addition"`
 }
 
 func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, error) {
@@ -79,6 +84,8 @@ func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, erro
 		arg.LlmImageInput,
 		arg.SummaryModel,
 		arg.SummaryEffort,
+		arg.RoleTemplateID,
+		arg.RoleAddition,
 	)
 	var i Bot
 	err := row.Scan(
@@ -104,6 +111,8 @@ func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, erro
 		&i.LlmImageInput,
 		&i.SummaryModel,
 		&i.SummaryEffort,
+		&i.RoleTemplateID,
+		&i.RoleAddition,
 	)
 	return i, err
 }
@@ -127,7 +136,7 @@ func (q *Queries) DeleteBotByWorkspaceAndID(ctx context.Context, arg DeleteBotBy
 }
 
 const getBotByWorkspaceAndID = `-- name: GetBotByWorkspaceAndID :one
-SELECT id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project, llm_endpoint_id, llm_context_window, llm_image_input, summary_model, summary_effort
+SELECT id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project, llm_endpoint_id, llm_context_window, llm_image_input, summary_model, summary_effort, role_template_id, role_addition
 FROM bots
 WHERE workspace_id = $1 AND id = $2
 `
@@ -163,12 +172,14 @@ func (q *Queries) GetBotByWorkspaceAndID(ctx context.Context, arg GetBotByWorksp
 		&i.LlmImageInput,
 		&i.SummaryModel,
 		&i.SummaryEffort,
+		&i.RoleTemplateID,
+		&i.RoleAddition,
 	)
 	return i, err
 }
 
 const listBotsByWorkspace = `-- name: ListBotsByWorkspace :many
-SELECT id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project, llm_endpoint_id, llm_context_window, llm_image_input, summary_model, summary_effort
+SELECT id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project, llm_endpoint_id, llm_context_window, llm_image_input, summary_model, summary_effort, role_template_id, role_addition
 FROM bots
 WHERE workspace_id = $1
 ORDER BY created_at ASC, name ASC
@@ -206,6 +217,8 @@ func (q *Queries) ListBotsByWorkspace(ctx context.Context, workspaceID pgtype.UU
 			&i.LlmImageInput,
 			&i.SummaryModel,
 			&i.SummaryEffort,
+			&i.RoleTemplateID,
+			&i.RoleAddition,
 		); err != nil {
 			return nil, err
 		}
@@ -218,7 +231,7 @@ func (q *Queries) ListBotsByWorkspace(ctx context.Context, workspaceID pgtype.UU
 }
 
 const lockBotByWorkspaceAndID = `-- name: LockBotByWorkspaceAndID :one
-SELECT id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project, llm_endpoint_id, llm_context_window, llm_image_input, summary_model, summary_effort
+SELECT id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project, llm_endpoint_id, llm_context_window, llm_image_input, summary_model, summary_effort, role_template_id, role_addition
 FROM bots
 WHERE workspace_id = $1 AND id = $2
 FOR NO KEY UPDATE
@@ -255,6 +268,8 @@ func (q *Queries) LockBotByWorkspaceAndID(ctx context.Context, arg LockBotByWork
 		&i.LlmImageInput,
 		&i.SummaryModel,
 		&i.SummaryEffort,
+		&i.RoleTemplateID,
+		&i.RoleAddition,
 	)
 	return i, err
 }
@@ -277,9 +292,11 @@ SET name = $3,
     llm_image_input = $16::boolean,
     summary_model = $17::text,
     summary_effort = $18::text,
+    role_template_id = $19::uuid,
+    role_addition = $20::text,
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2
-RETURNING id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project, llm_endpoint_id, llm_context_window, llm_image_input, summary_model, summary_effort
+RETURNING id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project, llm_endpoint_id, llm_context_window, llm_image_input, summary_model, summary_effort, role_template_id, role_addition
 `
 
 type UpdateBotByWorkspaceAndIDParams struct {
@@ -301,6 +318,8 @@ type UpdateBotByWorkspaceAndIDParams struct {
 	LlmImageInput      bool        `json:"llm_image_input"`
 	SummaryModel       pgtype.Text `json:"summary_model"`
 	SummaryEffort      pgtype.Text `json:"summary_effort"`
+	RoleTemplateID     pgtype.UUID `json:"role_template_id"`
+	RoleAddition       string      `json:"role_addition"`
 }
 
 func (q *Queries) UpdateBotByWorkspaceAndID(ctx context.Context, arg UpdateBotByWorkspaceAndIDParams) (Bot, error) {
@@ -323,6 +342,8 @@ func (q *Queries) UpdateBotByWorkspaceAndID(ctx context.Context, arg UpdateBotBy
 		arg.LlmImageInput,
 		arg.SummaryModel,
 		arg.SummaryEffort,
+		arg.RoleTemplateID,
+		arg.RoleAddition,
 	)
 	var i Bot
 	err := row.Scan(
@@ -348,6 +369,8 @@ func (q *Queries) UpdateBotByWorkspaceAndID(ctx context.Context, arg UpdateBotBy
 		&i.LlmImageInput,
 		&i.SummaryModel,
 		&i.SummaryEffort,
+		&i.RoleTemplateID,
+		&i.RoleAddition,
 	)
 	return i, err
 }

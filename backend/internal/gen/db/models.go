@@ -58,6 +58,8 @@ type Bot struct {
 	LlmImageInput      bool               `json:"llm_image_input"`
 	SummaryModel       pgtype.Text        `json:"summary_model"`
 	SummaryEffort      pgtype.Text        `json:"summary_effort"`
+	RoleTemplateID     pgtype.UUID        `json:"role_template_id"`
+	RoleAddition       string             `json:"role_addition"`
 }
 
 type BotConversationSummary struct {
@@ -671,6 +673,17 @@ type RefreshToken struct {
 type RefreshTokenFamily struct {
 	ID        pgtype.UUID        `json:"id"`
 	RevokedAt pgtype.Timestamptz `json:"revoked_at"`
+}
+
+type RoleTemplate struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	Name            string             `json:"name"`
+	Content         string             `json:"content"`
+	Version         int32              `json:"version"`
+	UpdatedByUserID pgtype.UUID        `json:"updated_by_user_id"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 }
 
 type SandboxHttpGrant struct {

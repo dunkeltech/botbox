@@ -46,6 +46,10 @@ const (
 	// policy, and deleting entries of others. An always entry works like an
 	// instruction to every bot, and members manage only their own (ADR-0068).
 	ActionManageKnowledge Action = "manage_knowledge"
+	// ActionManageRoleTemplates allows creating, changing, and deleting role
+	// templates. A change reaches every bot with the template, also bots of
+	// other people, and members manage only their own (ADR-0069).
+	ActionManageRoleTemplates Action = "manage_role_templates"
 	// ActionViewAuditLog allows reading workspace security and operational audit logs.
 	ActionViewAuditLog Action = "view_audit_log"
 	// ActionManageMembers allows changing or removing workspace memberships.
@@ -94,7 +98,7 @@ func Can(role Role, action Action, isBotOwner bool) bool {
 		return true
 	case ActionManageWorkspace:
 		return role == RoleOwner
-	case ActionManageMembers, ActionManageInvitations, ActionManageGitLabInstances, ActionManageGiteaInstances, ActionManageMCPServers, ActionManageLLMEndpoints, ActionManageGuardrails, ActionManageSandboxGrants, ActionManageKnowledge, ActionViewAuditLog:
+	case ActionManageMembers, ActionManageInvitations, ActionManageGitLabInstances, ActionManageGiteaInstances, ActionManageMCPServers, ActionManageLLMEndpoints, ActionManageGuardrails, ActionManageSandboxGrants, ActionManageKnowledge, ActionManageRoleTemplates, ActionViewAuditLog:
 		return role == RoleOwner || role == RoleAdmin
 	case ActionCreateBot, ActionFulfillSecretRequest, ActionWriteKnowledge:
 		return role == RoleOwner || role == RoleAdmin || role == RoleMember

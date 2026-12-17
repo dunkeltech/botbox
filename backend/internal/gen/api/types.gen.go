@@ -1808,6 +1808,15 @@ type AskBeforeRule struct {
 // AskBeforeRuleKind defines model for AskBeforeRule.Kind.
 type AskBeforeRuleKind string
 
+// AssignRoleTemplateRequest Names 1 to 200 bots in total.
+type AssignRoleTemplateRequest struct {
+	// Assign Replaces their current role text. Additions are kept.
+	Assign *[]openapi_types.UUID `json:"assign,omitempty"`
+
+	// Unassign These bots have no role afterwards.
+	Unassign *[]openapi_types.UUID `json:"unassign,omitempty"`
+}
+
 // AuditLogEntry defines model for AuditLogEntry.
 type AuditLogEntry struct {
 	Action           string                 `json:"action"`
@@ -1843,11 +1852,13 @@ type AvatarMood string
 
 // Bot defines model for Bot.
 type Bot struct {
-	AskBefore   *[]AskBeforeRule `json:"askBefore,omitempty"`
-	AvatarSeed  string           `json:"avatarSeed"`
-	CreatedAt   time.Time        `json:"createdAt"`
-	Description string           `json:"description"`
-	DriverType  DriverType       `json:"driverType"`
+	AskBefore  *[]AskBeforeRule `json:"askBefore,omitempty"`
+	AvatarSeed string           `json:"avatarSeed"`
+	CreatedAt  time.Time        `json:"createdAt"`
+
+	// Description Complete role of the bot. With a role template it contains the template and the addition.
+	Description string     `json:"description"`
+	DriverType  DriverType `json:"driverType"`
 
 	// GoogleCloudProject Google Cloud project ID used when llmProvider is google-cloud.
 	GoogleCloudProject *string            `json:"googleCloudProject,omitempty"`
@@ -1871,7 +1882,13 @@ type Bot struct {
 	Name              string              `json:"name"`
 	OwnerUserId       *openapi_types.UUID `json:"ownerUserId,omitempty"`
 	ReplyLanguage     string              `json:"replyLanguage"`
-	Status            BotStatus           `json:"status"`
+
+	// RoleAddition Text that only this bot adds to its role template.
+	RoleAddition *string `json:"roleAddition,omitempty"`
+
+	// RoleTemplateId Role template that this bot follows. Absent when the bot has its own role text.
+	RoleTemplateId *openapi_types.UUID `json:"roleTemplateId,omitempty"`
+	Status         BotStatus           `json:"status"`
 
 	// SummaryEffort Reasoning effort for summary runs. default sets no effort, so the CLI's default applies. google-acp and openai-compatible accept only default.
 	SummaryEffort *SummaryEffort `json:"summaryEffort,omitempty"`
@@ -2390,10 +2407,12 @@ type CreateBotMemoryRequest struct {
 
 // CreateBotRequest defines model for CreateBotRequest.
 type CreateBotRequest struct {
-	AskBefore   *[]AskBeforeRule `json:"askBefore,omitempty"`
-	AvatarSeed  string           `json:"avatarSeed"`
-	Description *string          `json:"description,omitempty"`
-	DriverType  *DriverType      `json:"driverType,omitempty"`
+	AskBefore  *[]AskBeforeRule `json:"askBefore,omitempty"`
+	AvatarSeed string           `json:"avatarSeed"`
+
+	// Description The bot's own role text, at most 4000 characters.
+	Description *string     `json:"description,omitempty"`
+	DriverType  *DriverType `json:"driverType,omitempty"`
 
 	// GoogleCloudProject Google Cloud project ID used when llmProvider is google-cloud.
 	GoogleCloudProject *string `json:"googleCloudProject,omitempty"`
@@ -2413,6 +2432,12 @@ type CreateBotRequest struct {
 	LlmProvider   string  `json:"llmProvider"`
 	Name          string  `json:"name"`
 	ReplyLanguage *string `json:"replyLanguage,omitempty"`
+
+	// RoleAddition Text that only this bot adds to its role template. Needs a template. Template and addition together are limited to 4000 characters.
+	RoleAddition *string `json:"roleAddition,omitempty"`
+
+	// RoleTemplateId Role template of the workspace. The bot follows its changes. Cannot be combined with description.
+	RoleTemplateId *openapi_types.UUID `json:"roleTemplateId,omitempty"`
 
 	// SummaryEffort Reasoning effort for summary runs. default sets no effort, so the CLI's default applies. google-acp and openai-compatible accept only default.
 	SummaryEffort *SummaryEffort `json:"summaryEffort,omitempty"`
@@ -2499,6 +2524,12 @@ type CreateMCPServerRequest struct {
 	SecretValue *string                   `json:"secretValue,omitempty"`
 	Slug        string                    `json:"slug"`
 	Tools       *[]MCPToolDefinitionInput `json:"tools,omitempty"`
+}
+
+// CreateRoleTemplateRequest defines model for CreateRoleTemplateRequest.
+type CreateRoleTemplateRequest struct {
+	Content string `json:"content"`
+	Name    string `json:"name"`
 }
 
 // CreateSandboxHTTPGrantRequest defines model for CreateSandboxHTTPGrantRequest.
@@ -3334,6 +3365,34 @@ type RestoreKnowledgeEntryRequest struct {
 	Version int32 `json:"version"`
 }
 
+// RoleTemplate defines model for RoleTemplate.
+type RoleTemplate struct {
+	Bots      []RoleTemplateBot  `json:"bots"`
+	Content   string             `json:"content"`
+	Id        openapi_types.UUID `json:"id"`
+	Name      string             `json:"name"`
+	UpdatedAt time.Time          `json:"updatedAt"`
+
+	// UpdatedByName Absent when the last editor left the workspace.
+	UpdatedByName *string `json:"updatedByName,omitempty"`
+	Version       int32   `json:"version"`
+}
+
+// RoleTemplateBot defines model for RoleTemplateBot.
+type RoleTemplateBot struct {
+	AvatarSeed string             `json:"avatarSeed"`
+	Id         openapi_types.UUID `json:"id"`
+	Name       string             `json:"name"`
+
+	// RoleAddition Text that only this bot adds to the template.
+	RoleAddition string `json:"roleAddition"`
+}
+
+// RoleTemplateList defines model for RoleTemplateList.
+type RoleTemplateList struct {
+	Templates []RoleTemplate `json:"templates"`
+}
+
 // SandboxHTTPGrant defines model for SandboxHTTPGrant.
 type SandboxHTTPGrant struct {
 	CreatedAt                time.Time                `json:"createdAt"`
@@ -3630,9 +3689,14 @@ type UpdateBotRequest struct {
 	AvatarSeed *string          `json:"avatarSeed,omitempty"`
 
 	// ClearLlmEndpoint Stops routing a Claude Code, Codex or agy bot through its AI gateway. Cannot be combined with llmEndpointId; openai-compatible bots always need an endpoint.
-	ClearLlmEndpoint *bool       `json:"clearLlmEndpoint,omitempty"`
-	Description      *string     `json:"description,omitempty"`
-	DriverType       *DriverType `json:"driverType,omitempty"`
+	ClearLlmEndpoint *bool `json:"clearLlmEndpoint,omitempty"`
+
+	// ClearRoleTemplate Detaches the bot from its role template. It keeps the complete role as its own text unless description is set. Cannot be combined with roleTemplateId or roleAddition.
+	ClearRoleTemplate *bool `json:"clearRoleTemplate,omitempty"`
+
+	// Description The bot's own role text, at most 4000 characters. A bot with a role template needs clearRoleTemplate as well.
+	Description *string     `json:"description,omitempty"`
+	DriverType  *DriverType `json:"driverType,omitempty"`
 
 	// GoogleCloudProject Google Cloud project ID used when llmProvider is google-cloud.
 	GoogleCloudProject *string `json:"googleCloudProject,omitempty"`
@@ -3652,6 +3716,12 @@ type UpdateBotRequest struct {
 	LlmProvider   *string `json:"llmProvider,omitempty"`
 	Name          *string `json:"name,omitempty"`
 	ReplyLanguage *string `json:"replyLanguage,omitempty"`
+
+	// RoleAddition Text that only this bot adds to its role template. Needs a template. Template and addition together are limited to 4000 characters.
+	RoleAddition *string `json:"roleAddition,omitempty"`
+
+	// RoleTemplateId Role template of the workspace. The bot follows its changes. Cannot be combined with description.
+	RoleTemplateId *openapi_types.UUID `json:"roleTemplateId,omitempty"`
 
 	// SummaryEffort Reasoning effort for summary runs. default sets no effort, so the CLI's default applies. google-acp and openai-compatible accept only default.
 	SummaryEffort *SummaryEffort `json:"summaryEffort,omitempty"`
@@ -3770,6 +3840,15 @@ type UpdateMCPServerRequest struct {
 type UpdateMemberRoleRequest struct {
 	Role            *WorkspaceRole `json:"role,omitempty"`
 	RoleDescription *string        `json:"roleDescription,omitempty"`
+}
+
+// UpdateRoleTemplateRequest defines model for UpdateRoleTemplateRequest.
+type UpdateRoleTemplateRequest struct {
+	Content string `json:"content"`
+	Name    string `json:"name"`
+
+	// Version Version that the caller edited.
+	Version int32 `json:"version"`
 }
 
 // UpdateSecretRequest defines model for UpdateSecretRequest.
@@ -4242,6 +4321,15 @@ type UpdateWorkspaceMemberRoleJSONRequestBody = UpdateMemberRoleRequest
 
 // SetModelPriceJSONRequestBody defines body for SetModelPrice for application/json ContentType.
 type SetModelPriceJSONRequestBody = ModelPriceRequest
+
+// CreateRoleTemplateJSONRequestBody defines body for CreateRoleTemplate for application/json ContentType.
+type CreateRoleTemplateJSONRequestBody = CreateRoleTemplateRequest
+
+// UpdateRoleTemplateJSONRequestBody defines body for UpdateRoleTemplate for application/json ContentType.
+type UpdateRoleTemplateJSONRequestBody = UpdateRoleTemplateRequest
+
+// AssignRoleTemplateJSONRequestBody defines body for AssignRoleTemplate for application/json ContentType.
+type AssignRoleTemplateJSONRequestBody = AssignRoleTemplateRequest
 
 // CreateSandboxHTTPGrantJSONRequestBody defines body for CreateSandboxHTTPGrant for application/json ContentType.
 type CreateSandboxHTTPGrantJSONRequestBody = CreateSandboxHTTPGrantRequest
