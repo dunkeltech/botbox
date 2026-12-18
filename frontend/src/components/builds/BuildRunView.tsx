@@ -288,6 +288,41 @@ export function BuildRunView({
       </nav>
       <div className="flex flex-wrap items-start gap-5">
         <div className="flex min-w-0 flex-[999_1_600px] flex-col gap-5">
+          {run.parts.length > 0 && selected === run.stepKey ? (
+            <Card className="overflow-hidden p-0">
+              <div className="px-6 pb-4 pt-5">
+                <h2 className="text-[22px] font-black">
+                  {t('parts', { count: run.parts.length })}
+                </h2>
+                <p className="text-[14px] text-muted">{t('partsHelp')}</p>
+              </div>
+              <ul>
+                {run.parts.map((p) => (
+                  <li
+                    key={p.branch}
+                    className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line px-6 py-3.5"
+                  >
+                    <span className="min-w-0 flex-[1_1_260px]">
+                      <strong className="block leading-[1.45]">
+                        {p.title}
+                      </strong>
+                      <span className="text-[14px] text-muted">
+                        {p.botName ?? t('noBotYet')} ·{' '}
+                        <span className="font-mono text-[13px]">
+                          {p.branch}
+                        </span>
+                      </span>
+                    </span>
+                    <span
+                      className={`inline-flex items-center rounded-pill border px-2.5 py-0.5 text-[13px] font-bold ${p.state === 'done' ? 'border-dark bg-dark text-paper' : p.state === 'working' ? 'border-mint-line bg-mint-soft text-green-600' : 'border-line bg-paper-2 text-muted'}`}
+                    >
+                      {t(`partState.${p.state}`)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ) : null}
           <Card className="overflow-hidden p-0">
             <div className="px-6 pb-4 pt-5">
               <h2 className="text-[22px] font-black">

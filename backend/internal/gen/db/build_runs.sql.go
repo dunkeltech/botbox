@@ -600,6 +600,49 @@ func (q *Queries) InsertBuildRunResult(ctx context.Context, arg InsertBuildRunRe
 	return i, err
 }
 
+const insertBuildRunSubtask = `-- name: InsertBuildRunSubtask :one
+INSERT INTO build_run_subtasks (workspace_id, run_id, visit, position, title, instructions, branch)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, workspace_id, run_id, visit, position, title, instructions, branch, bot_id, nudged, created_at
+`
+
+type InsertBuildRunSubtaskParams struct {
+	WorkspaceID  pgtype.UUID `json:"workspace_id"`
+	RunID        pgtype.UUID `json:"run_id"`
+	Visit        int32       `json:"visit"`
+	Position     int32       `json:"position"`
+	Title        string      `json:"title"`
+	Instructions string      `json:"instructions"`
+	Branch       string      `json:"branch"`
+}
+
+func (q *Queries) InsertBuildRunSubtask(ctx context.Context, arg InsertBuildRunSubtaskParams) (BuildRunSubtask, error) {
+	row := q.db.QueryRow(ctx, insertBuildRunSubtask,
+		arg.WorkspaceID,
+		arg.RunID,
+		arg.Visit,
+		arg.Position,
+		arg.Title,
+		arg.Instructions,
+		arg.Branch,
+	)
+	var i BuildRunSubtask
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.RunID,
+		&i.Visit,
+		&i.Position,
+		&i.Title,
+		&i.Instructions,
+		&i.Branch,
+		&i.BotID,
+		&i.Nudged,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const insertBuildRunTurn = `-- name: InsertBuildRunTurn :exec
 INSERT INTO build_run_turns (workspace_id, turn_id, run_id, visit, step_key, bot_id, purpose, subtask_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -1021,6 +1064,49 @@ func (q *Queries) ListBuildRunResults(ctx context.Context, arg ListBuildRunResul
 	return items, nil
 }
 
+const listBuildRunSubtasks = `-- name: ListBuildRunSubtasks :many
+SELECT id, workspace_id, run_id, visit, position, title, instructions, branch, bot_id, nudged, created_at FROM build_run_subtasks
+WHERE workspace_id = $1 AND run_id = $2
+ORDER BY visit, position
+`
+
+type ListBuildRunSubtasksParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	RunID       pgtype.UUID `json:"run_id"`
+}
+
+func (q *Queries) ListBuildRunSubtasks(ctx context.Context, arg ListBuildRunSubtasksParams) ([]BuildRunSubtask, error) {
+	rows, err := q.db.Query(ctx, listBuildRunSubtasks, arg.WorkspaceID, arg.RunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BuildRunSubtask
+	for rows.Next() {
+		var i BuildRunSubtask
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.RunID,
+			&i.Visit,
+			&i.Position,
+			&i.Title,
+			&i.Instructions,
+			&i.Branch,
+			&i.BotID,
+			&i.Nudged,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listBuildRunVisitTurns = `-- name: ListBuildRunVisitTurns :many
 SELECT rt.turn_id, rt.bot_id, rt.purpose, rt.subtask_id, rt.step_key, t.status, t.error_code
 FROM build_run_turns rt
@@ -1275,6 +1361,20 @@ func (q *Queries) MarkBuildRunQuestionsDelivered(ctx context.Context, arg MarkBu
 	return err
 }
 
+const markBuildRunSubtaskNudged = `-- name: MarkBuildRunSubtaskNudged :exec
+UPDATE build_run_subtasks SET nudged = true WHERE workspace_id = $1 AND id = $2
+`
+
+type MarkBuildRunSubtaskNudgedParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) MarkBuildRunSubtaskNudged(ctx context.Context, arg MarkBuildRunSubtaskNudgedParams) error {
+	_, err := q.db.Exec(ctx, markBuildRunSubtaskNudged, arg.WorkspaceID, arg.ID)
+	return err
+}
+
 const saveBuildRun = `-- name: SaveBuildRun :exec
 UPDATE build_runs SET
     status = $3, wait_reason = $4, phase = $5, step_key = $6, visit = $7, attempts = $8, nudged = $9,
@@ -1358,6 +1458,21 @@ type SetBuildRunQuestionMessageParams struct {
 
 func (q *Queries) SetBuildRunQuestionMessage(ctx context.Context, arg SetBuildRunQuestionMessageParams) error {
 	_, err := q.db.Exec(ctx, setBuildRunQuestionMessage, arg.WorkspaceID, arg.ID, arg.MessageID)
+	return err
+}
+
+const setBuildRunSubtaskBot = `-- name: SetBuildRunSubtaskBot :exec
+UPDATE build_run_subtasks SET bot_id = $3 WHERE workspace_id = $1 AND id = $2
+`
+
+type SetBuildRunSubtaskBotParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+	BotID       pgtype.UUID `json:"bot_id"`
+}
+
+func (q *Queries) SetBuildRunSubtaskBot(ctx context.Context, arg SetBuildRunSubtaskBotParams) error {
+	_, err := q.db.Exec(ctx, setBuildRunSubtaskBot, arg.WorkspaceID, arg.ID, arg.BotID)
 	return err
 }
 

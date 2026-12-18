@@ -266,7 +266,11 @@ func (e *Engine) Resume(ctx context.Context, workspaceID, userID, runID uuid.UUI
 			_, _, err := e.startStep(ctx, q, r, step.OnFail, r.Feedback)
 			return err
 		case WaitTurnFailed:
-			_, _, err := e.dispatch(ctx, q, r, "step", uuid.Nil, "")
+			parts, err := e.visitParts(ctx, q, r)
+			if err != nil {
+				return err
+			}
+			_, _, err = e.restart(ctx, q, r, parts)
 			return err
 		}
 		return nil

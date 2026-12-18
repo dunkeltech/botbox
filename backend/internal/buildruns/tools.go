@@ -28,6 +28,7 @@ const (
 	ToolSubmitResult = "submit_step_result"
 	ToolSubmitReview = "submit_review"
 	ToolAskPeople    = "ask_people"
+	ToolAssignParts  = "assign_subtasks"
 )
 
 var (
@@ -37,6 +38,8 @@ var (
 	ErrToolArguments = errors.New("invalid build run tool arguments")
 	// ErrToolLimit means the step used up its questions.
 	ErrToolLimit = errors.New("this step already asked 3 questions; continue with the answers you have")
+	// ErrToolPartsNamed means the lead already split this visit of the step.
+	ErrToolPartsNamed = errors.New("the parts of this step are already named; end your turn")
 	// ErrToolSecret rejects text that holds a credential.
 	ErrToolSecret = errors.New("the text contains a credential or secret value; remove it")
 
@@ -104,7 +107,7 @@ type Tools struct {
 
 // Handles reports whether name is a build run tool.
 func (Tools) Handles(name string) bool {
-	return name == ToolSubmitResult || name == ToolSubmitReview || name == ToolAskPeople
+	return name == ToolSubmitResult || name == ToolSubmitReview || name == ToolAskPeople || name == ToolAssignParts
 }
 
 // Definitions returns the schemas. Each call names its turn.
@@ -143,6 +146,15 @@ func (Tools) Definitions() []groups.TeamToolDefinition {
 			}),
 		},
 		{
+			Name: ToolAssignParts, Description: "Split your build run step into parts that bots build at the same time. Only when your step instructions ask you to split. End your turn after the call.",
+			InputSchema: schema([]string{"parts"}, map[string]any{
+				"parts": map[string]any{"type": "array", "minItems": 1, "maxItems": maxParts, "items": map[string]any{
+					"type": "object", "required": []string{"title", "instructions"}, "additionalProperties": false,
+					"properties": map[string]any{"title": str(200, "Short name of the part."), "instructions": str(4000, "What the bot builds, so that it needs no questions.")},
+				}},
+			}),
+		},
+		{
 			Name: ToolAskPeople, Description: "Ask the people of the build line chat a question that only a person can decide. Only in a build run step. End your turn after the call; you get the answer in a new turn.",
 			InputSchema: schema([]string{"question"}, map[string]any{
 				"question": str(1000, "One clear question."),
@@ -157,7 +169,7 @@ func (Tools) Result(text string, err error) string {
 	if err == nil {
 		return text
 	}
-	for _, safe := range []error{ErrToolUnavailable, ErrToolArguments, ErrToolLimit, ErrToolSecret} {
+	for _, safe := range []error{ErrToolUnavailable, ErrToolArguments, ErrToolLimit, ErrToolPartsNamed, ErrToolSecret} {
 		if errors.Is(err, safe) {
 			return safe.Error()
 		}
@@ -177,6 +189,12 @@ type toolArgs struct {
 	Evidence           []evidence `json:"evidence"`
 	Question           *string    `json:"question"`
 	Options            []string   `json:"options"`
+	Parts              []partArg  `json:"parts"`
+}
+
+type partArg struct {
+	Title        *string `json:"title"`
+	Instructions *string `json:"instructions"`
 }
 
 func text(value *string, limit int, required bool) (string, bool) {
@@ -226,7 +244,13 @@ func (t Tools) Call(ctx context.Context, workspaceID, botID uuid.UUID, name stri
 	}
 	// Only the running turn of the current visit may report, so an old turn
 	// can never pass a later check.
-	if uuid.UUID(rt.BotID.Bytes) != botID || turn.Status != "running" || row.Status != StatusRunning || row.Phase != phaseWork || row.Visit != rt.Visit {
+	working := row.Phase == phaseWork || row.Phase == phaseSplit || row.Phase == phaseIntegrate
+	if uuid.UUID(rt.BotID.Bytes) != botID || turn.Status != "running" || row.Status != StatusRunning || !working || row.Visit != rt.Visit {
+		return "", ErrToolUnavailable
+	}
+	// A part that is still running after the lead started to merge reports
+	// nothing any more.
+	if row.Phase != phaseWork && rt.SubtaskID.Valid {
 		return "", ErrToolUnavailable
 	}
 	r, err := decodeRun(row)
@@ -237,7 +261,15 @@ func (t Tools) Call(ctx context.Context, workspaceID, botID uuid.UUID, name stri
 	var notes []uuid.UUID
 	switch name {
 	case ToolSubmitResult, ToolSubmitReview:
+		if row.Phase == phaseSplit {
+			return "", fmt.Errorf("%w: this step expects assign_subtasks", ErrToolArguments)
+		}
 		out, err = t.report(ctx, q, r, rt, name, args)
+	case ToolAssignParts:
+		if row.Phase != phaseSplit {
+			return "", fmt.Errorf("%w: only the lead splits a step, when its instructions ask for it", ErrToolUnavailable)
+		}
+		out, err = t.assign(ctx, q, r, rt, args)
 	case ToolAskPeople:
 		out, notes, err = t.ask(ctx, q, r, rt, args)
 	default:
@@ -272,7 +304,7 @@ func (t Tools) report(ctx context.Context, q *db.Queries, r *run, rt db.GetBuild
 		return "", fmt.Errorf("%w: this step expects submit_review", ErrToolArguments)
 	}
 	summary, ok := text(args.Summary, 2000, true)
-	if !ok || args.Question != nil || args.Options != nil {
+	if !ok || args.Question != nil || args.Options != nil || args.Parts != nil {
 		return "", ErrToolArguments
 	}
 	p := resultPayload{Summary: summary}
@@ -358,7 +390,7 @@ func (t Tools) report(ctx context.Context, q *db.Queries, r *run, rt db.GetBuild
 
 func (t Tools) ask(ctx context.Context, q *db.Queries, r *run, rt db.GetBuildRunTurnRow, args toolArgs) (string, []uuid.UUID, error) {
 	question, ok := text(args.Question, 1000, true)
-	if !ok || len(args.Options) > 4 || args.Summary != nil || args.MergeRequest != nil || args.CommitSHA != nil || args.Verdict != nil {
+	if !ok || len(args.Options) > 4 || args.Summary != nil || args.MergeRequest != nil || args.CommitSHA != nil || args.Verdict != nil || args.Parts != nil {
 		return "", nil, ErrToolArguments
 	}
 	fields := []string{question}
@@ -407,4 +439,57 @@ func (t Tools) ask(ctx context.Context, q *db.Queries, r *run, rt db.GetBuildRun
 		return "", nil, err
 	}
 	return "The question is posted to the people of the chat. End your turn now. You get the answer in a new turn.", notes, nil
+}
+
+// assign records the parts that the lead named for the current visit.
+func (t Tools) assign(ctx context.Context, q *db.Queries, r *run, rt db.GetBuildRunTurnRow, args toolArgs) (string, error) {
+	if args.Summary != nil || args.Question != nil || args.Options != nil || args.MergeRequest != nil || args.CommitSHA != nil || args.Verdict != nil {
+		return "", ErrToolArguments
+	}
+	e := &Engine{}
+	limit, err := e.partLimit(ctx, q, r)
+	if err != nil {
+		return "", err
+	}
+	if len(args.Parts) < 1 || len(args.Parts) > limit {
+		return "", fmt.Errorf("%w: name 1 to %d parts, one for each bot of the role", ErrToolArguments, limit)
+	}
+	existing, err := e.visitParts(ctx, q, r)
+	if err != nil {
+		return "", err
+	}
+	if len(existing) > 0 {
+		return "", ErrToolPartsNamed
+	}
+	type part struct{ title, instructions string }
+	parts := make([]part, 0, len(args.Parts))
+	var fields []string
+	for _, p := range args.Parts {
+		title, okTitle := text(p.Title, 200, true)
+		instructions, okText := text(p.Instructions, 4000, true)
+		if !okTitle || !okText {
+			return "", ErrToolArguments
+		}
+		parts = append(parts, part{title, instructions})
+		fields = append(fields, title, instructions)
+	}
+	if err := t.guard(ctx, q, uuid.UUID(r.WorkspaceID.Bytes), fields...); err != nil {
+		return "", err
+	}
+	for i, p := range parts {
+		if _, err := q.InsertBuildRunSubtask(ctx, db.InsertBuildRunSubtaskParams{
+			WorkspaceID: r.WorkspaceID, RunID: r.ID, Visit: r.Visit, Position: int32(i), // #nosec G115 -- at most maxParts
+			Title: p.title, Instructions: p.instructions, Branch: partBranch(r.IssueNumber, r.IssueTitle, i),
+		}); err != nil {
+			return "", fmt.Errorf("save part of build run: %w", err)
+		}
+	}
+	lead, err := q.GetBotByWorkspaceAndID(ctx, db.GetBotByWorkspaceAndIDParams{WorkspaceID: r.WorkspaceID, ID: rt.BotID})
+	if err != nil {
+		return "", err
+	}
+	if err := e.event(ctx, q, r, lead.Name, fmt.Sprintf("split %s into %d parts", r.current().Name, len(parts))); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("Saved %d parts. End your turn now. bot.Box gives each part to a bot and asks you to merge them when all are done.", len(parts)), nil
 }

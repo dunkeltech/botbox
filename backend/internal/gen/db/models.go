@@ -368,6 +368,20 @@ type BuildRunSession struct {
 	ExternalSessionID string      `json:"external_session_id"`
 }
 
+type BuildRunSubtask struct {
+	ID           pgtype.UUID        `json:"id"`
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	RunID        pgtype.UUID        `json:"run_id"`
+	Visit        int32              `json:"visit"`
+	Position     int32              `json:"position"`
+	Title        string             `json:"title"`
+	Instructions string             `json:"instructions"`
+	Branch       string             `json:"branch"`
+	BotID        pgtype.UUID        `json:"bot_id"`
+	Nudged       bool               `json:"nudged"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
 type BuildRunTurn struct {
 	WorkspaceID pgtype.UUID `json:"workspace_id"`
 	TurnID      pgtype.UUID `json:"turn_id"`

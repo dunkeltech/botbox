@@ -102,7 +102,8 @@ Roles apply within a single workspace. This table covers common operations.
   admins connect; bots never get it, and the egress proxy refuses merge calls
   of bots in a line. A run takes one issue through the line. bot.Box starts
   each step, checks the gates for the current commit and merges after a person
-  approves. A chat message never passes a gate. Questions and approvals of a
+  approves. A chat message never passes a gate. The lead bot can split a step
+  into parts that several bots build in parallel. Questions and approvals of a
   run are visible to the people of the chat and to owners and admins. See
   [ADR-0070](adr/0070-build-lines.md).
 - People can describe their role and responsibilities under **Workspace

@@ -2864,7 +2864,11 @@
       "pickGate": "Choose a gate",
       "onFailTitle": "If a gate fails",
       "backTo": "Go back to",
-      "attempts": "Attempts, then ask a person"
+      "attempts": "Attempts, then ask a person",
+      "split": "Lead splits the work",
+      "splitWho": "Lead splits, {role} bots build",
+      "splitOn": "{count, plural, one {One {role} bot works} other {Up to # {role} bots work}} in parallel, each on its own branch. The lead merges the parts.",
+      "splitOff": "Off: the next free {role} bot takes the whole step."
     },
     "gates": {
       "criteria_complete": {
@@ -3057,7 +3061,15 @@
       "rulesFixed": "The run follows the rules it started with. Changes to the line apply to the next issue.",
       "bots": "Bots",
       "working": "Working",
-      "idle": "Idle"
+      "idle": "Idle",
+      "parts": "{count, plural, one {One part} other {# parts in parallel}}",
+      "partsHelp": "The lead split this step. When all parts are done, the lead merges them into one merge request.",
+      "noBotYet": "No bot yet",
+      "partState": {
+        "done": "Done",
+        "working": "Working",
+        "waiting": "Waiting"
+      }
     }
   }
 }

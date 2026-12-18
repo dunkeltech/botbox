@@ -35,9 +35,13 @@ func TestNormalizeAcceptsAndTrims(t *testing.T) {
 	d.Roles[0].Name = "  Lead "
 	d.Steps[1].Instructions = "\n Build it. \n"
 	d.Steps[1].Gates[1].Jobs = []string{" test ", "lint"}
+	d.Steps[1].Split = true
 	got, err := d.Normalize()
 	if err != nil {
 		t.Fatalf("Normalize() = %v", err)
+	}
+	if !got.Steps[1].Split {
+		t.Error("Normalize() dropped split")
 	}
 	if got.Roles[0].Name != "Lead" || got.Steps[1].Instructions != "Build it." || got.Steps[1].Gates[1].Jobs[0] != "test" {
 		t.Errorf("Normalize() did not trim: %+v", got)
@@ -94,6 +98,8 @@ func TestNormalizeRejects(t *testing.T) {
 		"review in the merge step":    func(d *Definition) { d.Steps[3].Gates = append(d.Steps[3].Gates, Gate{Type: GateBotReview}) },
 		"evidence by an earlier role": func(d *Definition) { d.Steps[2].Role = "lead" },
 		"evidence without criteria":   func(d *Definition) { d.Steps[0].Gates = d.Steps[0].Gates[1:] },
+		"split review":                func(d *Definition) { d.Steps[2].Split = true },
+		"split merge":                 func(d *Definition) { d.Steps[3].Split = true },
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := feature()

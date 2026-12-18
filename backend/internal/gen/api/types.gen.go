@@ -361,6 +361,27 @@ func (e BuildRunGateViewStatus) Valid() bool {
 	}
 }
 
+// Defines values for BuildRunPartState.
+const (
+	BuildRunPartStateDone    BuildRunPartState = "done"
+	BuildRunPartStateWaiting BuildRunPartState = "waiting"
+	BuildRunPartStateWorking BuildRunPartState = "working"
+)
+
+// Valid indicates whether the value is a known member of the BuildRunPartState enum.
+func (e BuildRunPartState) Valid() bool {
+	switch e {
+	case BuildRunPartStateDone:
+		return true
+	case BuildRunPartStateWaiting:
+		return true
+	case BuildRunPartStateWorking:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BuildRunStatus.
 const (
 	BuildRunStatusCancelled BuildRunStatus = "cancelled"
@@ -2469,6 +2490,9 @@ type BuildLineStep struct {
 
 	// Role Key of the role whose next free bot does the step. Absent for a merge.
 	Role *string `json:"role,omitempty"`
+
+	// Split The lead bot splits the step into parts that bots of the role build in parallel, then merges them. Not for review or merge steps.
+	Split *bool `json:"split,omitempty"`
 }
 
 // BuildLineStepKind A merge is the last step, is done by bot.Box and always needs human_approval.
@@ -2505,11 +2529,14 @@ type BuildRun struct {
 	LineName        string             `json:"lineName"`
 	MergeRequest    *int               `json:"mergeRequest,omitempty"`
 	MergeRequestUrl *string            `json:"mergeRequestUrl,omitempty"`
-	Questions       []BuildRunQuestion `json:"questions"`
-	Results         []BuildRunResult   `json:"results"`
-	SpentMicros     int64              `json:"spentMicros"`
-	StartedAt       *time.Time         `json:"startedAt,omitempty"`
-	Status          BuildRunStatus     `json:"status"`
+
+	// Parts Parts of the current step when the lead split it.
+	Parts       []BuildRunPart     `json:"parts"`
+	Questions   []BuildRunQuestion `json:"questions"`
+	Results     []BuildRunResult   `json:"results"`
+	SpentMicros int64              `json:"spentMicros"`
+	StartedAt   *time.Time         `json:"startedAt,omitempty"`
+	Status      BuildRunStatus     `json:"status"`
 
 	// StepKey Empty while queued.
 	StepKey          string              `json:"stepKey"`
@@ -2566,6 +2593,17 @@ type BuildRunGateViewStatus string
 type BuildRunList struct {
 	Runs []BuildRunSummary `json:"runs"`
 }
+
+// BuildRunPart defines model for BuildRunPart.
+type BuildRunPart struct {
+	BotName *string           `json:"botName,omitempty"`
+	Branch  string            `json:"branch"`
+	State   BuildRunPartState `json:"state"`
+	Title   string            `json:"title"`
+}
+
+// BuildRunPartState defines model for BuildRunPart.State.
+type BuildRunPartState string
 
 // BuildRunQuestion defines model for BuildRunQuestion.
 type BuildRunQuestion struct {

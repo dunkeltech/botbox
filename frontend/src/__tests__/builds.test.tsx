@@ -199,6 +199,7 @@ function run(changes: Partial<BuildRun> = {}): BuildRun {
         createdAt: '2026-12-18T09:03:00Z',
       },
     ],
+    parts: [],
     ...changes,
   };
 }
@@ -609,6 +610,81 @@ describe('build line wizard', () => {
     });
     expect(put?.body).not.toHaveProperty('memberUserIds');
     expect(calls.filter((c) => c.path === '/bots')).toHaveLength(0);
+  });
+});
+
+describe('split steps', () => {
+  it('lets the lead split a step of a role with several bots', async () => {
+    const twoDevs: BuildLine = {
+      ...line,
+      roles: [
+        line.roles[0]!,
+        {
+          key: 'developer',
+          name: 'Developer',
+          bots: [
+            { id: 'b-nimbus', name: 'Nimbus', avatarSeed: 'nimbus' },
+            { id: 'b-tilda', name: 'Tilda', avatarSeed: 'tilda' },
+          ],
+        },
+      ],
+    };
+    show(
+      <BuildLineWizard
+        workspaceId="ws"
+        role="owner"
+        userId="me"
+        line={twoDevs}
+      />,
+    );
+    await screen.findByLabelText(copy.basics.name);
+    fireEvent.click(tab(copy.tab.steps));
+    fireEvent.click(screen.getByRole('switch', { name: copy.steps.split }));
+    expect(
+      screen.getByText(/Up to 2 Developer bots work in parallel/),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: copy.saveLine }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/builds'));
+    const put = calls.find((c) => c.method === 'PUT');
+    expect(put?.body).toMatchObject({
+      steps: [{ key: 'build', split: true }, { key: 'merge' }],
+    });
+  });
+
+  it('offers no split when the role has one bot', async () => {
+    show(
+      <BuildLineWizard workspaceId="ws" role="owner" userId="me" line={line} />,
+    );
+    await screen.findByLabelText(copy.basics.name);
+    fireEvent.click(tab(copy.tab.steps));
+    expect(screen.queryByRole('switch', { name: copy.steps.split })).toBeNull();
+  });
+
+  it('shows the parts of the current step', async () => {
+    routes['GET /build-runs/run-1'] = run({
+      status: 'running',
+      waitReason: undefined,
+      stepKey: 'build',
+      stepName: 'Build',
+      decisions: [],
+      parts: [
+        {
+          title: 'CSV writer',
+          branch: 'botbox/482-part-1',
+          botName: 'Nimbus',
+          state: 'done',
+        },
+        {
+          title: 'Export button',
+          branch: 'botbox/482-part-2',
+          state: 'waiting',
+        },
+      ],
+    });
+    show(<BuildRunView workspaceId="ws" runId="run-1" />);
+    expect(await screen.findByText('2 parts in parallel')).toBeTruthy();
+    expect(screen.getByText('botbox/482-part-1')).toBeTruthy();
+    expect(screen.getByText(copy.run.noBotYet, { exact: false })).toBeTruthy();
   });
 });
 

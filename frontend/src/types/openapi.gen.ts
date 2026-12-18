@@ -3981,6 +3981,8 @@ export interface components {
       /** @description Key of this or an earlier bot step that gets the reason when a gate fails. */
       onFail: string;
       maxAttempts: number;
+      /** @description The lead bot splits the step into parts that bots of the role build in parallel, then merges them. Not for review or merge steps. */
+      split?: boolean;
     };
     BuildLineRoleInput: {
       key: string;
@@ -4237,6 +4239,13 @@ export interface components {
       role: string;
       working: boolean;
     };
+    BuildRunPart: {
+      title: string;
+      branch: string;
+      botName?: string;
+      /** @enum {string} */
+      state: 'done' | 'working' | 'waiting';
+    };
     BuildRunResult: {
       step?: string;
       /** Format: uuid */
@@ -4278,6 +4287,8 @@ export interface components {
       events: components['schemas']['BuildRunEvent'][];
       bots: components['schemas']['BuildRunBot'][];
       results: components['schemas']['BuildRunResult'][];
+      /** @description Parts of the current step when the lead split it. */
+      parts: components['schemas']['BuildRunPart'][];
       /** @description The caller may cancel and resume. */
       canManage: boolean;
       /** @description The caller may answer and approve. */

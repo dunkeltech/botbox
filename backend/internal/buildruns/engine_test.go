@@ -902,3 +902,138 @@ func TestQueueFailureRollsBack(t *testing.T) {
 	f.advance(id)
 	f.want(id, buildruns.StatusRunning, "", "plan")
 }
+
+func (f *fixture) prompt(turn uuid.UUID) string {
+	f.t.Helper()
+	var prompt string
+	if err := f.pool.QueryRow(f.ctx, `SELECT continuation_prompt FROM bot_turns WHERE id = $1`, turn).Scan(&prompt); err != nil {
+		f.t.Fatal(err)
+	}
+	return prompt
+}
+
+func TestLeadSplitsAStep(t *testing.T) {
+	f := newFixture(t, func(in *buildlines.Input) { in.Definition.Steps[1].Split = true })
+	f.host.mr = githost.MergeRequest{Number: 7, Open: true, SourceBranch: "botbox/482", HeadSHA: headA}
+	f.host.checks = githost.Checks{Found: true, Finished: true, Checks: []githost.Check{{Name: "test", State: githost.CheckSuccess}}}
+	run := f.start(482)
+	// The plan step is not split, so assign_subtasks is not available there.
+	plan := f.lastTurn(f.lead)
+	f.exec(`UPDATE bot_turns SET status = 'running' WHERE id = $1`, plan)
+	if _, err := f.call(f.lead, plan, buildruns.ToolAssignParts, map[string]any{"parts": []map[string]string{{"title": "x", "instructions": "y"}}}); !errors.Is(err, buildruns.ErrToolUnavailable) {
+		t.Errorf("split in a plain step = %v", err)
+	}
+	f.exec(`UPDATE bot_turns SET status = 'queued' WHERE id = $1`, plan)
+	f.planned(run)
+	if s := f.state(run); s.phase != "split" {
+		t.Fatalf("build step = %+v, want split", s)
+	}
+	split := f.lastTurn(f.lead)
+	if p := f.prompt(split); !strings.Contains(p, "1 to 2 parts") || !strings.Contains(p, "assign_subtasks") {
+		t.Errorf("split prompt:\n%s", p)
+	}
+	parts := map[string]any{"parts": []map[string]string{
+		{"title": "CSV writer", "instructions": "Write the CSV writer."},
+		{"title": "Export button", "instructions": "Add the button."},
+	}}
+	f.work(split, "completed", func() {
+		if _, err := f.call(f.lead, split, buildruns.ToolSubmitResult, map[string]any{"summary": "x"}); !errors.Is(err, buildruns.ErrToolArguments) {
+			t.Errorf("result during split = %v", err)
+		}
+		three := map[string]any{"parts": []map[string]string{{"title": "a", "instructions": "a"}, {"title": "b", "instructions": "b"}, {"title": "c", "instructions": "c"}}}
+		if _, err := f.call(f.lead, split, buildruns.ToolAssignParts, three); !errors.Is(err, buildruns.ErrToolArguments) {
+			t.Errorf("more parts than bots = %v", err)
+		}
+		if _, err := f.call(f.lead, split, buildruns.ToolAssignParts, map[string]any{"parts": []map[string]string{{"title": "a", "instructions": "use ghp_1234567890abcdefghij"}}}); !errors.Is(err, buildruns.ErrToolSecret) {
+			t.Errorf("secret in a part = %v", err)
+		}
+		f.mustCall(f.lead, split, buildruns.ToolAssignParts, parts)
+		if _, err := f.call(f.lead, split, buildruns.ToolAssignParts, parts); !errors.Is(err, buildruns.ErrToolPartsNamed) {
+			t.Errorf("second split = %v", err)
+		}
+	})
+	before := f.turns()
+	f.advance(run)
+	if f.turns() != before+2 {
+		t.Fatalf("part turns = %d, want 2", f.turns()-before)
+	}
+	f.queue.mu.Lock()
+	first, second := f.queue.turns[before], f.queue.turns[before+1]
+	f.queue.mu.Unlock()
+	// Two parts go to two bots, each with its own branch.
+	if first.bot == second.bot {
+		t.Fatalf("both parts went to %s", first.bot)
+	}
+	if p := f.prompt(first.turn); !strings.Contains(p, "botbox/482-export-invoices-as-csv-part-1") || !strings.Contains(p, "CSV writer") || !strings.Contains(p, "do not open a merge request") {
+		t.Errorf("part prompt:\n%s", p)
+	}
+	f.work(first.turn, "completed", func() {
+		f.mustCall(first.bot, first.turn, buildruns.ToolSubmitResult, map[string]any{"summary": "Writer on part-1."})
+	})
+	f.work(second.turn, "completed", nil)
+	f.advance(run)
+	// The part without a result gets one reminder; the lead waits.
+	nudge := f.lastTurn(second.bot)
+	if s := f.state(run); s.phase != "work" {
+		t.Fatalf("after one part = %+v", s)
+	}
+	f.work(nudge, "completed", func() {
+		f.mustCall(second.bot, nudge, buildruns.ToolSubmitResult, map[string]any{"summary": "Button on part-2."})
+	})
+	f.advance(run)
+	if s := f.state(run); s.phase != "integrate" {
+		t.Fatalf("after all parts = %+v", s)
+	}
+	merge := f.lastTurn(f.lead)
+	if p := f.prompt(merge); !strings.Contains(p, "part-1: Writer on part-1.") || !strings.Contains(p, "part-2: Button on part-2.") {
+		t.Errorf("merge prompt:\n%s", p)
+	}
+	// A part turn cannot report while the lead merges.
+	f.exec(`UPDATE bot_turns SET status = 'running' WHERE id = $1`, first.turn)
+	if _, err := f.call(first.bot, first.turn, buildruns.ToolSubmitResult, map[string]any{"summary": "late"}); !errors.Is(err, buildruns.ErrToolUnavailable) {
+		t.Errorf("late part result = %v", err)
+	}
+	f.exec(`UPDATE bot_turns SET status = 'completed' WHERE id = $1`, first.turn)
+	d, err := f.engine.Get(f.ctx, f.ws, run)
+	if err != nil || len(d.Parts) != 2 || d.Parts[0].State != "done" || d.Parts[1].BotName == "" {
+		t.Fatalf("parts on the run page = %+v %v", d.Parts, err)
+	}
+	f.work(merge, "completed", func() {
+		f.mustCall(f.lead, merge, buildruns.ToolSubmitResult, map[string]any{"summary": "Merged.", "merge_request": 7})
+	})
+	f.advance(run)
+	f.want(run, buildruns.StatusRunning, "", "review")
+}
+
+func TestSplitWithoutPartsFails(t *testing.T) {
+	f := newFixture(t, func(in *buildlines.Input) { in.Definition.Steps[1].Split = true })
+	run := f.start(482)
+	f.planned(run)
+	f.work(f.lastTurn(f.lead), "completed", nil)
+	f.advance(run)
+	nudge := f.lastTurn(f.lead)
+	if p := f.prompt(nudge); !strings.Contains(p, "assign_subtasks") {
+		t.Errorf("split reminder:\n%s", p)
+	}
+	f.work(nudge, "completed", nil)
+	f.advance(run)
+	s := f.state(run)
+	if s.step != "build" || s.phase != "split" || s.visit != 3 || !strings.Contains(s.feedback, "without naming the parts") {
+		t.Fatalf("after an empty split = %+v", s)
+	}
+	// Without a running computer the lead cannot split; the run waits.
+	f.exec(`UPDATE environments SET status = 'stopped' WHERE bot_id = $1`, f.lead)
+	f.exec(`UPDATE bot_turns SET status = 'failed', error_code = 'engine.provider_failed' WHERE bot_id = $1 AND status = 'queued'`, f.lead)
+	f.advance(run)
+	f.want(run, buildruns.StatusWaiting, buildruns.WaitTurnFailed, "build")
+	if err := f.engine.Resume(f.ctx, f.ws, f.owner, run, buildruns.ResumeInput{}); err != nil {
+		t.Fatal(err)
+	}
+	f.want(run, buildruns.StatusWaiting, buildruns.WaitNoBot, "build")
+	f.exec(`UPDATE environments SET status = 'running' WHERE bot_id = $1`, f.lead)
+	f.advance(run)
+	f.want(run, buildruns.StatusRunning, "", "build")
+	if p := f.prompt(f.lastTurn(f.lead)); !strings.Contains(p, "assign_subtasks") {
+		t.Errorf("restarted split prompt:\n%s", p)
+	}
+}

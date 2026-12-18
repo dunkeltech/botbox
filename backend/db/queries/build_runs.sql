@@ -216,3 +216,19 @@ UPDATE bot_turns t SET stop_requested = true
 FROM build_run_turns rt
 WHERE rt.workspace_id = t.workspace_id AND rt.turn_id = t.id
   AND rt.workspace_id = $1 AND rt.run_id = $2 AND t.status = 'running' AND NOT t.stop_requested;
+
+-- name: InsertBuildRunSubtask :one
+INSERT INTO build_run_subtasks (workspace_id, run_id, visit, position, title, instructions, branch)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING *;
+
+-- name: ListBuildRunSubtasks :many
+SELECT * FROM build_run_subtasks
+WHERE workspace_id = $1 AND run_id = $2
+ORDER BY visit, position;
+
+-- name: SetBuildRunSubtaskBot :exec
+UPDATE build_run_subtasks SET bot_id = $3 WHERE workspace_id = $1 AND id = $2;
+
+-- name: MarkBuildRunSubtaskNudged :exec
+UPDATE build_run_subtasks SET nudged = true WHERE workspace_id = $1 AND id = $2;

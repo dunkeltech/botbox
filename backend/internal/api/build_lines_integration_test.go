@@ -121,9 +121,10 @@ func TestBuildLinesAPI(t *testing.T) {
 	one := l.base + "/build-lines/" + line.Id.String()
 	update := lineBody("Feature delivery", l.atlas.Id, l.kobold.Id, l.nimbus.Id)
 	update["version"] = 1
+	update["steps"].([]any)[1].(map[string]any)["split"] = true
 	var updated apigen.BuildLine
 	l.call(http.StatusOK, http.MethodPut, one, update, l.admin, &updated)
-	if updated.Version != 2 || updated.Roles[1].Bots[0].Id != l.kobold.Id {
+	if updated.Version != 2 || updated.Roles[1].Bots[0].Id != l.kobold.Id || updated.Steps[1].Split == nil || !*updated.Steps[1].Split || updated.Steps[0].Split != nil {
 		t.Errorf("updated line = %+v", updated)
 	}
 	l.wantCode(http.StatusConflict, "build_line.version_conflict", http.MethodPut, one, update, l.owner)
@@ -234,6 +235,7 @@ func TestBuildLineRejections(t *testing.T) {
 		"unknown bot":           {404, "bot.not_found", lineBody("Line", l.atlas.Id, uuid.New(), l.kobold.Id)},
 		"unknown person":        {400, "validation_error", with("memberUserIds", []any{uuid.New()})},
 		"self review":           {400, "validation_error", steps(func(s []any) { s[2].(map[string]any)["role"] = "dev" })},
+		"split review":          {400, "validation_error", steps(func(s []any) { s[2].(map[string]any)["split"] = true })},
 		"gate jumps forward":    {400, "validation_error", steps(func(s []any) { s[1].(map[string]any)["onFail"] = "review" })},
 		"merge without person":  {400, "validation_error", steps(func(s []any) { s[3].(map[string]any)["gates"] = []any{} })},
 		"secret in instruction": {400, "build_line.secret_rejected", steps(func(s []any) { s[1].(map[string]any)["instructions"] = "Push with ghp_1234567890abcdefghij" })},

@@ -258,7 +258,9 @@ The screens below show the app, which uses the standard select for the template.
 
 A draft for lines of bots that turn an issue into a merge request (ADR-0070): the
 setup wizard, a running build, the group chat of a line and the overview. The app
-does not have these pages yet, so there are no screens here.
+builds them under `/builds`, `/builds/new`, `/builds/<line>/edit` and
+`/builds/runs/<run>`; the question and approval cards appear in the line's chat.
+There are no PNG exports yet.
 
 The sources are in [`source/build-lines/`](source/build-lines/). The
 [build line canvas](https://claude.ai/artifact/QTTTyED6RoL8AuA3i4bDMS) is clickable

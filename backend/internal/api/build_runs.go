@@ -222,7 +222,7 @@ func toAPIBuildRun(d buildruns.Detail, access apiRunAccess) apigen.BuildRun {
 		Status: sum.Status, WaitReason: sum.WaitReason, StepKey: sum.StepKey, StepName: sum.StepName, CreatedAt: sum.CreatedAt, FinishedAt: sum.FinishedAt,
 		ConversationId: fromPGUUID(d.ConversationID), SpentMicros: d.SpentMicros, CanManage: access.manages, CanDecide: access.decides,
 		Steps: []apigen.BuildRunStepView{}, Gates: []apigen.BuildRunGateView{}, Questions: []apigen.BuildRunQuestion{}, Decisions: []apigen.BuildRunDecision{},
-		Events: []apigen.BuildRunEvent{}, Bots: []apigen.BuildRunBot{}, Results: []apigen.BuildRunResult{},
+		Events: []apigen.BuildRunEvent{}, Bots: []apigen.BuildRunBot{}, Results: []apigen.BuildRunResult{}, Parts: []apigen.BuildRunPart{},
 		StartedAt: optionalTime(d.StartedAt), DeadlineAt: optionalTime(d.DeadlineAt),
 	}
 	limit := int(d.TimeLimitMinutes)
@@ -271,6 +271,9 @@ func toAPIBuildRun(d buildruns.Detail, access apiRunAccess) apigen.BuildRun {
 	}
 	for _, ev := range d.Events {
 		out.Events = append(out.Events, apigen.BuildRunEvent{Actor: ev.Actor, Text: ev.Text, CreatedAt: ev.CreatedAt.Time.UTC()})
+	}
+	for _, p := range d.Parts {
+		out.Parts = append(out.Parts, apigen.BuildRunPart{Title: p.Title, Branch: p.Branch, BotName: nonEmpty(p.BotName), State: apigen.BuildRunPartState(p.State)})
 	}
 	for _, b := range d.Bots {
 		out.Bots = append(out.Bots, apigen.BuildRunBot{Id: b.ID, Name: b.Name, AvatarSeed: b.Seed, Role: b.Role, Working: b.Working})

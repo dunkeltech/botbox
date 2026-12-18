@@ -72,6 +72,14 @@ itself or an earlier bot step. Gates that read a merge request need
 `merge_request_open` in the same or an earlier step. A review role cannot be the
 role of an earlier step.
 
+**Splitting.** A bot step can let the lead bot of the line split it. The lead names
+1 to 6 parts, at most one for each bot of the role, with `assign_subtasks`. Each part
+goes to a free bot of the role and gets its own branch; the parts run in parallel.
+A part may end once without a result before the step fails. When all parts are done,
+the lead merges the branches into one merge request, and the gates of the step check
+that merge request. A review or merge step cannot be split, because it judges one
+change.
+
 **Merge.** bot.Box merges, not a bot. The merge step is the last one and always has
 `human_approval`.
 
@@ -102,8 +110,11 @@ request fails, the new bots stay and can be used again.
    count toward the group turn limit, and mentions in their replies queue no
    bot; the attempts of each step bound a run instead. The egress proxy refuses
    merge calls of bots in a line over REST and GraphQL.
-3. The wizard, the run view and the overview from the design canvas.
-4. The lead bot splits one step for several bots. GitHub and Gitea adapters.
+3. The wizard, the run view, the overview and the chat cards from the design
+   canvas. The chats of lines get their own section in the team sidebar.
+4. The lead bot splits one step for several bots. Adapters for GitLab, GitHub and
+   registered Gitea instances. Private Gitea hosts are not supported, because
+   bot.Box reaches Git hosts only on public addresses, as for GitLab (ADR-0019).
 
 ## Consequences
 

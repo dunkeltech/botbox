@@ -6771,6 +6771,7 @@ components:
         gates: {type: array, items: {$ref: '#/components/schemas/BuildLineGate'}}
         onFail: {type: string, description: Key of this or an earlier bot step that gets the reason when a gate fails.}
         maxAttempts: {type: integer, minimum: 1, maximum: 10}
+        split: {type: boolean, description: 'The lead bot splits the step into parts that bots of the role build in parallel, then merges them. Not for review or merge steps.'}
     BuildLineRoleInput:
       type: object
       required: [key, name, botIds]
@@ -6971,6 +6972,14 @@ components:
         avatarSeed: {type: string}
         role: {type: string}
         working: {type: boolean}
+    BuildRunPart:
+      type: object
+      required: [title, branch, state]
+      properties:
+        title: {type: string}
+        branch: {type: string}
+        botName: {type: string}
+        state: {type: string, enum: [done, working, waiting]}
     BuildRunResult:
       type: object
       required: [botId, kind, summary, createdAt]
@@ -6989,7 +6998,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/BuildRunSummary'
         - type: object
-          required: [conversationId, steps, gates, questions, decisions, events, bots, results, spentMicros, canManage, canDecide]
+          required: [conversationId, steps, gates, questions, decisions, events, bots, results, parts, spentMicros, canManage, canDecide]
           properties:
             conversationId: {type: string, format: uuid}
             mergeRequest: {type: integer}
@@ -7010,6 +7019,7 @@ components:
             events: {type: array, items: {$ref: '#/components/schemas/BuildRunEvent'}}
             bots: {type: array, items: {$ref: '#/components/schemas/BuildRunBot'}}
             results: {type: array, items: {$ref: '#/components/schemas/BuildRunResult'}}
+            parts: {type: array, description: Parts of the current step when the lead split it., items: {$ref: '#/components/schemas/BuildRunPart'}}
             canManage: {type: boolean, description: The caller may cancel and resume.}
             canDecide: {type: boolean, description: The caller may answer and approve.}
     RoleTemplate:

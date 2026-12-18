@@ -53,6 +53,15 @@ type Detail struct {
 	Bots            []BotView
 	SpentMicros     int64
 	Results         []ResultView
+	// Parts are the parts of the current visit of a split step.
+	Parts []PartView
+}
+
+// PartView is one part of a split step.
+type PartView struct {
+	Title, Branch, BotName string
+	// State is done, working or waiting.
+	State string
 }
 
 // ResultView is a result or review that a bot reported.
@@ -187,6 +196,9 @@ func (e *Engine) Get(ctx context.Context, workspaceID, runID uuid.UUID) (Detail,
 	if err != nil {
 		return Detail{}, fmt.Errorf("list results of build run: %w", err)
 	}
+	if d.Parts, err = e.partViews(ctx, q, r, rows, names); err != nil {
+		return Detail{}, err
+	}
 	stepOfVisit, err := e.stepsByVisit(ctx, q, row)
 	if err != nil {
 		return Detail{}, err
@@ -224,4 +236,36 @@ func mergeRequestURL(line db.BuildLine, number int) string {
 		return fmt.Sprintf("%s/pulls/%d", base, number)
 	}
 	return fmt.Sprintf("%s/-/merge_requests/%d", base, number)
+}
+
+func (e *Engine) partViews(ctx context.Context, q *db.Queries, r *run, rows []db.BuildRunResult, names map[uuid.UUID]string) ([]PartView, error) {
+	parts, err := e.visitParts(ctx, q, r)
+	if err != nil || len(parts) == 0 {
+		return nil, err
+	}
+	turns, err := q.ListBuildRunVisitTurns(ctx, db.ListBuildRunVisitTurnsParams{WorkspaceID: r.WorkspaceID, RunID: r.ID, Visit: r.Visit})
+	if err != nil {
+		return nil, fmt.Errorf("list turns of build run: %w", err)
+	}
+	done, working := map[pgtype.UUID]bool{}, map[pgtype.UUID]bool{}
+	for _, res := range rows {
+		if res.Visit == r.Visit {
+			done[res.SubtaskID] = true
+		}
+	}
+	for _, t := range turns {
+		working[t.SubtaskID] = t.Status == "queued" || t.Status == "running" || t.Status == "waiting_secret"
+	}
+	out := make([]PartView, 0, len(parts))
+	for _, p := range parts {
+		state := "waiting"
+		switch {
+		case done[p.ID]:
+			state = "done"
+		case working[p.ID]:
+			state = "working"
+		}
+		out = append(out, PartView{Title: p.Title, Branch: p.Branch, BotName: names[p.BotID.Bytes], State: state})
+	}
+	return out, nil
 }

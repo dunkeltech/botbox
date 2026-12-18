@@ -78,11 +78,7 @@ func (e *Engine) step(ctx context.Context, q *db.Queries, r *run) (bool, []uuid.
 		case WaitApproval, WaitGitHost:
 			return true, nil, nil
 		case WaitNoBot:
-			if _, ok, err := e.pickBot(ctx, q, r, r.current(), uuid.Nil); err != nil || !ok {
-				return false, nil, err
-			}
-			e.resume(r)
-			return e.dispatch(ctx, q, r, "step", uuid.Nil, "")
+			return e.retryNoBot(ctx, q, r)
 		}
 		return false, nil, nil
 	}
@@ -129,34 +125,49 @@ func (e *Engine) startStep(ctx context.Context, q *db.Queries, r *run, key, feed
 	if err := q.ExpireBuildRunDecisions(ctx, db.ExpireBuildRunDecisionsParams{WorkspaceID: r.WorkspaceID, RunID: r.ID, Visit: r.Visit, Sha: r.HeadSha}); err != nil {
 		return false, nil, fmt.Errorf("expire old approvals: %w", err)
 	}
-	if step.Kind == buildlines.StepMerge {
+	switch {
+	case step.Kind == buildlines.StepMerge:
 		r.Phase = phaseCheck
 		return true, nil, e.event(ctx, q, r, "bot.Box", "checks the gates before the merge")
+	case step.Split:
+		r.Phase = phaseSplit
+		return e.dispatchLead(ctx, q, r, "split")
 	}
 	r.Phase = phaseWork
 	return e.dispatch(ctx, q, r, "step", uuid.Nil, "")
 }
 
-// afterWork looks at the turns of the current visit once they ended.
+// afterWork looks at the turns of the current visit once they ended. A split
+// step has one track for the lead and one for each part.
 func (e *Engine) afterWork(ctx context.Context, q *db.Queries, r *run) (bool, []uuid.UUID, error) {
 	turns, err := q.ListBuildRunVisitTurns(ctx, db.ListBuildRunVisitTurnsParams{WorkspaceID: r.WorkspaceID, RunID: r.ID, Visit: r.Visit})
 	if err != nil {
 		return false, nil, fmt.Errorf("list turns of build run: %w", err)
 	}
+	parts, err := e.visitParts(ctx, q, r)
+	if err != nil {
+		return false, nil, err
+	}
 	if len(turns) == 0 {
 		// The bot of the turn was deleted. Another bot takes the step.
-		return e.dispatch(ctx, q, r, "step", uuid.Nil, "")
+		return e.restart(ctx, q, r, parts)
 	}
-	last := turns[len(turns)-1]
-	switch last.Status {
-	case "queued", "running", "waiting_secret":
-		return false, nil, nil
-	case "completed":
-	default:
-		e.wait(r, WaitTurnFailed)
-		r.ErrorCode = last.ErrorCode
-		_, err := say(ctx, q, r, fmt.Sprintf("Run for #%d: the bot could not finish the step %s (%s). A person can start the step again or cancel the run.", r.IssueNumber, r.current().Name, last.ErrorCode), nil)
-		return false, nil, err
+	latest := map[pgtype.UUID]db.ListBuildRunVisitTurnsRow{}
+	for _, t := range turns {
+		latest[t.SubtaskID] = t
+	}
+	for _, t := range latest {
+		if t.Status == "queued" || t.Status == "running" || t.Status == "waiting_secret" {
+			return false, nil, nil
+		}
+	}
+	for _, t := range latest {
+		if t.Status != "completed" {
+			e.wait(r, WaitTurnFailed)
+			r.ErrorCode = t.ErrorCode
+			_, err := say(ctx, q, r, fmt.Sprintf("Run for #%d: a bot could not finish the step %s (%s). A person can start the step again or cancel the run.", r.IssueNumber, r.current().Name, t.ErrorCode), nil)
+			return false, nil, err
+		}
 	}
 	questions, err := e.visitQuestions(ctx, q, r)
 	if err != nil {
@@ -177,10 +188,27 @@ func (e *Engine) afterWork(ctx context.Context, q *db.Queries, r *run) (bool, []
 	if err != nil {
 		return false, nil, err
 	}
-	if len(results) > 0 {
+	lead := latest[pgtype.UUID{}]
+	switch {
+	case r.Phase == phaseSplit && len(parts) > 0:
+		r.Phase, r.Nudged = phaseWork, false
+		return e.dispatchParts(ctx, q, r, parts, latest)
+	case r.Phase == phaseSplit:
+		return e.nudgeLead(ctx, q, r, lead, "The lead ended the split without naming the parts.")
+	case r.Phase == phaseWork && len(parts) > 0:
+		return e.afterParts(ctx, q, r, parts, latest, results)
+	}
+	// A plain step, or the merge of the parts. Results of parts do not count.
+	var own []result
+	for _, res := range results {
+		if !res.SubtaskID.Valid {
+			own = append(own, res)
+		}
+	}
+	if len(own) > 0 {
 		r.Phase = phaseCheck
-		for i := len(results) - 1; i >= 0; i-- {
-			if n := results[i].payload.MergeRequest; n > 0 {
+		for i := len(own) - 1; i >= 0; i-- {
+			if n := own[i].payload.MergeRequest; n > 0 {
 				// The tool accepts at most 1<<30, so the number fits.
 				mr := int32(n) // #nosec G115 -- bounded by the tool schema check
 				if !r.MergeRequest.Valid || r.MergeRequest.Int32 != mr {
@@ -191,22 +219,29 @@ func (e *Engine) afterWork(ctx context.Context, q *db.Queries, r *run) (bool, []
 		}
 		return true, nil, nil
 	}
+	if r.Phase == phaseIntegrate {
+		return e.nudgeLead(ctx, q, r, lead, "The lead ended the merge of the parts without reporting a result.")
+	}
 	if !r.Nudged {
 		r.Nudged = true
-		return e.dispatch(ctx, q, r, "nudge", uuid.UUID(last.BotID.Bytes), nudgePrompt)
+		return e.startTurn(ctx, q, r, uuid.UUID(lead.BotID.Bytes), "nudge", nudgePrompt, pgtype.UUID{})
 	}
 	return e.fail(ctx, q, r, "The bot ended the step twice without reporting a result.")
 }
 
-// deliverAnswers starts a turn for the bot that asked once every question of
-// the visit has an answer.
+// deliverAnswers starts a turn for each bot that asked once every question of
+// the visit has an answer. A part keeps its own track.
 func (e *Engine) deliverAnswers(ctx context.Context, q *db.Queries, r *run) (bool, []uuid.UUID, error) {
 	questions, err := e.visitQuestions(ctx, q, r)
 	if err != nil {
 		return false, nil, err
 	}
-	var asker uuid.UUID
-	var lines []string
+	type asker struct {
+		bot  uuid.UUID
+		part pgtype.UUID
+	}
+	var order []asker
+	lines := map[asker][]string{}
 	for _, question := range questions {
 		if !question.Answer.Valid {
 			return false, nil, nil
@@ -214,10 +249,17 @@ func (e *Engine) deliverAnswers(ctx context.Context, q *db.Queries, r *run) (boo
 		if question.Delivered {
 			continue
 		}
-		asker = question.BotID.Bytes
-		lines = append(lines, fmt.Sprintf("Question: %s\nAnswer from %s: %s", question.Question, question.AnsweredByName, question.Answer.String))
+		rt, err := q.GetBuildRunTurn(ctx, db.GetBuildRunTurnParams{WorkspaceID: r.WorkspaceID, TurnID: question.TurnID})
+		if err != nil {
+			return false, nil, fmt.Errorf("load turn of question: %w", err)
+		}
+		key := asker{bot: question.BotID.Bytes, part: rt.SubtaskID}
+		if _, seen := lines[key]; !seen {
+			order = append(order, key)
+		}
+		lines[key] = append(lines[key], fmt.Sprintf("Question: %s\nAnswer from %s: %s", question.Question, question.AnsweredByName, question.Answer.String))
 	}
-	if len(lines) == 0 {
+	if len(order) == 0 {
 		return false, nil, nil
 	}
 	if err := q.MarkBuildRunQuestionsDelivered(ctx, db.MarkBuildRunQuestionsDeliveredParams{WorkspaceID: r.WorkspaceID, RunID: r.ID, Visit: r.Visit}); err != nil {
@@ -226,7 +268,12 @@ func (e *Engine) deliverAnswers(ctx context.Context, q *db.Queries, r *run) (boo
 	if r.Status == StatusWaiting {
 		e.resume(r)
 	}
-	return e.dispatch(ctx, q, r, "answer", asker, answerPrompt(lines))
+	for _, a := range order {
+		if _, _, err := e.startTurn(ctx, q, r, a.bot, "answer", answerPrompt(lines[a]), a.part); err != nil {
+			return false, nil, err
+		}
+	}
+	return false, nil, nil
 }
 
 // fail counts a failed check of the current step. The reason goes back to
@@ -277,8 +324,9 @@ type candidate struct {
 
 // pickBot chooses the next free bot with the role of the step. A bot that
 // already worked on the run never judges it. preferred keeps the same bot,
-// and its session, when it can still do the step.
-func (e *Engine) pickBot(ctx context.Context, q *db.Queries, r *run, step buildlines.Step, preferred uuid.UUID) (uuid.UUID, bool, error) {
+// and its session, when it can still do the step. Bots in busy are taken
+// only when no other bot is free.
+func (e *Engine) pickBot(ctx context.Context, q *db.Queries, r *run, step buildlines.Step, preferred uuid.UUID, busy ...map[uuid.UUID]bool) (uuid.UUID, bool, error) {
 	bots, err := q.ListBuildLineBots(ctx, r.WorkspaceID)
 	if err != nil {
 		return uuid.Nil, false, fmt.Errorf("list bots of build line: %w", err)
@@ -314,7 +362,11 @@ func (e *Engine) pickBot(ctx context.Context, q *db.Queries, r *run, step buildl
 		if id == preferred {
 			return id, true, nil
 		}
-		free = append(free, candidate{id: id, active: row.Active, order: order[id]})
+		taken := int64(0)
+		if len(busy) > 0 && busy[0][id] {
+			taken = 1 << 20
+		}
+		free = append(free, candidate{id: id, active: row.Active + taken, order: order[id]})
 	}
 	if len(free) == 0 {
 		return uuid.Nil, false, nil
@@ -348,8 +400,8 @@ func producingSteps(def buildlines.Definition) []string {
 	return keys
 }
 
-// dispatch starts a bot turn for the current visit. extra replaces the step
-// prompt for nudges and answers.
+// dispatch starts a bot turn for the current visit with the next free bot of
+// the step's role. extra replaces the step prompt for nudges and answers.
 func (e *Engine) dispatch(ctx context.Context, q *db.Queries, r *run, purpose string, preferred uuid.UUID, extra string) (bool, []uuid.UUID, error) {
 	step := r.current()
 	bot, ok, err := e.pickBot(ctx, q, r, step, preferred)
@@ -357,31 +409,50 @@ func (e *Engine) dispatch(ctx context.Context, q *db.Queries, r *run, purpose st
 		return false, nil, err
 	}
 	if !ok {
-		if r.WaitReason != WaitNoBot {
-			e.wait(r, WaitNoBot)
-			_, err = say(ctx, q, r, fmt.Sprintf("Run for #%d waits: no %s bot is free with a running computer.", r.IssueNumber, r.roleName(step.Role)), nil)
+		return e.noBot(ctx, q, r, r.roleName(step.Role))
+	}
+	prompt := extra
+	if prompt == "" {
+		line, rows, err := e.promptInput(ctx, q, r)
+		if err != nil {
+			return false, nil, err
 		}
+		prompt = e.stepPrompt(r, line, rows)
+	}
+	return e.startTurn(ctx, q, r, bot, purpose, prompt, pgtype.UUID{})
+}
+
+func (e *Engine) noBot(ctx context.Context, q *db.Queries, r *run, role string) (bool, []uuid.UUID, error) {
+	if r.WaitReason != WaitNoBot {
+		e.wait(r, WaitNoBot)
+		_, err := say(ctx, q, r, fmt.Sprintf("Run for #%d waits: no %s bot is free with a running computer.", r.IssueNumber, role), nil)
 		return false, nil, err
 	}
+	return false, nil, nil
+}
+
+func (e *Engine) promptInput(ctx context.Context, q *db.Queries, r *run) (db.BuildLine, []db.BuildRunResult, error) {
+	line, err := q.GetBuildLineForRun(ctx, db.GetBuildLineForRunParams{WorkspaceID: r.WorkspaceID, ID: r.LineID})
+	if err != nil {
+		return line, nil, fmt.Errorf("load line of build run: %w", err)
+	}
+	rows, err := q.ListBuildRunResults(ctx, db.ListBuildRunResultsParams{WorkspaceID: r.WorkspaceID, RunID: r.ID})
+	if err != nil {
+		return line, nil, fmt.Errorf("list results of build run: %w", err)
+	}
+	return line, rows, nil
+}
+
+// startTurn posts the line that starts a turn, creates the turn and queues it.
+func (e *Engine) startTurn(ctx context.Context, q *db.Queries, r *run, bot uuid.UUID, purpose, prompt string, part pgtype.UUID) (bool, []uuid.UUID, error) {
+	step := r.current()
 	name, err := q.GetBotByWorkspaceAndID(ctx, db.GetBotByWorkspaceAndIDParams{WorkspaceID: r.WorkspaceID, ID: pgID(bot)})
 	if err != nil {
 		return false, nil, fmt.Errorf("load bot of build run: %w", err)
 	}
-	line, err := q.GetBuildLineForRun(ctx, db.GetBuildLineForRunParams{WorkspaceID: r.WorkspaceID, ID: r.LineID})
-	if err != nil {
-		return false, nil, fmt.Errorf("load line of build run: %w", err)
-	}
 	turnID := uuid.New()
-	prompt := extra
-	if prompt == "" {
-		results, err := q.ListBuildRunResults(ctx, db.ListBuildRunResultsParams{WorkspaceID: r.WorkspaceID, RunID: r.ID})
-		if err != nil {
-			return false, nil, fmt.Errorf("list results of build run: %w", err)
-		}
-		prompt = e.stepPrompt(r, line, results)
-	}
 	prompt = strings.ReplaceAll(prompt, turnIDPlaceholder, turnID.String())
-	verb := map[string]string{"step": "works on", "nudge": "finishes", "answer": "continues"}[purpose]
+	verb := map[string]string{"step": "works on", "nudge": "finishes", "answer": "continues", "split": "splits", "subtask": "builds a part of", "integrate": "merges the parts of"}[purpose]
 	msg, err := sayTurn(ctx, q, r, fmt.Sprintf("Run for #%d · %s: @%s %s it.", r.IssueNumber, step.Name, name.Name, verb), step.Key)
 	if err != nil {
 		return false, nil, err
@@ -392,7 +463,7 @@ func (e *Engine) dispatch(ctx context.Context, q *db.Queries, r *run, purpose st
 		return false, nil, fmt.Errorf("create build run turn: %w", err)
 	}
 	if err := q.InsertBuildRunTurn(ctx, db.InsertBuildRunTurnParams{
-		WorkspaceID: r.WorkspaceID, TurnID: pgID(turnID), RunID: r.ID, Visit: r.Visit, StepKey: step.Key, BotID: pgID(bot), Purpose: purpose,
+		WorkspaceID: r.WorkspaceID, TurnID: pgID(turnID), RunID: r.ID, Visit: r.Visit, StepKey: step.Key, BotID: pgID(bot), Purpose: purpose, SubtaskID: part,
 	}); err != nil {
 		return false, nil, fmt.Errorf("record build run turn: %w", err)
 	}

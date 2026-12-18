@@ -82,6 +82,9 @@ type Step struct {
 	Gates        []Gate   `json:"gates"`
 	OnFail       string   `json:"onFail"`
 	MaxAttempts  int      `json:"maxAttempts"`
+	// Split lets the lead bot divide the step into parts that bots of the role
+	// build in parallel. The lead then merges them into one merge request.
+	Split bool `json:"split,omitempty"`
 }
 
 // Definition is the part of a build line that a run copies when it starts.
@@ -168,6 +171,9 @@ func (w *walk) step(s Step, last bool) (Step, error) {
 			return s, invalid("step %q: instructions are required", s.Key)
 		}
 	case StepMerge:
+		if s.Split {
+			return s, invalid("step %q: bot.Box merges alone, so the step cannot be split", s.Key)
+		}
 		if s.Role != "" || !last {
 			return s, invalid("step %q: a merge is the last step and has no role", s.Key)
 		}
@@ -181,6 +187,12 @@ func (w *walk) step(s Step, last bool) (Step, error) {
 	}
 	if s.Gates, err = w.gates(s); err != nil {
 		return s, err
+	}
+	for _, g := range s.Gates {
+		// A review judges one change, so its step stays with one bot.
+		if s.Split && (g.Type == GateBotReview || g.Type == GateCriteriaEvidence) {
+			return s, invalid("step %q: a review step cannot be split", s.Key)
+		}
 	}
 	w.used[s.Role] = true
 	return s, nil

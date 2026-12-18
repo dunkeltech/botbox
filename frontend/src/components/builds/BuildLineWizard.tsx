@@ -323,7 +323,17 @@ export function BuildLineWizard({
           name: r.name.trim(),
           botIds: r.bots.map((b) => b.id ?? ''),
         })),
-        steps: draft.steps,
+        // A split that no longer fits, for example after the lead role
+        // changed, is dropped instead of rejected.
+        steps: draft.steps.map((s) => {
+          const bots = roles.find((r) => r.key === s.role)?.bots.length ?? 0;
+          const keep =
+            !!s.split &&
+            s.kind === 'bot' &&
+            s.role !== draft.leadKey &&
+            bots > 1;
+          return { ...s, split: keep ? true : undefined };
+        }),
       };
       if (line) {
         await requestJson<BuildLine>(

@@ -67,6 +67,17 @@ export function WizardSteps({
       !step?.gates.some((x) => x.type === g) &&
       !(g === 'coverage' && provider !== 'gitlab'),
   );
+  const roleBots =
+    draft.roles.find((r) => r.key === step?.role)?.bots.length ?? 0;
+  const judging = !!step?.gates.some(
+    (g) => g.type === 'bot_review' || g.type === 'criteria_evidence',
+  );
+  // The lead splits for others; a review judges one change.
+  const canSplit =
+    step?.kind === 'bot' &&
+    step.role !== draft.leadKey &&
+    roleBots > 1 &&
+    !judging;
   const earlierMR = draft.steps
     .slice(0, index + 1)
     .some((s) => s.gates.some((g) => g.type === 'merge_request_open'));
@@ -101,7 +112,11 @@ export function WizardSteps({
                 <span className="min-w-0">
                   <strong className="block">{s.name}</strong>
                   <span className="block text-[14px] text-ink-2">
-                    {s.kind === 'merge' ? t('mergeByBotbox') : roleName(s.role)}
+                    {s.kind === 'merge'
+                      ? t('mergeByBotbox')
+                      : s.split
+                        ? t('splitWho', { role: roleName(s.role) })
+                        : roleName(s.role)}
                   </span>
                   <span className="block text-[13px] text-muted">
                     {t('gateCount', { count: s.gates.length })}
@@ -227,6 +242,37 @@ export function WizardSteps({
               <option value="">{t('botboxMerges')}</option>
             ) : null}
           </Select>
+          {canSplit ? (
+            <div className="flex items-center justify-between gap-4 rounded-md border border-line bg-paper-2 px-4 py-3.5">
+              <span>
+                <strong className="block text-[15px]">{t('split')}</strong>
+                <span className="block text-[14px] leading-[1.45] text-muted">
+                  {step.split
+                    ? t('splitOn', {
+                        count: Math.min(roleBots, 6),
+                        role: roleName(step.role),
+                      })
+                    : t('splitOff', { role: roleName(step.role) })}
+                </span>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={!!step.split}
+                aria-label={t('split')}
+                onClick={() => setStep({ split: !step.split })}
+                className="grid h-11 w-[52px] shrink-0 place-items-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green"
+              >
+                <span
+                  className={`block h-[30px] w-[52px] rounded-pill p-[3px] ${step.split ? 'bg-green' : 'bg-on-dark-muted'}`}
+                >
+                  <span
+                    className={`block h-6 w-6 rounded-full bg-paper transition-transform duration-150 ${step.split ? 'translate-x-[22px]' : ''}`}
+                  />
+                </span>
+              </button>
+            </div>
+          ) : null}
           {step.kind === 'bot' ? (
             <Textarea
               label={t('instructions')}
@@ -350,7 +396,14 @@ export function WizardSteps({
                 value=""
                 onChange={(e) => {
                   const type = e.target.value as BuildLineGateType;
-                  if (type) setStep({ gates: [...step.gates, newGate(type)] });
+                  // A review cannot be split, so adding one ends the split.
+                  if (type)
+                    setStep({
+                      gates: [...step.gates, newGate(type)],
+                      ...(type === 'bot_review' || type === 'criteria_evidence'
+                        ? { split: false }
+                        : {}),
+                    });
                 }}
               >
                 <option value="">{t('pickGate')}</option>

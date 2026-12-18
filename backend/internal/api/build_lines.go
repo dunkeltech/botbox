@@ -59,7 +59,7 @@ func buildLineInput(req apigen.UpdateBuildLineRequest) buildlines.Input {
 	for _, st := range req.Steps {
 		step := buildlines.Step{
 			Key: st.Key, Name: st.Name, Kind: buildlines.StepKind(st.Kind), Instructions: st.Instructions,
-			OnFail: st.OnFail, MaxAttempts: st.MaxAttempts,
+			OnFail: st.OnFail, MaxAttempts: st.MaxAttempts, Split: st.Split != nil && *st.Split,
 		}
 		if st.Role != nil {
 			step.Role = *st.Role
@@ -116,6 +116,10 @@ func toAPIBuildLine(l buildlines.Line) apigen.BuildLine {
 		}
 		if st.Role != "" {
 			step.Role = &st.Role
+		}
+		if st.Split {
+			split := true
+			step.Split = &split
 		}
 		for _, g := range st.Gates {
 			gate := apigen.BuildLineGate{Type: apigen.BuildLineGateType(g.Type), MinPercent: g.MinPercent, MaxLines: g.MaxLines}
