@@ -8,6 +8,7 @@ import (
 
 	"github.com/dunkeltech/botbox/backend/internal/buildlines"
 	apigen "github.com/dunkeltech/botbox/backend/internal/gen/api"
+	"github.com/dunkeltech/botbox/backend/internal/githost"
 	"github.com/dunkeltech/botbox/backend/internal/memory"
 	"github.com/dunkeltech/botbox/backend/internal/workspaces"
 	"github.com/go-chi/chi/v5"
@@ -34,6 +35,8 @@ func (s *server) writeBuildLineError(w http.ResponseWriter, err error) {
 		writeError(w, s.logger, http.StatusConflict, "build_line.name_taken", buildlines.ErrNameTaken.Error())
 	case errors.Is(err, buildlines.ErrVersionConflict):
 		writeError(w, s.logger, http.StatusConflict, "build_line.version_conflict", buildlines.ErrVersionConflict.Error())
+	case errors.Is(err, buildlines.ErrBusy):
+		writeError(w, s.logger, http.StatusConflict, "build_line.busy", buildlines.ErrBusy.Error())
 	case errors.Is(err, buildlines.ErrLimitReached):
 		writeError(w, s.logger, http.StatusConflict, "build_line.limit_reached", buildlines.ErrLimitReached.Error())
 	default:
@@ -44,7 +47,8 @@ func (s *server) writeBuildLineError(w http.ResponseWriter, err error) {
 
 func buildLineInput(req apigen.UpdateBuildLineRequest) buildlines.Input {
 	in := buildlines.Input{
-		Name: req.Name, GitLabOrigin: req.GitlabOrigin, ProjectPath: req.ProjectPath, LeadBotID: req.LeadBotId,
+		Name: req.Name, GitProvider: githost.Provider(req.GitProvider), GitOrigin: req.GitOrigin, ProjectPath: req.ProjectPath,
+		GitTokenSecretID: req.GitTokenSecretId, LeadBotID: req.LeadBotId,
 		RunBudgetMicros: req.RunBudgetMicros, RunTimeLimitMinutes: req.RunTimeLimitMinutes, MaxParallelRuns: req.MaxParallelRuns,
 		Bots: make(map[string][]uuid.UUID, len(req.Roles)),
 	}
@@ -77,14 +81,18 @@ func buildLineInput(req apigen.UpdateBuildLineRequest) buildlines.Input {
 
 func toAPIBuildLine(l buildlines.Line) apigen.BuildLine {
 	out := apigen.BuildLine{
-		Id: fromPGUUID(l.ID), Name: l.Name, GitlabOrigin: l.GitlabOrigin, ProjectPath: l.ProjectPath,
+		Id: fromPGUUID(l.ID), Name: l.Name, GitProvider: apigen.BuildLineGitProvider(l.GitProvider), GitOrigin: l.GitOrigin, ProjectPath: l.ProjectPath,
 		ConversationId: fromPGUUID(l.ConversationID), RunTimeLimitMinutes: l.RunTimeLimitMinutes, MaxParallelRuns: l.MaxParallelRuns,
-		Version: l.Version, Ready: l.LeadBotID.Valid, UpdatedAt: l.UpdatedAt.Time.UTC(),
+		Version: l.Version, Ready: l.LeadBotID.Valid && l.GitTokenSecretID.Valid, UpdatedAt: l.UpdatedAt.Time.UTC(),
 		Roles: make([]apigen.BuildLineRole, 0, len(l.Definition.Roles)), Steps: make([]apigen.BuildLineStep, 0, len(l.Definition.Steps)),
 	}
 	if l.LeadBotID.Valid {
 		id := fromPGUUID(l.LeadBotID)
 		out.LeadBotId = &id
+	}
+	if l.GitTokenSecretID.Valid {
+		id := fromPGUUID(l.GitTokenSecretID)
+		out.GitTokenSecretId = &id
 	}
 	if l.CreatedByUserID.Valid {
 		id := fromPGUUID(l.CreatedByUserID)
@@ -185,7 +193,8 @@ func (s *server) handleCreateBuildLine(w http.ResponseWriter, r *http.Request) {
 		people = *req.MemberUserIds
 	}
 	in := buildLineInput(apigen.UpdateBuildLineRequest{
-		Name: req.Name, GitlabOrigin: req.GitlabOrigin, ProjectPath: req.ProjectPath, LeadBotId: req.LeadBotId,
+		Name: req.Name, GitProvider: apigen.UpdateBuildLineRequestGitProvider(req.GitProvider), GitOrigin: req.GitOrigin,
+		GitTokenSecretId: req.GitTokenSecretId, ProjectPath: req.ProjectPath, LeadBotId: req.LeadBotId,
 		RunBudgetMicros: req.RunBudgetMicros, RunTimeLimitMinutes: req.RunTimeLimitMinutes, MaxParallelRuns: req.MaxParallelRuns,
 		Roles: req.Roles, Steps: req.Steps,
 	})

@@ -140,6 +140,7 @@ type walk struct {
 	roles, used map[string]bool
 	kinds       map[string]StepKind
 	hasMR       bool
+	hasCriteria bool
 }
 
 func (w *walk) step(s Step, last bool) (Step, error) {
@@ -209,6 +210,9 @@ func (w *walk) gates(s Step) ([]Gate, error) {
 				return nil, invalid("step %q: gate %q needs the gate %q in this or an earlier step", s.Key, g.Type, GateMergeRequestOpen)
 			}
 		}
+		if g.Type == GateCriteriaEvidence && !w.hasCriteria {
+			return nil, invalid("step %q: gate %q needs the gate %q in an earlier step", s.Key, g.Type, GateCriteriaComplete)
+		}
 		if g.Type == GateBotReview || g.Type == GateCriteriaEvidence {
 			// The author of a change would approve it, so the judge must have a
 			// role that did nothing before.
@@ -218,6 +222,7 @@ func (w *walk) gates(s Step) ([]Gate, error) {
 		}
 		out = append(out, clean)
 	}
+	w.hasCriteria = w.hasCriteria || types[GateCriteriaComplete]
 	return out, nil
 }
 

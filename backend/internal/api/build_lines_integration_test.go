@@ -16,7 +16,7 @@ import (
 // lineBody is the default line of the design with one bot per role.
 func lineBody(name string, lead, dev, reviewer uuid.UUID) map[string]any {
 	return map[string]any{
-		"name": name, "gitlabOrigin": buildlines.PublicGitLab, "projectPath": "odoo/addons", "leadBotId": lead,
+		"name": name, "gitProvider": "gitlab", "gitOrigin": buildlines.PublicGitLab, "projectPath": "odoo/addons", "leadBotId": lead,
 		"runTimeLimitMinutes": 480, "maxParallelRuns": 2,
 		"roles": []any{
 			map[string]any{"key": "lead", "name": "Lead", "botIds": []any{lead}},
@@ -43,8 +43,8 @@ type lineHarness struct {
 	memberID       uuid.UUID
 }
 
-func newLineHarness(t *testing.T) *lineHarness {
-	k := newKnowledgeHarness(t)
+func newLineHarness(t *testing.T, opts ...harnessOpts) *lineHarness {
+	k := newKnowledgeHarness(t, opts...)
 	l := &lineHarness{knowledgeHarness: k}
 	l.nimbus = createPiBot(t, k.testHarness, k.base, k.owner, "Nimbus", "nimbus-l")
 	l.kobold = createPiBot(t, k.testHarness, k.base, k.owner, "Kobold", "kobold-l")
@@ -88,7 +88,8 @@ func TestBuildLinesAPI(t *testing.T) {
 	body := lineBody(" Feature delivery ", l.atlas.Id, l.nimbus.Id, l.kobold.Id)
 	body["memberUserIds"] = []any{l.memberID}
 	line := l.create(l.owner, body)
-	if line.Name != "Feature delivery" || line.Version != 1 || !line.Ready || line.LeadBotId == nil || *line.LeadBotId != l.atlas.Id ||
+	// Without an access token bot.Box cannot check gates, so the line waits.
+	if line.Name != "Feature delivery" || line.Version != 1 || line.Ready || line.LeadBotId == nil || *line.LeadBotId != l.atlas.Id ||
 		len(line.Roles) != 3 || len(line.Roles[1].Bots) != 1 || line.Roles[1].Bots[0].Id != l.nimbus.Id || len(line.Steps) != 4 {
 		t.Fatalf("created line = %+v", line)
 	}
@@ -225,7 +226,7 @@ func TestBuildLineRejections(t *testing.T) {
 	}{
 		"empty body":            {400, "validation_error", map[string]any{}},
 		"long name":             {400, "validation_error", with("name", strings.Repeat("n", 81))},
-		"unknown GitLab":        {400, "validation_error", with("gitlabOrigin", "https://git.example.com:443")},
+		"unknown GitLab":        {400, "validation_error", with("gitOrigin", "https://git.example.com:443")},
 		"bad project path":      {400, "validation_error", with("projectPath", "addons")},
 		"lead outside the line": {400, "validation_error", with("leadBotId", uuid.New())},
 		"short time limit":      {400, "validation_error", with("runTimeLimitMinutes", 5)},
@@ -244,6 +245,14 @@ func TestBuildLineRejections(t *testing.T) {
 			}
 		})
 	}
+	// An ACP bot cannot call the build tools.
+	if _, err := l.pool.Exec(context.Background(), `UPDATE bots SET llm_provider = 'google-acp' WHERE id = $1`, l.kobold.Id); err != nil {
+		t.Fatal(err)
+	}
+	l.wantCode(400, "validation_error", http.MethodPost, list, valid(), l.owner)
+	if _, err := l.pool.Exec(context.Background(), `UPDATE bots SET llm_provider = 'openrouter' WHERE id = $1`, l.kobold.Id); err != nil {
+		t.Fatal(err)
+	}
 	l.wantCode(400, "validation_error", http.MethodGet, list+"/nope", nil, l.owner)
 	l.wantCode(404, "build_line.not_found", http.MethodPut, list+"/"+uuid.NewString(), with("version", 1), l.owner)
 
@@ -260,7 +269,7 @@ func TestBuildLineRejections(t *testing.T) {
 			SELECT gen_random_uuid(), $1, 'group', 'filler' FROM generate_series(2, $2::int)
 			RETURNING id, workspace_id
 		)
-		INSERT INTO build_lines (workspace_id, conversation_id, name, gitlab_origin, project_path, definition, run_time_limit_minutes, max_parallel_runs)
+		INSERT INTO build_lines (workspace_id, conversation_id, name, git_origin, project_path, definition, run_time_limit_minutes, max_parallel_runs)
 		SELECT workspace_id, id, 'Filler ' || id, 'https://gitlab.com:443', 'a/b', '{"roles":[],"steps":[]}', 60, 1 FROM c`, l.ws, buildlines.MaxLines); err != nil {
 		t.Fatal(err)
 	}

@@ -88,6 +88,17 @@ type Session struct {
 	// KnowledgeTool runs a workspace knowledge tool for the active turn. Runners
 	// without access to the egress worker's MCP endpoint use it.
 	KnowledgeTool func(context.Context, string, json.RawMessage) (string, error)
+	// RunID marks a step of a build run. The turn has its own CLI session per
+	// run and gets the run context instead of the group brief (ADR-0070).
+	RunID uuid.UUID
+}
+
+// BuildTools serves the tools that bots use in a build run step.
+type BuildTools interface {
+	Handles(name string) bool
+	Call(ctx context.Context, workspaceID, botID uuid.UUID, name string, args json.RawMessage) (string, error)
+	// Result turns an error into text that is safe for the model.
+	Result(text string, err error) string
 }
 
 // ExecuteTurn runs one bounded turn and propagates event sink failures.
@@ -114,6 +125,11 @@ type Worker struct {
 	// The payload must not include message text (issue #17).
 	Signal  notify.Signal
 	Metrics *observability.Metrics
+	// BuildTools handles build run tools for runners that call tools in this
+	// process. Nil leaves them unavailable.
+	BuildTools BuildTools
+	// RunTurnDone wakes the build run engine after a run turn ended.
+	RunTurnDone func(ctx context.Context, workspaceID, runID uuid.UUID)
 }
 
 func pgID(id uuid.UUID) pgtype.UUID   { return pgtype.UUID{Bytes: id, Valid: true} }
@@ -192,7 +208,16 @@ func (w *Worker) Process(ctx context.Context, job events.TurnNotification) (err 
 		return err
 	}
 	var inputReply, allowed bool
-	if input.ThreadRootID.Valid {
+	runTurn, err := q.GetBuildRunTurn(ctx, db.GetBuildRunTurnParams{WorkspaceID: turn.WorkspaceID, TurnID: turn.ID})
+	isRunTurn := err == nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if isRunTurn {
+		// The run has its own limits. Group turn limits and input requests do
+		// not count its steps, but a cancelled run starts nothing.
+		allowed = runTurn.RunStatus == "running"
+	} else if input.ThreadRootID.Valid {
 		// Each thread turn follows a human reply and cannot hand work to a bot.
 		// Recheck membership in case its author was removed after enqueue.
 		allowed, err = q.ThreadBotIsMember(ctx, db.ThreadBotIsMemberParams{
@@ -250,10 +275,14 @@ func (w *Worker) Process(ctx context.Context, job events.TurnNotification) (err 
 	}); err != nil {
 		return err
 	}
-	return w.executeClaimed(runCtx, cancel, tx, turn, config, input, inputReply)
+	var runID uuid.UUID
+	if isRunTurn {
+		runID = runTurn.RunID.Bytes
+	}
+	return w.executeClaimed(runCtx, cancel, tx, turn, config, input, inputReply, runID)
 }
 
-func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFunc, tx pgx.Tx, turn db.BotTurn, bot db.Bot, input db.Message, inputReply bool) (resultErr error) {
+func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFunc, tx pgx.Tx, turn db.BotTurn, bot db.Bot, input db.Message, inputReply bool, runID uuid.UUID) (resultErr error) {
 	if err := tx.Commit(runCtx); err != nil {
 		return err
 	}
@@ -274,10 +303,16 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 		_ = q.FinishRunningBotTurn(cleanup, db.FinishRunningBotTurnParams{WorkspaceID: turn.WorkspaceID, ID: turn.ID, Status: status, ErrorCode: code})
 		_, _ = q.DeleteUnattachedTurnChatAttachments(cleanup, db.DeleteUnattachedTurnChatAttachmentsParams{WorkspaceID: turn.WorkspaceID, TurnID: turn.ID})
 		_ = publish(cleanup, Session{WorkspaceID: uuidID(turn.WorkspaceID), BotID: uuidID(turn.BotID), ConversationID: uuidID(turn.ConversationID), TurnID: uuidID(turn.ID), ThreadRootID: uuidID(input.ThreadRootID)}, Event{Kind: EventKindStatus, Status: "idle"})
+		w.runTurnDone(cleanup, turn, runID)
 	}()
 	history, err := turnContext(runCtx, q, input)
 	if err != nil {
 		return err
+	}
+	if runID != uuid.Nil {
+		// The prompt carries the run context. The chat of a line mixes all its
+		// issues, so its history stays out.
+		history = []db.Message{input}
 	}
 	// Screen the group cap first: a fresh session's brief may call the
 	// summary model, which must not run for a group that is out of budget.
@@ -296,18 +331,23 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 	}
 	// Threads always start a fresh CLI session, so they never resume a brief.
 	var cursor int64
-	if !input.ThreadRootID.Valid {
+	if !input.ThreadRootID.Valid && runID == uuid.Nil {
 		if cursor, err = groups.BriefCursor(runCtx, q, turn.WorkspaceID, turn.BotID, turn.ConversationID, bot.LlmProvider); err != nil {
 			return err
 		}
 	}
-	brief, err := groups.Preface(runCtx, q, groups.BriefRequest{
-		WorkspaceID: turn.WorkspaceID, ConversationID: turn.ConversationID, BotID: turn.BotID, TurnID: turn.ID,
-		Thread: input.ThreadRootID.Valid, Cursor: cursor, Now: w.now(),
-		Bot: bot, Summarize: w.Summarize,
-	})
-	if err != nil {
-		return err
+	// A run step gets the run context in its prompt. The chat of a line holds
+	// all of its issues, and their messages would mix up the step.
+	var brief groups.Brief
+	if runID == uuid.Nil {
+		brief, err = groups.Preface(runCtx, q, groups.BriefRequest{
+			WorkspaceID: turn.WorkspaceID, ConversationID: turn.ConversationID, BotID: turn.BotID, TurnID: turn.ID,
+			Thread: input.ThreadRootID.Valid, Cursor: cursor, Now: w.now(),
+			Bot: bot, Summarize: w.Summarize,
+		})
+		if err != nil {
+			return err
+		}
 	}
 	preface := brief.Text
 	turnAtts, err := loadTurnAttachments(runCtx, q, turn.WorkspaceID, turn.ConversationID, input, history, brief.MessageIDs)
@@ -328,6 +368,7 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 		BriefThrough:       brief.Through,
 		BriefDelta:         brief.Delta,
 		ContinuationPrompt: turn.ContinuationPrompt,
+		RunID:              runID,
 	}
 	if preface == "" {
 		session.AskBeforePrompt = formatAskBeforePrompt(bot.AskBefore)
@@ -344,6 +385,10 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 	tools := groups.TeamTools{Pool: w.Pool, Now: w.now, Signal: w.Signal}
 	scope := groups.TeamToolScope{WorkspaceID: session.WorkspaceID, BotID: session.BotID, TurnID: session.TurnID}
 	session.TeamTool = func(ctx context.Context, name string, args json.RawMessage) (string, error) {
+		if w.BuildTools != nil && w.BuildTools.Handles(name) {
+			out, err := w.BuildTools.Call(ctx, session.WorkspaceID, session.BotID, name, args)
+			return w.BuildTools.Result(out, err), err
+		}
 		return tools.Call(ctx, scope, name, args)
 	}
 	memSvc := memory.Service{Pool: w.Pool, Ring: w.KeyRing, Signal: w.Signal, Now: w.now}
@@ -438,7 +483,17 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 	if runErr != nil && turnBudgetStopped(runCtx, q, turn) {
 		runErr = llmproxy.ErrBudgetExceeded
 	}
-	return w.finalizeTurn(runCtx, q, &events, outcomeForTurn(runErr, events.waitingSecret), inputReply, gitEnvID, gitBaseline)
+	err = w.finalizeTurn(runCtx, q, &events, outcomeForTurn(runErr, events.waitingSecret), inputReply, gitEnvID, gitBaseline)
+	if err == nil {
+		w.runTurnDone(runCtx, turn, runID)
+	}
+	return err
+}
+
+func (w *Worker) runTurnDone(ctx context.Context, turn db.BotTurn, runID uuid.UUID) {
+	if runID != uuid.Nil && w.RunTurnDone != nil {
+		w.RunTurnDone(context.WithoutCancel(ctx), uuidID(turn.WorkspaceID), runID)
+	}
 }
 
 func (w *Worker) runningEnvID(ctx context.Context, q *db.Queries, wsID, botID pgtype.UUID) compute.EnvID {

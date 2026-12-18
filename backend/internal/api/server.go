@@ -7,6 +7,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"github.com/dunkeltech/botbox/backend/internal/buildruns"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -80,6 +81,11 @@ type Config struct {
 	// LLMEndpointLoopbackAlias replaces loopback endpoint hosts when the API
 	// itself runs in a container, for example host.docker.internal.
 	LLMEndpointLoopbackAlias string
+	// BuildRuns advances build runs. Nil creates an engine without a loop;
+	// the API then only records runs and kicks nothing (ADR-0070).
+	BuildRuns *buildruns.Engine
+	// BuildHosts replaces the Git host client of the default engine in tests.
+	BuildHosts buildruns.HostFactory
 }
 
 type healthResponse struct {

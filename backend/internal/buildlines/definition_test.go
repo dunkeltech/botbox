@@ -5,6 +5,8 @@ package buildlines
 import (
 	"errors"
 
+	"github.com/dunkeltech/botbox/backend/internal/githost"
+
 	"github.com/google/uuid"
 	"strings"
 	"testing"
@@ -91,6 +93,7 @@ func TestNormalizeRejects(t *testing.T) {
 		"review in the first step":    func(d *Definition) { d.Steps[0].Gates = []Gate{{Type: GateMergeRequestOpen}, {Type: GateBotReview}} },
 		"review in the merge step":    func(d *Definition) { d.Steps[3].Gates = append(d.Steps[3].Gates, Gate{Type: GateBotReview}) },
 		"evidence by an earlier role": func(d *Definition) { d.Steps[2].Role = "lead" },
+		"evidence without criteria":   func(d *Definition) { d.Steps[0].Gates = d.Steps[0].Gates[1:] },
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := feature()
@@ -105,7 +108,7 @@ func TestNormalizeRejects(t *testing.T) {
 func TestInputNormalize(t *testing.T) {
 	valid := func() Input {
 		return Input{
-			Name: " Feature delivery ", GitLabOrigin: PublicGitLab, ProjectPath: "odoo/addons", Definition: feature(),
+			Name: " Feature delivery ", GitProvider: githost.GitLab, GitOrigin: PublicGitLab, ProjectPath: "odoo/addons", Definition: feature(),
 			Bots:                map[string][]uuidT{"lead": {id(1)}, "dev": {id(2), id(3)}, "review": {id(4)}},
 			LeadBotID:           id(1),
 			RunTimeLimitMinutes: 480, MaxParallelRuns: 2,
@@ -128,6 +131,9 @@ func TestInputNormalize(t *testing.T) {
 		"role without bots":     func(in *Input) { in.Bots["review"] = nil },
 		"bot with two roles":    func(in *Input) { in.Bots["review"] = []uuidT{id(2)} },
 		"lead outside line":     func(in *Input) { in.LeadBotID = id(9) },
+		"unknown provider":      func(in *Input) { in.GitProvider = "svn" },
+		"GitHub Enterprise":     func(in *Input) { in.GitProvider, in.GitOrigin = githost.GitHub, "https://git.example.com:443" },
+		"coverage on Gitea":     func(in *Input) { in.GitProvider = githost.Gitea },
 		"too many bots": func(in *Input) {
 			for i := range MaxBots {
 				in.Bots["dev"] = append(in.Bots["dev"], id(byte(10+i)))

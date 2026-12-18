@@ -30,7 +30,7 @@ func TestBuildLinesMigration(t *testing.T) {
 		exec(`INSERT INTO conversations (id, workspace_id, type, name) VALUES ($1, $2, 'group', 'line')`, id, workspace)
 		return id
 	}
-	const insert = `INSERT INTO build_lines (id, workspace_id, conversation_id, name, gitlab_origin, project_path, definition, run_time_limit_minutes, max_parallel_runs)
+	const insert = `INSERT INTO build_lines (id, workspace_id, conversation_id, name, git_origin, project_path, definition, run_time_limit_minutes, max_parallel_runs)
 		VALUES ($1, $2, $3, $4, 'https://gitlab.com:443', 'odoo/addons', $5, $6, $7)`
 	line, chat, foreignChat := uuid.New(), group(ws), group(other)
 	exec(insert, line, ws, chat, "Feature delivery", `{}`, 480, 2)

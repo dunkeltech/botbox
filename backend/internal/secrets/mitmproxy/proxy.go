@@ -113,6 +113,9 @@ type Config struct {
 	// GitPushGate holds git-receive-pack requests on inspected connections
 	// until it allows them (ADR-0047). Nil forwards pushes unchecked.
 	GitPushGate GitPushGate
+	// MergeGate refuses merge calls on inspected connections (ADR-0070). Nil
+	// forwards them.
+	MergeGate MergeGate
 }
 
 type pendingDial struct {
@@ -828,6 +831,17 @@ func (h *Handler) forwardMITMRequest(
 			return
 		}
 		outReq.Body = body
+	}
+
+	if h.cfg.MergeGate != nil {
+		body, forward := h.gateMerge(w, r)
+		if !forward {
+			return
+		}
+		if body != r.Body {
+			outReq.Body = body
+			outReq.ContentLength = -1
+		}
 	}
 
 	start := time.Now()

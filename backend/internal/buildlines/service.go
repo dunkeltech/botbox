@@ -11,7 +11,9 @@ import (
 	"strings"
 	"unicode"
 
+	botcli "github.com/dunkeltech/botbox/backend/internal/bots"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
+	"github.com/dunkeltech/botbox/backend/internal/githost"
 	"github.com/dunkeltech/botbox/backend/internal/memory"
 	"github.com/dunkeltech/botbox/backend/internal/secrets"
 	"github.com/dunkeltech/botbox/backend/internal/workspaces"
@@ -25,6 +27,8 @@ import (
 const (
 	// PublicGitLab needs no registration in the workspace.
 	PublicGitLab = "https://gitlab.com:443"
+	// PublicGitHub is the only GitHub origin. GitHub Enterprise has another API.
+	PublicGitHub = "https://github.com:443"
 	// MaxLines caps the build lines of one workspace.
 	MaxLines = 50
 	// MaxBots caps the bots of one line. A group chat holds 50 members.
@@ -56,15 +60,21 @@ var (
 	ErrVersionConflict = errors.New("the build line has changed; read it again")
 	// ErrLimitReached rejects lines beyond MaxLines.
 	ErrLimitReached = errors.New("workspace build line limit reached")
+	// ErrBusy rejects deleting a line while one of its runs is not finished.
+	ErrBusy = errors.New("the build line has unfinished runs")
 
 	projectPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)+$`)
 )
 
 // Input holds the settings that create and update share.
 type Input struct {
-	Name                string
-	GitLabOrigin        string
-	ProjectPath         string
+	Name        string
+	GitProvider githost.Provider
+	GitOrigin   string
+	ProjectPath string
+	// GitTokenSecretID names the workspace secret that bot.Box uses to read
+	// checks and to merge. Nil leaves the line not ready.
+	GitTokenSecretID    *uuid.UUID
 	Definition          Definition
 	Bots                map[string][]uuid.UUID
 	LeadBotID           uuid.UUID
@@ -97,6 +107,23 @@ func (in Input) normalize() (Input, error) {
 	}
 	if len(in.ProjectPath) > maxProjectPath || !projectPattern.MatchString(in.ProjectPath) {
 		return in, invalid("the project path must look like group/project")
+	}
+	switch in.GitProvider {
+	case githost.GitLab:
+	case githost.GitHub, githost.Gitea:
+		if in.GitProvider == githost.GitHub && in.GitOrigin != PublicGitHub {
+			return in, invalid("GitHub lines use %s", PublicGitHub)
+		}
+		for _, s := range in.Definition.Steps {
+			for _, g := range s.Gates {
+				// Only GitLab reports a coverage value for a commit.
+				if g.Type == GateCoverage {
+					return in, invalid("the coverage gate needs GitLab")
+				}
+			}
+		}
+	default:
+		return in, invalid("the git provider must be gitlab, github or gitea")
 	}
 	if in.RunBudgetMicros != nil && (*in.RunBudgetMicros < 1 || *in.RunBudgetMicros > maxBudgetMicros) {
 		return in, invalid("the run budget must be 1..%d microdollars", maxBudgetMicros)
@@ -260,7 +287,7 @@ func (s Service) Create(ctx context.Context, workspaceID, userID uuid.UUID, in I
 		if count >= MaxLines {
 			return ErrLimitReached
 		}
-		if err := s.check(ctx, q, workspaceID, userID, role, in, nil); err != nil {
+		if err := s.check(ctx, q, workspaceID, userID, role, in, nil, pgtype.UUID{}); err != nil {
 			return err
 		}
 		chat, err := createChat(ctx, q, workspaceID, userID, in, people)
@@ -272,8 +299,8 @@ func (s Service) Create(ctx context.Context, workspaceID, userID uuid.UUID, in I
 			return fmt.Errorf("encode build line definition: %w", err)
 		}
 		row, err := q.InsertBuildLine(ctx, db.InsertBuildLineParams{
-			WorkspaceID: pgID(workspaceID), ConversationID: chat, Name: in.Name, GitlabOrigin: in.GitLabOrigin,
-			ProjectPath: in.ProjectPath, Definition: raw, RunBudgetMicros: budget(in.RunBudgetMicros),
+			WorkspaceID: pgID(workspaceID), ConversationID: chat, Name: in.Name, GitProvider: string(in.GitProvider), GitOrigin: in.GitOrigin,
+			ProjectPath: in.ProjectPath, GitTokenSecretID: optionalID(in.GitTokenSecretID), Definition: raw, RunBudgetMicros: budget(in.RunBudgetMicros),
 			RunTimeLimitMinutes: in.RunTimeLimitMinutes, MaxParallelRuns: in.MaxParallelRuns, CreatedByUserID: pgID(userID),
 		})
 		if err != nil {
@@ -308,7 +335,7 @@ func (s Service) Update(ctx context.Context, workspaceID, userID, id uuid.UUID, 
 		for _, b := range all[current.ID] {
 			known[b.ID.Bytes] = true
 		}
-		if err := s.check(ctx, q, workspaceID, userID, role, in, known); err != nil {
+		if err := s.check(ctx, q, workspaceID, userID, role, in, known, current.GitTokenSecretID); err != nil {
 			return err
 		}
 		raw, err := json.Marshal(in.Definition)
@@ -321,8 +348,8 @@ func (s Service) Update(ctx context.Context, workspaceID, userID, id uuid.UUID, 
 			return fmt.Errorf("lock build line chat: %w", err)
 		}
 		row, err := q.UpdateBuildLine(ctx, db.UpdateBuildLineParams{
-			WorkspaceID: current.WorkspaceID, ID: current.ID, Name: in.Name, GitlabOrigin: in.GitLabOrigin,
-			ProjectPath: in.ProjectPath, Definition: raw, RunBudgetMicros: budget(in.RunBudgetMicros),
+			WorkspaceID: current.WorkspaceID, ID: current.ID, Name: in.Name, GitProvider: string(in.GitProvider), GitOrigin: in.GitOrigin,
+			ProjectPath: in.ProjectPath, GitTokenSecretID: optionalID(in.GitTokenSecretID), Definition: raw, RunBudgetMicros: budget(in.RunBudgetMicros),
 			RunTimeLimitMinutes: in.RunTimeLimitMinutes, MaxParallelRuns: in.MaxParallelRuns,
 		})
 		if err != nil {
@@ -344,6 +371,13 @@ func (s Service) Update(ctx context.Context, workspaceID, userID, id uuid.UUID, 
 // Delete removes the line. Its chat and its bots stay.
 func (s Service) Delete(ctx context.Context, workspaceID, userID, id uuid.UUID) error {
 	return s.manage(ctx, workspaceID, userID, id, func(q *db.Queries, _ workspaces.Role, current db.BuildLine) error {
+		active, err := q.CountActiveBuildRunsOfLine(ctx, db.CountActiveBuildRunsOfLineParams{WorkspaceID: current.WorkspaceID, LineID: current.ID})
+		if err != nil {
+			return fmt.Errorf("count runs of build line: %w", err)
+		}
+		if active > 0 {
+			return ErrBusy
+		}
 		if err := q.DeleteBuildLine(ctx, db.DeleteBuildLineParams{WorkspaceID: current.WorkspaceID, ID: current.ID}); err != nil {
 			return fmt.Errorf("delete build line: %w", err)
 		}
@@ -365,15 +399,28 @@ func (s Service) manage(ctx context.Context, workspaceID, userID, id uuid.UUID, 
 }
 
 // check validates everything that depends on the workspace. Bots in known are
-// already part of the line, so an editor needs no rights for them.
-func (s Service) check(ctx context.Context, q *db.Queries, workspaceID, userID uuid.UUID, role workspaces.Role, in Input, known map[uuid.UUID]bool) error {
-	if in.GitLabOrigin != PublicGitLab {
-		_, err := q.GetGitLabInstance(ctx, db.GetGitLabInstanceParams{WorkspaceID: pgID(workspaceID), Origin: in.GitLabOrigin})
+// already part of the line, so an editor needs no rights for them. token is the
+// secret the line uses now.
+func (s Service) check(ctx context.Context, q *db.Queries, workspaceID, userID uuid.UUID, role workspaces.Role, in Input, known map[uuid.UUID]bool, token pgtype.UUID) error {
+	if err := checkOrigin(ctx, q, workspaceID, in); err != nil {
+		return err
+	}
+	if in.GitTokenSecretID != nil && pgID(*in.GitTokenSecretID) != token {
+		// bot.Box merges with this token, so only the people who manage
+		// workspace secrets may connect one.
+		if !workspaces.Can(role, workspaces.ActionManageGuardrails, false) {
+			return ErrForbidden
+		}
+		secret, err := q.GetBuildLineTokenSecret(ctx, db.GetBuildLineTokenSecretParams{WorkspaceID: pgID(workspaceID), ID: pgID(*in.GitTokenSecretID)})
 		if errors.Is(err, pgx.ErrNoRows) {
-			return invalid("this GitLab instance is not registered in the workspace")
+			return invalid("the access token is not a secret of this workspace")
 		}
 		if err != nil {
-			return fmt.Errorf("load GitLab instance: %w", err)
+			return fmt.Errorf("load access token of build line: %w", err)
+		}
+		host, err := githost.Repository{Provider: in.GitProvider, Origin: in.GitOrigin, Path: in.ProjectPath}.APIHost()
+		if err != nil || !strings.EqualFold(secret.DomainMatch, host) || secret.AuthKind != "" {
+			return invalid("the access token must be a plain secret for %s", host)
 		}
 	}
 	for _, bots := range in.Bots {
@@ -384,6 +431,11 @@ func (s Service) check(ctx context.Context, q *db.Queries, workspaceID, userID u
 			}
 			if err != nil {
 				return fmt.Errorf("load bot of build line: %w", err)
+			}
+			// The native ACP runner cannot call the build tools, so such a bot
+			// could never report a result.
+			if bot.LlmProvider == botcli.AgyACPProvider {
+				return invalid("%s runs over ACP and cannot report build results", bot.Name)
 			}
 			// Bots of a line work and spend budget without a person, so a group
 			// membership is not enough.
@@ -454,6 +506,32 @@ func audit(ctx context.Context, q *db.Queries, userID uuid.UUID, action string, 
 		return fmt.Errorf("write build line audit entry: %w", err)
 	}
 	return nil
+}
+
+func checkOrigin(ctx context.Context, q *db.Queries, workspaceID uuid.UUID, in Input) error {
+	var err error
+	switch {
+	case in.GitProvider == githost.GitLab && in.GitOrigin == PublicGitLab, in.GitProvider == githost.GitHub:
+		return nil
+	case in.GitProvider == githost.GitLab:
+		_, err = q.GetGitLabInstance(ctx, db.GetGitLabInstanceParams{WorkspaceID: pgID(workspaceID), Origin: in.GitOrigin})
+	default:
+		_, err = q.GetGiteaInstance(ctx, db.GetGiteaInstanceParams{WorkspaceID: pgID(workspaceID), Origin: in.GitOrigin})
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return invalid("this Git host is not registered in the workspace")
+	}
+	if err != nil {
+		return fmt.Errorf("load Git host of build line: %w", err)
+	}
+	return nil
+}
+
+func optionalID(id *uuid.UUID) pgtype.UUID {
+	if id == nil {
+		return pgtype.UUID{}
+	}
+	return pgID(*id)
 }
 
 func budget(micros *int64) pgtype.Int8 {

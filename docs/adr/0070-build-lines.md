@@ -96,19 +96,23 @@ request fails, the new bots stay and can be used again.
 
 ## Delivery
 
-1. Build lines: definition, validation, chat, permissions and API. This change.
-2. Runs: state machine, one CLI session and turn limit for each run, questions to
-   people, GitLab adapter with polling, gate evaluation. Merge calls of bots over
-   REST and GraphQL are blocked in the egress proxy before the merge step works.
+1. Build lines: definition, validation, chat, permissions and API.
+2. Runs: state machine, one CLI session for each run and bot, questions to
+   people, Git host adapters with polling, gate evaluation. Run steps do not
+   count toward the group turn limit, and mentions in their replies queue no
+   bot; the attempts of each step bound a run instead. The egress proxy refuses
+   merge calls of bots in a line over REST and GraphQL.
 3. The wizard, the run view and the overview from the design canvas.
 4. The lead bot splits one step for several bots. GitHub and Gitea adapters.
 
 ## Consequences
 
-- Runs do not exist yet. Until stage 2 a build line is a saved setup with a chat.
-- One CLI session per bot and conversation is not enough for a chat that covers
-  several issues. Stage 2 needs a session for each run. The turn limit and loop
-  guard of the group must count for each run as well.
+- A run step gets the run context in its prompt instead of the group brief, and
+  a separate CLI session per run and bot. Two issues in one chat never share a
+  session.
+- bot.Box holds a token that can merge. Only owners and admins connect it, it
+  is a workspace secret, and it never reaches a sandbox, a prompt or a log.
+- Coverage is a GitLab feature. Lines on GitHub and Gitea cannot use that gate.
 - A deleted bot leaves its line. A role without bots makes the line not ready, and
   runs cannot start.
 - Polling is slower than webhooks but works when the Git host cannot reach bot.Box.

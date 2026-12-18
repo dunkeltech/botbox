@@ -235,6 +235,27 @@ func (e BudgetStatePeriod) Valid() bool {
 	}
 }
 
+// Defines values for BuildLineGitProvider.
+const (
+	BuildLineGitProviderGitea  BuildLineGitProvider = "gitea"
+	BuildLineGitProviderGithub BuildLineGitProvider = "github"
+	BuildLineGitProviderGitlab BuildLineGitProvider = "gitlab"
+)
+
+// Valid indicates whether the value is a known member of the BuildLineGitProvider enum.
+func (e BuildLineGitProvider) Valid() bool {
+	switch e {
+	case BuildLineGitProviderGitea:
+		return true
+	case BuildLineGitProviderGithub:
+		return true
+	case BuildLineGitProviderGitlab:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BuildLineGateType.
 const (
 	BotReview        BuildLineGateType = "bot_review"
@@ -292,6 +313,159 @@ func (e BuildLineStepKind) Valid() bool {
 	}
 }
 
+// Defines values for BuildRunDecisionStatus.
+const (
+	BuildRunDecisionStatusApproved BuildRunDecisionStatus = "approved"
+	BuildRunDecisionStatusExpired  BuildRunDecisionStatus = "expired"
+	BuildRunDecisionStatusPending  BuildRunDecisionStatus = "pending"
+	BuildRunDecisionStatusRejected BuildRunDecisionStatus = "rejected"
+)
+
+// Valid indicates whether the value is a known member of the BuildRunDecisionStatus enum.
+func (e BuildRunDecisionStatus) Valid() bool {
+	switch e {
+	case BuildRunDecisionStatusApproved:
+		return true
+	case BuildRunDecisionStatusExpired:
+		return true
+	case BuildRunDecisionStatusPending:
+		return true
+	case BuildRunDecisionStatusRejected:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BuildRunGateViewStatus.
+const (
+	BuildRunGateViewStatusError   BuildRunGateViewStatus = "error"
+	BuildRunGateViewStatusFailed  BuildRunGateViewStatus = "failed"
+	BuildRunGateViewStatusPassed  BuildRunGateViewStatus = "passed"
+	BuildRunGateViewStatusPending BuildRunGateViewStatus = "pending"
+)
+
+// Valid indicates whether the value is a known member of the BuildRunGateViewStatus enum.
+func (e BuildRunGateViewStatus) Valid() bool {
+	switch e {
+	case BuildRunGateViewStatusError:
+		return true
+	case BuildRunGateViewStatusFailed:
+		return true
+	case BuildRunGateViewStatusPassed:
+		return true
+	case BuildRunGateViewStatusPending:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BuildRunStatus.
+const (
+	BuildRunStatusCancelled BuildRunStatus = "cancelled"
+	BuildRunStatusFailed    BuildRunStatus = "failed"
+	BuildRunStatusQueued    BuildRunStatus = "queued"
+	BuildRunStatusRunning   BuildRunStatus = "running"
+	BuildRunStatusSucceeded BuildRunStatus = "succeeded"
+	BuildRunStatusWaiting   BuildRunStatus = "waiting"
+)
+
+// Valid indicates whether the value is a known member of the BuildRunStatus enum.
+func (e BuildRunStatus) Valid() bool {
+	switch e {
+	case BuildRunStatusCancelled:
+		return true
+	case BuildRunStatusFailed:
+		return true
+	case BuildRunStatusQueued:
+		return true
+	case BuildRunStatusRunning:
+		return true
+	case BuildRunStatusSucceeded:
+		return true
+	case BuildRunStatusWaiting:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BuildRunStepViewKind.
+const (
+	BuildRunStepViewKindBot   BuildRunStepViewKind = "bot"
+	BuildRunStepViewKindMerge BuildRunStepViewKind = "merge"
+)
+
+// Valid indicates whether the value is a known member of the BuildRunStepViewKind enum.
+func (e BuildRunStepViewKind) Valid() bool {
+	switch e {
+	case BuildRunStepViewKindBot:
+		return true
+	case BuildRunStepViewKindMerge:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BuildRunStepViewState.
+const (
+	BuildRunStepViewStateCurrent BuildRunStepViewState = "current"
+	BuildRunStepViewStateDone    BuildRunStepViewState = "done"
+	BuildRunStepViewStatePending BuildRunStepViewState = "pending"
+)
+
+// Valid indicates whether the value is a known member of the BuildRunStepViewState enum.
+func (e BuildRunStepViewState) Valid() bool {
+	switch e {
+	case BuildRunStepViewStateCurrent:
+		return true
+	case BuildRunStepViewStateDone:
+		return true
+	case BuildRunStepViewStatePending:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BuildRunWaitReason.
+const (
+	BuildRunWaitReasonApproval   BuildRunWaitReason = "approval"
+	BuildRunWaitReasonAttempts   BuildRunWaitReason = "attempts"
+	BuildRunWaitReasonBudget     BuildRunWaitReason = "budget"
+	BuildRunWaitReasonGitHost    BuildRunWaitReason = "git_host"
+	BuildRunWaitReasonNoBot      BuildRunWaitReason = "no_bot"
+	BuildRunWaitReasonQuestion   BuildRunWaitReason = "question"
+	BuildRunWaitReasonTime       BuildRunWaitReason = "time"
+	BuildRunWaitReasonTurnFailed BuildRunWaitReason = "turn_failed"
+)
+
+// Valid indicates whether the value is a known member of the BuildRunWaitReason enum.
+func (e BuildRunWaitReason) Valid() bool {
+	switch e {
+	case BuildRunWaitReasonApproval:
+		return true
+	case BuildRunWaitReasonAttempts:
+		return true
+	case BuildRunWaitReasonBudget:
+		return true
+	case BuildRunWaitReasonGitHost:
+		return true
+	case BuildRunWaitReasonNoBot:
+		return true
+	case BuildRunWaitReasonQuestion:
+		return true
+	case BuildRunWaitReasonTime:
+		return true
+	case BuildRunWaitReasonTurnFailed:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChatAttachmentMimeType.
 const (
 	Imagegif  ChatAttachmentMimeType = "image/gif"
@@ -319,6 +493,7 @@ func (e ChatAttachmentMimeType) Valid() bool {
 // Defines values for ChatMessageKind.
 const (
 	ChatMessageKindApproval            ChatMessageKind = "approval"
+	ChatMessageKindBuildCard           ChatMessageKind = "build_card"
 	ChatMessageKindCard                ChatMessageKind = "card"
 	ChatMessageKindGitChanges          ChatMessageKind = "git_changes"
 	ChatMessageKindGuardrail           ChatMessageKind = "guardrail"
@@ -336,6 +511,8 @@ const (
 func (e ChatMessageKind) Valid() bool {
 	switch e {
 	case ChatMessageKindApproval:
+		return true
+	case ChatMessageKindBuildCard:
 		return true
 	case ChatMessageKindCard:
 		return true
@@ -379,6 +556,24 @@ func (e ChatMessageSenderType) Valid() bool {
 	case ChatMessageSenderTypeSystem:
 		return true
 	case ChatMessageSenderTypeUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ChatMessageBuildCardType.
+const (
+	ChatMessageBuildCardTypeApproval ChatMessageBuildCardType = "approval"
+	ChatMessageBuildCardTypeQuestion ChatMessageBuildCardType = "question"
+)
+
+// Valid indicates whether the value is a known member of the ChatMessageBuildCardType enum.
+func (e ChatMessageBuildCardType) Valid() bool {
+	switch e {
+	case ChatMessageBuildCardTypeApproval:
+		return true
+	case ChatMessageBuildCardTypeQuestion:
 		return true
 	default:
 		return false
@@ -595,6 +790,27 @@ func (e ContextUsageRequestProtocol) Valid() bool {
 	case ContextUsageRequestProtocolOpenaiResponses:
 		return true
 	case ContextUsageRequestProtocolUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateBuildLineRequestGitProvider.
+const (
+	CreateBuildLineRequestGitProviderGitea  CreateBuildLineRequestGitProvider = "gitea"
+	CreateBuildLineRequestGitProviderGithub CreateBuildLineRequestGitProvider = "github"
+	CreateBuildLineRequestGitProviderGitlab CreateBuildLineRequestGitProvider = "gitlab"
+)
+
+// Valid indicates whether the value is a known member of the CreateBuildLineRequestGitProvider enum.
+func (e CreateBuildLineRequestGitProvider) Valid() bool {
+	switch e {
+	case CreateBuildLineRequestGitProviderGitea:
+		return true
+	case CreateBuildLineRequestGitProviderGithub:
+		return true
+	case CreateBuildLineRequestGitProviderGitlab:
 		return true
 	default:
 		return false
@@ -1669,6 +1885,27 @@ func (e UnresolvedSubscriptionUsageBillingKind) Valid() bool {
 	}
 }
 
+// Defines values for UpdateBuildLineRequestGitProvider.
+const (
+	UpdateBuildLineRequestGitProviderGitea  UpdateBuildLineRequestGitProvider = "gitea"
+	UpdateBuildLineRequestGitProviderGithub UpdateBuildLineRequestGitProvider = "github"
+	UpdateBuildLineRequestGitProviderGitlab UpdateBuildLineRequestGitProvider = "gitlab"
+)
+
+// Valid indicates whether the value is a known member of the UpdateBuildLineRequestGitProvider enum.
+func (e UpdateBuildLineRequestGitProvider) Valid() bool {
+	switch e {
+	case UpdateBuildLineRequestGitProviderGitea:
+		return true
+	case UpdateBuildLineRequestGitProviderGithub:
+		return true
+	case UpdateBuildLineRequestGitProviderGitlab:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UpdateGroupRequestAnswerPolicy.
 const (
 	UpdateGroupRequestAnswerPolicyLeadFirst         UpdateGroupRequestAnswerPolicy = "lead_first"
@@ -1800,6 +2037,11 @@ type AcceptInvitationRequest struct {
 	DisplayName *string              `json:"displayName,omitempty"`
 	Email       *openapi_types.Email `json:"email,omitempty"`
 	Password    *string              `json:"password,omitempty"`
+}
+
+// AnswerBuildRunQuestionRequest defines model for AnswerBuildRunQuestionRequest.
+type AnswerBuildRunQuestionRequest struct {
+	Answer string `json:"answer"`
 }
 
 // Approval defines model for Approval.
@@ -2145,9 +2387,13 @@ type BuildLine struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
 
 	// CreatedByUserId Absent after the account was deleted.
-	CreatedByUserId *openapi_types.UUID `json:"createdByUserId,omitempty"`
-	GitlabOrigin    string              `json:"gitlabOrigin"`
-	Id              openapi_types.UUID  `json:"id"`
+	CreatedByUserId *openapi_types.UUID  `json:"createdByUserId,omitempty"`
+	GitOrigin       string               `json:"gitOrigin"`
+	GitProvider     BuildLineGitProvider `json:"gitProvider"`
+
+	// GitTokenSecretId Absent until an owner or admin connects a token.
+	GitTokenSecretId *openapi_types.UUID `json:"gitTokenSecretId,omitempty"`
+	Id               openapi_types.UUID  `json:"id"`
 
 	// LeadBotId Absent after the lead was deleted.
 	LeadBotId       *openapi_types.UUID `json:"leadBotId,omitempty"`
@@ -2155,7 +2401,7 @@ type BuildLine struct {
 	Name            string              `json:"name"`
 	ProjectPath     string              `json:"projectPath"`
 
-	// Ready False when a role has no bot or the line has no lead.
+	// Ready False when a role has no bot
 	Ready               bool            `json:"ready"`
 	Roles               []BuildLineRole `json:"roles"`
 	RunBudgetMicros     *int64          `json:"runBudgetMicros,omitempty"`
@@ -2164,6 +2410,9 @@ type BuildLine struct {
 	UpdatedAt           time.Time       `json:"updatedAt"`
 	Version             int32           `json:"version"`
 }
+
+// BuildLineGitProvider defines model for BuildLine.GitProvider.
+type BuildLineGitProvider string
 
 // BuildLineBot defines model for BuildLineBot.
 type BuildLineBot struct {
@@ -2225,6 +2474,172 @@ type BuildLineStep struct {
 // BuildLineStepKind A merge is the last step, is done by bot.Box and always needs human_approval.
 type BuildLineStepKind string
 
+// BuildRun defines model for BuildRun.
+type BuildRun struct {
+	Bots         []BuildRunBot `json:"bots"`
+	Branch       *string       `json:"branch,omitempty"`
+	BudgetMicros *int64        `json:"budgetMicros,omitempty"`
+
+	// CanDecide The caller may answer and approve.
+	CanDecide bool `json:"canDecide"`
+
+	// CanManage The caller may cancel and resume.
+	CanManage      bool               `json:"canManage"`
+	ConversationId openapi_types.UUID `json:"conversationId"`
+	CreatedAt      time.Time          `json:"createdAt"`
+	DeadlineAt     *time.Time         `json:"deadlineAt,omitempty"`
+	Decisions      []BuildRunDecision `json:"decisions"`
+	ErrorCode      *string            `json:"errorCode,omitempty"`
+	Events         []BuildRunEvent    `json:"events"`
+
+	// Feedback Reason of the last failed check.
+	Feedback        *string            `json:"feedback,omitempty"`
+	FinishedAt      *time.Time         `json:"finishedAt,omitempty"`
+	Gates           []BuildRunGateView `json:"gates"`
+	HeadSha         *string            `json:"headSha,omitempty"`
+	Id              openapi_types.UUID `json:"id"`
+	IssueNumber     int                `json:"issueNumber"`
+	IssueTitle      string             `json:"issueTitle"`
+	IssueUrl        string             `json:"issueUrl"`
+	LineId          openapi_types.UUID `json:"lineId"`
+	LineName        string             `json:"lineName"`
+	MergeRequest    *int               `json:"mergeRequest,omitempty"`
+	MergeRequestUrl *string            `json:"mergeRequestUrl,omitempty"`
+	Questions       []BuildRunQuestion `json:"questions"`
+	Results         []BuildRunResult   `json:"results"`
+	SpentMicros     int64              `json:"spentMicros"`
+	StartedAt       *time.Time         `json:"startedAt,omitempty"`
+	Status          BuildRunStatus     `json:"status"`
+
+	// StepKey Empty while queued.
+	StepKey          string              `json:"stepKey"`
+	StepName         string              `json:"stepName"`
+	Steps            []BuildRunStepView  `json:"steps"`
+	TimeLimitMinutes *int                `json:"timeLimitMinutes,omitempty"`
+	WaitReason       *BuildRunWaitReason `json:"waitReason,omitempty"`
+}
+
+// BuildRunBot defines model for BuildRunBot.
+type BuildRunBot struct {
+	AvatarSeed string             `json:"avatarSeed"`
+	Id         openapi_types.UUID `json:"id"`
+	Name       string             `json:"name"`
+	Role       string             `json:"role"`
+	Working    bool               `json:"working"`
+}
+
+// BuildRunDecision defines model for BuildRunDecision.
+type BuildRunDecision struct {
+	// Comment Absent for people outside the chat.
+	Comment       *string                `json:"comment,omitempty"`
+	CreatedAt     time.Time              `json:"createdAt"`
+	DecidedByName *string                `json:"decidedByName,omitempty"`
+	Id            openapi_types.UUID     `json:"id"`
+	Sha           *string                `json:"sha,omitempty"`
+	Status        BuildRunDecisionStatus `json:"status"`
+}
+
+// BuildRunDecisionStatus defines model for BuildRunDecision.Status.
+type BuildRunDecisionStatus string
+
+// BuildRunEvent defines model for BuildRunEvent.
+type BuildRunEvent struct {
+	Actor     string    `json:"actor"`
+	CreatedAt time.Time `json:"createdAt"`
+	Text      string    `json:"text"`
+}
+
+// BuildRunGateView defines model for BuildRunGateView.
+type BuildRunGateView struct {
+	CheckedAt time.Time              `json:"checkedAt"`
+	Detail    string                 `json:"detail"`
+	Sha       *string                `json:"sha,omitempty"`
+	Status    BuildRunGateViewStatus `json:"status"`
+	Step      string                 `json:"step"`
+	Type      BuildLineGateType      `json:"type"`
+}
+
+// BuildRunGateViewStatus defines model for BuildRunGateView.Status.
+type BuildRunGateViewStatus string
+
+// BuildRunList defines model for BuildRunList.
+type BuildRunList struct {
+	Runs []BuildRunSummary `json:"runs"`
+}
+
+// BuildRunQuestion defines model for BuildRunQuestion.
+type BuildRunQuestion struct {
+	Answer         *string            `json:"answer,omitempty"`
+	AnsweredByName *string            `json:"answeredByName,omitempty"`
+	BotId          openapi_types.UUID `json:"botId"`
+	BotName        string             `json:"botName"`
+	CreatedAt      time.Time          `json:"createdAt"`
+	Id             openapi_types.UUID `json:"id"`
+	Open           bool               `json:"open"`
+	Options        *[]string          `json:"options,omitempty"`
+
+	// Question Absent for people outside the chat.
+	Question *string `json:"question,omitempty"`
+}
+
+// BuildRunResult defines model for BuildRunResult.
+type BuildRunResult struct {
+	AcceptanceCriteria *[]string          `json:"acceptanceCriteria,omitempty"`
+	BotId              openapi_types.UUID `json:"botId"`
+	CommitSha          *string            `json:"commitSha,omitempty"`
+	CreatedAt          time.Time          `json:"createdAt"`
+
+	// Kind result or review
+	Kind         string  `json:"kind"`
+	MergeRequest *int    `json:"mergeRequest,omitempty"`
+	Step         *string `json:"step,omitempty"`
+	Summary      string  `json:"summary"`
+	TestPlan     *string `json:"testPlan,omitempty"`
+	Verdict      *string `json:"verdict,omitempty"`
+}
+
+// BuildRunStatus defines model for BuildRunStatus.
+type BuildRunStatus string
+
+// BuildRunStepView defines model for BuildRunStepView.
+type BuildRunStepView struct {
+	// Failures Failed checks of this step in the run.
+	Failures    int                   `json:"failures"`
+	Key         string                `json:"key"`
+	Kind        BuildRunStepViewKind  `json:"kind"`
+	MaxAttempts int                   `json:"maxAttempts"`
+	Name        string                `json:"name"`
+	RoleName    *string               `json:"roleName,omitempty"`
+	State       BuildRunStepViewState `json:"state"`
+}
+
+// BuildRunStepViewKind defines model for BuildRunStepView.Kind.
+type BuildRunStepViewKind string
+
+// BuildRunStepViewState defines model for BuildRunStepView.State.
+type BuildRunStepViewState string
+
+// BuildRunSummary defines model for BuildRunSummary.
+type BuildRunSummary struct {
+	CreatedAt   time.Time          `json:"createdAt"`
+	FinishedAt  *time.Time         `json:"finishedAt,omitempty"`
+	Id          openapi_types.UUID `json:"id"`
+	IssueNumber int                `json:"issueNumber"`
+	IssueTitle  string             `json:"issueTitle"`
+	IssueUrl    string             `json:"issueUrl"`
+	LineId      openapi_types.UUID `json:"lineId"`
+	LineName    string             `json:"lineName"`
+	Status      BuildRunStatus     `json:"status"`
+
+	// StepKey Empty while queued.
+	StepKey    string              `json:"stepKey"`
+	StepName   string              `json:"stepName"`
+	WaitReason *BuildRunWaitReason `json:"waitReason,omitempty"`
+}
+
+// BuildRunWaitReason defines model for BuildRunWaitReason.
+type BuildRunWaitReason string
+
 // ChatAttachment defines model for ChatAttachment.
 type ChatAttachment struct {
 	Filename  string                 `json:"filename"`
@@ -2257,7 +2672,13 @@ type ChatHistory struct {
 
 // ChatMessage defines model for ChatMessage.
 type ChatMessage struct {
-	Attachments  *[]ChatAttachment      `json:"attachments,omitempty"`
+	Attachments *[]ChatAttachment `json:"attachments,omitempty"`
+
+	// BuildCard A question of a bot or an approval request in a build run. The run page has its current state.
+	BuildCard *ChatMessageBuildCard `json:"buildCard,omitempty"`
+
+	// BuildRunId The build run that a system line belongs to.
+	BuildRunId   *openapi_types.UUID    `json:"buildRunId,omitempty"`
 	Content      string                 `json:"content"`
 	CreatedAt    time.Time              `json:"createdAt"`
 	GitChanges   *ChatMessageGitChanges `json:"gitChanges,omitempty"`
@@ -2302,6 +2723,17 @@ type ChatMessageKind string
 
 // ChatMessageSenderType defines model for ChatMessage.SenderType.
 type ChatMessageSenderType string
+
+// ChatMessageBuildCard A question of a bot or an approval request in a build run. The run page has its current state.
+type ChatMessageBuildCard struct {
+	DecisionId *openapi_types.UUID      `json:"decisionId,omitempty"`
+	QuestionId *openapi_types.UUID      `json:"questionId,omitempty"`
+	RunId      openapi_types.UUID       `json:"runId"`
+	Type       ChatMessageBuildCardType `json:"type"`
+}
+
+// ChatMessageBuildCardType defines model for ChatMessageBuildCard.Type.
+type ChatMessageBuildCardType string
 
 // ChatMessageGitChanges defines model for ChatMessageGitChanges.
 type ChatMessageGitChanges struct {
@@ -2594,8 +3026,12 @@ type CreateBotRequest struct {
 
 // CreateBuildLineRequest defines model for CreateBuildLineRequest.
 type CreateBuildLineRequest struct {
-	// GitlabOrigin A GitLab origin registered in the workspace, or https://gitlab.com:443.
-	GitlabOrigin string `json:"gitlabOrigin"`
+	// GitOrigin https://gitlab.com:443 or a registered GitLab origin, https://github.com:443, or a registered Gitea origin.
+	GitOrigin   string                            `json:"gitOrigin"`
+	GitProvider CreateBuildLineRequestGitProvider `json:"gitProvider"`
+
+	// GitTokenSecretId Workspace secret for the API host that bot.Box uses to read checks and to merge. Only owners and admins can set or change it.
+	GitTokenSecretId *openapi_types.UUID `json:"gitTokenSecretId,omitempty"`
 
 	// LeadBotId A bot of the line that answers in the chat when nobody is mentioned.
 	LeadBotId       openapi_types.UUID `json:"leadBotId"`
@@ -2614,6 +3050,9 @@ type CreateBuildLineRequest struct {
 	RunTimeLimitMinutes int32           `json:"runTimeLimitMinutes"`
 	Steps               []BuildLineStep `json:"steps"`
 }
+
+// CreateBuildLineRequestGitProvider defines model for CreateBuildLineRequest.GitProvider.
+type CreateBuildLineRequestGitProvider string
 
 // CreateGroupRequest defines model for CreateGroupRequest.
 type CreateGroupRequest struct {
@@ -2734,6 +3173,12 @@ type CreatedInvitationResponse struct {
 	Invitation InvitationSummary `json:"invitation"`
 	InviteUrl  string            `json:"inviteUrl"`
 	Token      string            `json:"token"`
+}
+
+// DecideBuildRunRequest defines model for DecideBuildRunRequest.
+type DecideBuildRunRequest struct {
+	Approve bool    `json:"approve"`
+	Comment *string `json:"comment,omitempty"`
 }
 
 // DesktopAction defines model for DesktopAction.
@@ -2925,6 +3370,19 @@ type GitFileSummary struct {
 	Path      string        `json:"path"`
 	Status    GitFileStatus `json:"status"`
 	Truncated bool          `json:"truncated"`
+}
+
+// GitIssue defines model for GitIssue.
+type GitIssue struct {
+	Labels []string `json:"labels"`
+	Number int      `json:"number"`
+	Title  string   `json:"title"`
+	Url    string   `json:"url"`
+}
+
+// GitIssueList defines model for GitIssueList.
+type GitIssueList struct {
+	Issues []GitIssue `json:"issues"`
 }
 
 // GitLabInstance defines model for GitLabInstance.
@@ -3531,6 +3989,13 @@ type RestoreKnowledgeEntryRequest struct {
 	Version int32 `json:"version"`
 }
 
+// ResumeBuildRunRequest defines model for ResumeBuildRunRequest.
+type ResumeBuildRunRequest struct {
+	// BudgetMicros New run budget. Must be above the spend.
+	BudgetMicros *int64 `json:"budgetMicros,omitempty"`
+	RemoveBudget *bool  `json:"removeBudget,omitempty"`
+}
+
 // RoleTemplate defines model for RoleTemplate.
 type RoleTemplate struct {
 	Bots      []RoleTemplateBot  `json:"bots"`
@@ -3688,6 +4153,11 @@ type SetupCompleteRequest struct {
 // SetupStatusResponse defines model for SetupStatusResponse.
 type SetupStatusResponse struct {
 	SetupRequired bool `json:"setupRequired"`
+}
+
+// StartBuildRunRequest defines model for StartBuildRunRequest.
+type StartBuildRunRequest struct {
+	IssueNumber int `json:"issueNumber"`
 }
 
 // StartCodexPlanRequest defines model for StartCodexPlanRequest.
@@ -3901,8 +4371,12 @@ type UpdateBotRequest struct {
 
 // UpdateBuildLineRequest defines model for UpdateBuildLineRequest.
 type UpdateBuildLineRequest struct {
-	// GitlabOrigin A GitLab origin registered in the workspace, or https://gitlab.com:443.
-	GitlabOrigin string `json:"gitlabOrigin"`
+	// GitOrigin https://gitlab.com:443 or a registered GitLab origin, https://github.com:443, or a registered Gitea origin.
+	GitOrigin   string                            `json:"gitOrigin"`
+	GitProvider UpdateBuildLineRequestGitProvider `json:"gitProvider"`
+
+	// GitTokenSecretId Workspace secret for the API host that bot.Box uses to read checks and to merge. Only owners and admins can set or change it.
+	GitTokenSecretId *openapi_types.UUID `json:"gitTokenSecretId,omitempty"`
 
 	// LeadBotId A bot of the line that answers in the chat when nobody is mentioned.
 	LeadBotId       openapi_types.UUID `json:"leadBotId"`
@@ -3921,6 +4395,9 @@ type UpdateBuildLineRequest struct {
 	// Version Version that the caller edited.
 	Version int32 `json:"version"`
 }
+
+// UpdateBuildLineRequestGitProvider defines model for UpdateBuildLineRequest.GitProvider.
+type UpdateBuildLineRequestGitProvider string
 
 // UpdateEgressPolicyRequest defines model for UpdateEgressPolicyRequest.
 type UpdateEgressPolicyRequest struct {
@@ -4271,6 +4748,17 @@ type GetBudgetSummaryParams struct {
 	BotId *openapi_types.UUID `form:"botId,omitempty" json:"botId,omitempty"`
 }
 
+// ListBuildLineIssuesParams defines parameters for ListBuildLineIssues.
+type ListBuildLineIssuesParams struct {
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+}
+
+// ListBuildRunsParams defines parameters for ListBuildRuns.
+type ListBuildRunsParams struct {
+	LineId *openapi_types.UUID `form:"lineId,omitempty" json:"lineId,omitempty"`
+	Active *bool               `form:"active,omitempty" json:"active,omitempty"`
+}
+
 // UploadChatAttachmentMultipartBody defines parameters for UploadChatAttachment.
 type UploadChatAttachmentMultipartBody struct {
 	File openapi_types.File `json:"file"`
@@ -4438,6 +4926,18 @@ type CreateBuildLineJSONRequestBody = CreateBuildLineRequest
 
 // UpdateBuildLineJSONRequestBody defines body for UpdateBuildLine for application/json ContentType.
 type UpdateBuildLineJSONRequestBody = UpdateBuildLineRequest
+
+// StartBuildRunJSONRequestBody defines body for StartBuildRun for application/json ContentType.
+type StartBuildRunJSONRequestBody = StartBuildRunRequest
+
+// DecideBuildRunJSONRequestBody defines body for DecideBuildRun for application/json ContentType.
+type DecideBuildRunJSONRequestBody = DecideBuildRunRequest
+
+// AnswerBuildRunQuestionJSONRequestBody defines body for AnswerBuildRunQuestion for application/json ContentType.
+type AnswerBuildRunQuestionJSONRequestBody = AnswerBuildRunQuestionRequest
+
+// ResumeBuildRunJSONRequestBody defines body for ResumeBuildRun for application/json ContentType.
+type ResumeBuildRunJSONRequestBody = ResumeBuildRunRequest
 
 // UploadChatAttachmentMultipartRequestBody defines body for UploadChatAttachment for multipart/form-data ContentType.
 type UploadChatAttachmentMultipartRequestBody UploadChatAttachmentMultipartBody

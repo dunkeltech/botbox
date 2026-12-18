@@ -28,15 +28,15 @@ ORDER BY lb.line_id, lb.position;
 
 -- name: InsertBuildLine :one
 INSERT INTO build_lines (
-    workspace_id, conversation_id, name, gitlab_origin, project_path, definition,
+    workspace_id, conversation_id, name, git_provider, git_origin, project_path, git_token_secret_id, definition,
     run_budget_micros, run_time_limit_minutes, max_parallel_runs, created_by_user_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 RETURNING *;
 
 -- name: UpdateBuildLine :one
 UPDATE build_lines
-SET name = $3, gitlab_origin = $4, project_path = $5, definition = $6, run_budget_micros = $7,
-    run_time_limit_minutes = $8, max_parallel_runs = $9, version = version + 1, updated_at = now()
+SET name = $3, git_provider = $4, git_origin = $5, project_path = $6, git_token_secret_id = $7, definition = $8,
+    run_budget_micros = $9, run_time_limit_minutes = $10, max_parallel_runs = $11, version = version + 1, updated_at = now()
 WHERE workspace_id = $1 AND id = $2
 RETURNING *;
 
@@ -70,3 +70,13 @@ WHERE l.workspace_id = $1 AND l.conversation_id = $2
     WHERE m.workspace_id = l.workspace_id AND m.conversation_id = l.conversation_id
       AND m.member_type = 'bot' AND m.member_id = lb.bot_id
   );
+
+-- name: GetBuildLineForRun :one
+SELECT * FROM build_lines WHERE workspace_id = $1 AND id = $2 FOR SHARE;
+
+-- name: GetBuildLineTokenSecret :one
+SELECT * FROM workspace_secrets WHERE workspace_id = $1 AND id = $2;
+
+-- name: BotInBuildLine :one
+-- Bots of a build line never merge themselves (ADR-0070).
+SELECT EXISTS (SELECT 1 FROM build_line_bots WHERE workspace_id = $1 AND bot_id = $2) AS found;

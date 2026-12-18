@@ -3,6 +3,7 @@
 package mcpproxy
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -11,9 +12,18 @@ import (
 	"github.com/google/uuid"
 )
 
+// ExtraTools adds tools that other packages serve on the same endpoint, such as
+// the build run tools (ADR-0070).
+type ExtraTools interface {
+	Definitions() []groups.TeamToolDefinition
+	Handles(name string) bool
+	Call(ctx context.Context, workspaceID, botID uuid.UUID, name string, args json.RawMessage) (string, error)
+	Result(text string, err error) string
+}
+
 // TeamHandler exposes coordination tools on the bot's private egress proxy.
 // A turn ID selects work for the pinned identity and never changes that identity.
-func TeamHandler(tools groups.TeamTools, workspaceID, botID uuid.UUID) http.Handler {
+func TeamHandler(tools groups.TeamTools, extra ExtraTools, workspaceID, botID uuid.UUID) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -41,7 +51,11 @@ func TeamHandler(tools groups.TeamTools, workspaceID, botID uuid.UUID) http.Hand
 				"serverInfo":      map[string]string{"name": "botbox-team", "version": "0.1.0"},
 			})
 		case "tools/list":
-			writeProxyRPCOK(w, req.ID, map[string]any{"tools": groups.TeamToolDefinitions(true)})
+			defs := groups.TeamToolDefinitions(true)
+			if extra != nil {
+				defs = append(defs, extra.Definitions()...)
+			}
+			writeProxyRPCOK(w, req.ID, map[string]any{"tools": defs})
 		case "tools/call":
 			var params struct {
 				Name      string          `json:"name"`
@@ -49,6 +63,14 @@ func TeamHandler(tools groups.TeamTools, workspaceID, botID uuid.UUID) http.Hand
 			}
 			var args struct {
 				TurnID uuid.UUID `json:"turn_id"`
+			}
+			if json.Unmarshal(req.Params, &params) == nil && extra != nil && extra.Handles(params.Name) {
+				result, err := extra.Call(r.Context(), workspaceID, botID, params.Name, params.Arguments)
+				writeProxyRPCOK(w, req.ID, map[string]any{
+					"isError": err != nil,
+					"content": []map[string]string{{"type": "text", "text": extra.Result(result, err)}},
+				})
+				return
 			}
 			if json.Unmarshal(req.Params, &params) != nil || json.Unmarshal(params.Arguments, &args) != nil || args.TurnID == uuid.Nil {
 				writeProxyRPCError(w, http.StatusOK, req.ID, -32602, "a valid turn_id is required")

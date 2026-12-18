@@ -240,7 +240,7 @@ type BuildLine struct {
 	WorkspaceID         pgtype.UUID        `json:"workspace_id"`
 	ConversationID      pgtype.UUID        `json:"conversation_id"`
 	Name                string             `json:"name"`
-	GitlabOrigin        string             `json:"gitlab_origin"`
+	GitOrigin           string             `json:"git_origin"`
 	ProjectPath         string             `json:"project_path"`
 	Definition          []byte             `json:"definition"`
 	RunBudgetMicros     pgtype.Int8        `json:"run_budget_micros"`
@@ -250,6 +250,8 @@ type BuildLine struct {
 	CreatedByUserID     pgtype.UUID        `json:"created_by_user_id"`
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	GitProvider         string             `json:"git_provider"`
+	GitTokenSecretID    pgtype.UUID        `json:"git_token_secret_id"`
 }
 
 type BuildLineBot struct {
@@ -258,6 +260,123 @@ type BuildLineBot struct {
 	BotID       pgtype.UUID `json:"bot_id"`
 	RoleKey     string      `json:"role_key"`
 	Position    int32       `json:"position"`
+}
+
+type BuildRun struct {
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	LineID           pgtype.UUID        `json:"line_id"`
+	ConversationID   pgtype.UUID        `json:"conversation_id"`
+	IssueNumber      int32              `json:"issue_number"`
+	IssueTitle       string             `json:"issue_title"`
+	IssueUrl         string             `json:"issue_url"`
+	IssueBody        string             `json:"issue_body"`
+	Definition       []byte             `json:"definition"`
+	Status           string             `json:"status"`
+	WaitReason       string             `json:"wait_reason"`
+	Phase            string             `json:"phase"`
+	StepKey          string             `json:"step_key"`
+	Visit            int32              `json:"visit"`
+	Attempts         []byte             `json:"attempts"`
+	Nudged           bool               `json:"nudged"`
+	Feedback         string             `json:"feedback"`
+	MergeRequest     pgtype.Int4        `json:"merge_request"`
+	Branch           string             `json:"branch"`
+	HeadSha          string             `json:"head_sha"`
+	BudgetMicros     pgtype.Int8        `json:"budget_micros"`
+	TimeLimitMinutes int32              `json:"time_limit_minutes"`
+	DeadlineAt       pgtype.Timestamptz `json:"deadline_at"`
+	WaitingSince     pgtype.Timestamptz `json:"waiting_since"`
+	ErrorCode        string             `json:"error_code"`
+	StartedByUserID  pgtype.UUID        `json:"started_by_user_id"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	StartedAt        pgtype.Timestamptz `json:"started_at"`
+	FinishedAt       pgtype.Timestamptz `json:"finished_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+type BuildRunDecision struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	RunID           pgtype.UUID        `json:"run_id"`
+	Visit           int32              `json:"visit"`
+	Sha             string             `json:"sha"`
+	MessageID       pgtype.UUID        `json:"message_id"`
+	Status          string             `json:"status"`
+	Comment         string             `json:"comment"`
+	DecidedByUserID pgtype.UUID        `json:"decided_by_user_id"`
+	DecidedAt       pgtype.Timestamptz `json:"decided_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+type BuildRunEvent struct {
+	ID          int64              `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	RunID       pgtype.UUID        `json:"run_id"`
+	Actor       string             `json:"actor"`
+	Text        string             `json:"text"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type BuildRunGate struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	RunID       pgtype.UUID        `json:"run_id"`
+	Visit       int32              `json:"visit"`
+	StepKey     string             `json:"step_key"`
+	GateType    string             `json:"gate_type"`
+	Status      string             `json:"status"`
+	Detail      string             `json:"detail"`
+	Sha         string             `json:"sha"`
+	CheckedAt   pgtype.Timestamptz `json:"checked_at"`
+}
+
+type BuildRunQuestion struct {
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	RunID            pgtype.UUID        `json:"run_id"`
+	Visit            int32              `json:"visit"`
+	BotID            pgtype.UUID        `json:"bot_id"`
+	TurnID           pgtype.UUID        `json:"turn_id"`
+	MessageID        pgtype.UUID        `json:"message_id"`
+	Question         string             `json:"question"`
+	Options          []byte             `json:"options"`
+	Answer           pgtype.Text        `json:"answer"`
+	AnsweredByUserID pgtype.UUID        `json:"answered_by_user_id"`
+	AnsweredAt       pgtype.Timestamptz `json:"answered_at"`
+	Delivered        bool               `json:"delivered"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
+type BuildRunResult struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	RunID       pgtype.UUID        `json:"run_id"`
+	Visit       int32              `json:"visit"`
+	SubtaskID   pgtype.UUID        `json:"subtask_id"`
+	TurnID      pgtype.UUID        `json:"turn_id"`
+	BotID       pgtype.UUID        `json:"bot_id"`
+	Kind        string             `json:"kind"`
+	Payload     []byte             `json:"payload"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type BuildRunSession struct {
+	WorkspaceID       pgtype.UUID `json:"workspace_id"`
+	RunID             pgtype.UUID `json:"run_id"`
+	BotID             pgtype.UUID `json:"bot_id"`
+	Runner            string      `json:"runner"`
+	ExternalSessionID string      `json:"external_session_id"`
+}
+
+type BuildRunTurn struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	TurnID      pgtype.UUID `json:"turn_id"`
+	RunID       pgtype.UUID `json:"run_id"`
+	Visit       int32       `json:"visit"`
+	StepKey     string      `json:"step_key"`
+	BotID       pgtype.UUID `json:"bot_id"`
+	Purpose     string      `json:"purpose"`
+	SubtaskID   pgtype.UUID `json:"subtask_id"`
 }
 
 type ChatAttachment struct {

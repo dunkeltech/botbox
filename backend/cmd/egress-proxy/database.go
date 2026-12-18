@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/dunkeltech/botbox/backend/internal/buildruns"
 	"io"
 	"log/slog"
 	"net"
@@ -368,7 +369,7 @@ func databaseHandlerWithLifecycle(
 		NativeOnly:         nativeOnly,
 		LLM:                llm,
 		MCP:                mcpSvc.Handler(workspace, bot),
-		TeamMCP:            mcpproxy.TeamHandler(groups.TeamTools{Pool: pool, Signal: signal}, workspace, bot),
+		TeamMCP:            mcpproxy.TeamHandler(groups.TeamTools{Pool: pool, Signal: signal}, buildruns.Tools{Pool: pool, Ring: ring, Signal: signal}, workspace, bot),
 		MemoryMCP:          mcpproxy.MemoryHandler(memory.Service{Pool: pool, Ring: ring, Signal: signal}, knowledge.Service{Pool: pool, Ring: ring, Signal: signal}, workspace, bot),
 		ChatAttachments:    mcpproxy.AttachmentHandler(pool, workspace, bot),
 		AuthMode: func(ctx context.Context) (string, error) {
