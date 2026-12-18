@@ -122,10 +122,14 @@ func TestBuildLinesAPI(t *testing.T) {
 	update := lineBody("Feature delivery", l.atlas.Id, l.kobold.Id, l.nimbus.Id)
 	update["version"] = 1
 	update["steps"].([]any)[1].(map[string]any)["split"] = true
+	update["autoLabel"] = " bot-ready "
 	var updated apigen.BuildLine
 	l.call(http.StatusOK, http.MethodPut, one, update, l.admin, &updated)
 	if updated.Version != 2 || updated.Roles[1].Bots[0].Id != l.kobold.Id || updated.Steps[1].Split == nil || !*updated.Steps[1].Split || updated.Steps[0].Split != nil {
 		t.Errorf("updated line = %+v", updated)
+	}
+	if line.AutoLabel != nil || updated.AutoLabel == nil || *updated.AutoLabel != "bot-ready" {
+		t.Errorf("label = %v, then %v", line.AutoLabel, updated.AutoLabel)
 	}
 	l.wantCode(http.StatusConflict, "build_line.version_conflict", http.MethodPut, one, update, l.owner)
 
@@ -231,6 +235,10 @@ func TestBuildLineRejections(t *testing.T) {
 		"bad project path":      {400, "validation_error", with("projectPath", "addons")},
 		"lead outside the line": {400, "validation_error", with("leadBotId", uuid.New())},
 		"short time limit":      {400, "validation_error", with("runTimeLimitMinutes", 5)},
+		"two labels":            {400, "validation_error", with("autoLabel", "bot,ready")},
+		"blank label":           {400, "validation_error", with("autoLabel", " ")},
+		"long label":            {400, "validation_error", with("autoLabel", strings.Repeat("l", 101))},
+		"secret as label":       {400, "build_line.secret_rejected", with("autoLabel", "ghp_1234567890abcdefghij")},
 		"wrong type":            {400, "validation_error", with("maxParallelRuns", "two")},
 		"unknown bot":           {404, "bot.not_found", lineBody("Line", l.atlas.Id, uuid.New(), l.kobold.Id)},
 		"unknown person":        {400, "validation_error", with("memberUserIds", []any{uuid.New()})},

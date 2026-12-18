@@ -81,6 +81,9 @@ type Input struct {
 	RunBudgetMicros     *int64
 	RunTimeLimitMinutes int32
 	MaxParallelRuns     int32
+	// AutoLabel makes the line pick up open issues with this label. Nil turns
+	// it off.
+	AutoLabel *string
 }
 
 // Line is a build line with its bots by role key.
@@ -134,6 +137,13 @@ func (in Input) normalize() (Input, error) {
 	if in.MaxParallelRuns < 1 || in.MaxParallelRuns > 20 {
 		return in, invalid("parallel runs must be 1..20")
 	}
+	if in.AutoLabel != nil {
+		label, err := cleanLine("the label", *in.AutoLabel, 100)
+		if err != nil || strings.Contains(label, ",") {
+			return in, invalid("the label must be one name of 1..100 characters without commas")
+		}
+		in.AutoLabel = &label
+	}
 	seen := map[uuid.UUID]bool{}
 	for _, role := range in.Definition.Roles {
 		if len(in.Bots[role.Key]) == 0 {
@@ -158,6 +168,9 @@ func (in Input) normalize() (Input, error) {
 // texts returns everything that ends up in prompts or is visible to viewers.
 func (in Input) texts() []string {
 	out := []string{in.Name}
+	if in.AutoLabel != nil {
+		out = append(out, *in.AutoLabel)
+	}
 	for _, r := range in.Definition.Roles {
 		out = append(out, r.Name)
 	}
@@ -301,7 +314,7 @@ func (s Service) Create(ctx context.Context, workspaceID, userID uuid.UUID, in I
 		row, err := q.InsertBuildLine(ctx, db.InsertBuildLineParams{
 			WorkspaceID: pgID(workspaceID), ConversationID: chat, Name: in.Name, GitProvider: string(in.GitProvider), GitOrigin: in.GitOrigin,
 			ProjectPath: in.ProjectPath, GitTokenSecretID: optionalID(in.GitTokenSecretID), Definition: raw, RunBudgetMicros: budget(in.RunBudgetMicros),
-			RunTimeLimitMinutes: in.RunTimeLimitMinutes, MaxParallelRuns: in.MaxParallelRuns, CreatedByUserID: pgID(userID),
+			RunTimeLimitMinutes: in.RunTimeLimitMinutes, MaxParallelRuns: in.MaxParallelRuns, CreatedByUserID: pgID(userID), AutoLabel: label(in.AutoLabel),
 		})
 		if err != nil {
 			return nameTaken(err)
@@ -350,7 +363,7 @@ func (s Service) Update(ctx context.Context, workspaceID, userID, id uuid.UUID, 
 		row, err := q.UpdateBuildLine(ctx, db.UpdateBuildLineParams{
 			WorkspaceID: current.WorkspaceID, ID: current.ID, Name: in.Name, GitProvider: string(in.GitProvider), GitOrigin: in.GitOrigin,
 			ProjectPath: in.ProjectPath, GitTokenSecretID: optionalID(in.GitTokenSecretID), Definition: raw, RunBudgetMicros: budget(in.RunBudgetMicros),
-			RunTimeLimitMinutes: in.RunTimeLimitMinutes, MaxParallelRuns: in.MaxParallelRuns,
+			RunTimeLimitMinutes: in.RunTimeLimitMinutes, MaxParallelRuns: in.MaxParallelRuns, AutoLabel: label(in.AutoLabel),
 		})
 		if err != nil {
 			return nameTaken(err)
@@ -525,6 +538,13 @@ func checkOrigin(ctx context.Context, q *db.Queries, workspaceID uuid.UUID, in I
 		return fmt.Errorf("load Git host of build line: %w", err)
 	}
 	return nil
+}
+
+func label(value *string) pgtype.Text {
+	if value == nil {
+		return pgtype.Text{}
+	}
+	return pgtype.Text{String: *value, Valid: true}
 }
 
 func optionalID(id *uuid.UUID) pgtype.UUID {

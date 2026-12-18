@@ -140,6 +140,8 @@ func TestInputNormalize(t *testing.T) {
 		"unknown provider":      func(in *Input) { in.GitProvider = "svn" },
 		"GitHub Enterprise":     func(in *Input) { in.GitProvider, in.GitOrigin = githost.GitHub, "https://git.example.com:443" },
 		"coverage on Gitea":     func(in *Input) { in.GitProvider = githost.Gitea },
+		"blank label":           func(in *Input) { blank := " "; in.AutoLabel = &blank },
+		"two labels":            func(in *Input) { two := "bot,ready"; in.AutoLabel = &two },
 		"too many bots": func(in *Input) {
 			for i := range MaxBots {
 				in.Bots["dev"] = append(in.Bots["dev"], id(byte(10+i)))

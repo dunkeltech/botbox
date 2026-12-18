@@ -111,7 +111,7 @@ func (q *Queries) DeleteBuildLineBots(ctx context.Context, arg DeleteBuildLineBo
 }
 
 const getBuildLine = `-- name: GetBuildLine :one
-SELECT l.id, l.workspace_id, l.conversation_id, l.name, l.git_origin, l.project_path, l.definition, l.run_budget_micros, l.run_time_limit_minutes, l.max_parallel_runs, l.version, l.created_by_user_id, l.created_at, l.updated_at, l.git_provider, l.git_token_secret_id, c.lead_bot_id
+SELECT l.id, l.workspace_id, l.conversation_id, l.name, l.git_origin, l.project_path, l.definition, l.run_budget_micros, l.run_time_limit_minutes, l.max_parallel_runs, l.version, l.created_by_user_id, l.created_at, l.updated_at, l.git_provider, l.git_token_secret_id, l.auto_label, l.auto_checked_at, c.lead_bot_id
 FROM build_lines l
 JOIN conversations c ON c.workspace_id = l.workspace_id AND c.id = l.conversation_id
 WHERE l.workspace_id = $1 AND l.id = $2
@@ -147,13 +147,15 @@ func (q *Queries) GetBuildLine(ctx context.Context, arg GetBuildLineParams) (Get
 		&i.BuildLine.UpdatedAt,
 		&i.BuildLine.GitProvider,
 		&i.BuildLine.GitTokenSecretID,
+		&i.BuildLine.AutoLabel,
+		&i.BuildLine.AutoCheckedAt,
 		&i.LeadBotID,
 	)
 	return i, err
 }
 
 const getBuildLineForRun = `-- name: GetBuildLineForRun :one
-SELECT id, workspace_id, conversation_id, name, git_origin, project_path, definition, run_budget_micros, run_time_limit_minutes, max_parallel_runs, version, created_by_user_id, created_at, updated_at, git_provider, git_token_secret_id FROM build_lines WHERE workspace_id = $1 AND id = $2 FOR SHARE
+SELECT id, workspace_id, conversation_id, name, git_origin, project_path, definition, run_budget_micros, run_time_limit_minutes, max_parallel_runs, version, created_by_user_id, created_at, updated_at, git_provider, git_token_secret_id, auto_label, auto_checked_at FROM build_lines WHERE workspace_id = $1 AND id = $2 FOR SHARE
 `
 
 type GetBuildLineForRunParams struct {
@@ -181,6 +183,8 @@ func (q *Queries) GetBuildLineForRun(ctx context.Context, arg GetBuildLineForRun
 		&i.UpdatedAt,
 		&i.GitProvider,
 		&i.GitTokenSecretID,
+		&i.AutoLabel,
+		&i.AutoCheckedAt,
 	)
 	return i, err
 }
@@ -226,9 +230,9 @@ func (q *Queries) GetBuildLineTokenSecret(ctx context.Context, arg GetBuildLineT
 const insertBuildLine = `-- name: InsertBuildLine :one
 INSERT INTO build_lines (
     workspace_id, conversation_id, name, git_provider, git_origin, project_path, git_token_secret_id, definition,
-    run_budget_micros, run_time_limit_minutes, max_parallel_runs, created_by_user_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-RETURNING id, workspace_id, conversation_id, name, git_origin, project_path, definition, run_budget_micros, run_time_limit_minutes, max_parallel_runs, version, created_by_user_id, created_at, updated_at, git_provider, git_token_secret_id
+    run_budget_micros, run_time_limit_minutes, max_parallel_runs, created_by_user_id, auto_label
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+RETURNING id, workspace_id, conversation_id, name, git_origin, project_path, definition, run_budget_micros, run_time_limit_minutes, max_parallel_runs, version, created_by_user_id, created_at, updated_at, git_provider, git_token_secret_id, auto_label, auto_checked_at
 `
 
 type InsertBuildLineParams struct {
@@ -244,6 +248,7 @@ type InsertBuildLineParams struct {
 	RunTimeLimitMinutes int32       `json:"run_time_limit_minutes"`
 	MaxParallelRuns     int32       `json:"max_parallel_runs"`
 	CreatedByUserID     pgtype.UUID `json:"created_by_user_id"`
+	AutoLabel           pgtype.Text `json:"auto_label"`
 }
 
 func (q *Queries) InsertBuildLine(ctx context.Context, arg InsertBuildLineParams) (BuildLine, error) {
@@ -260,6 +265,7 @@ func (q *Queries) InsertBuildLine(ctx context.Context, arg InsertBuildLineParams
 		arg.RunTimeLimitMinutes,
 		arg.MaxParallelRuns,
 		arg.CreatedByUserID,
+		arg.AutoLabel,
 	)
 	var i BuildLine
 	err := row.Scan(
@@ -279,6 +285,8 @@ func (q *Queries) InsertBuildLine(ctx context.Context, arg InsertBuildLineParams
 		&i.UpdatedAt,
 		&i.GitProvider,
 		&i.GitTokenSecretID,
+		&i.AutoLabel,
+		&i.AutoCheckedAt,
 	)
 	return i, err
 }
@@ -350,7 +358,7 @@ func (q *Queries) ListBuildLineBots(ctx context.Context, workspaceID pgtype.UUID
 }
 
 const listBuildLines = `-- name: ListBuildLines :many
-SELECT l.id, l.workspace_id, l.conversation_id, l.name, l.git_origin, l.project_path, l.definition, l.run_budget_micros, l.run_time_limit_minutes, l.max_parallel_runs, l.version, l.created_by_user_id, l.created_at, l.updated_at, l.git_provider, l.git_token_secret_id, c.lead_bot_id
+SELECT l.id, l.workspace_id, l.conversation_id, l.name, l.git_origin, l.project_path, l.definition, l.run_budget_micros, l.run_time_limit_minutes, l.max_parallel_runs, l.version, l.created_by_user_id, l.created_at, l.updated_at, l.git_provider, l.git_token_secret_id, l.auto_label, l.auto_checked_at, c.lead_bot_id
 FROM build_lines l
 JOIN conversations c ON c.workspace_id = l.workspace_id AND c.id = l.conversation_id
 WHERE l.workspace_id = $1
@@ -388,6 +396,8 @@ func (q *Queries) ListBuildLines(ctx context.Context, workspaceID pgtype.UUID) (
 			&i.BuildLine.UpdatedAt,
 			&i.BuildLine.GitProvider,
 			&i.BuildLine.GitTokenSecretID,
+			&i.BuildLine.AutoLabel,
+			&i.BuildLine.AutoCheckedAt,
 			&i.LeadBotID,
 		); err != nil {
 			return nil, err
@@ -430,9 +440,10 @@ func (q *Queries) SetGroupLead(ctx context.Context, arg SetGroupLeadParams) erro
 const updateBuildLine = `-- name: UpdateBuildLine :one
 UPDATE build_lines
 SET name = $3, git_provider = $4, git_origin = $5, project_path = $6, git_token_secret_id = $7, definition = $8,
-    run_budget_micros = $9, run_time_limit_minutes = $10, max_parallel_runs = $11, version = version + 1, updated_at = now()
+    run_budget_micros = $9, run_time_limit_minutes = $10, max_parallel_runs = $11, auto_label = $12,
+    version = version + 1, updated_at = now()
 WHERE workspace_id = $1 AND id = $2
-RETURNING id, workspace_id, conversation_id, name, git_origin, project_path, definition, run_budget_micros, run_time_limit_minutes, max_parallel_runs, version, created_by_user_id, created_at, updated_at, git_provider, git_token_secret_id
+RETURNING id, workspace_id, conversation_id, name, git_origin, project_path, definition, run_budget_micros, run_time_limit_minutes, max_parallel_runs, version, created_by_user_id, created_at, updated_at, git_provider, git_token_secret_id, auto_label, auto_checked_at
 `
 
 type UpdateBuildLineParams struct {
@@ -447,6 +458,7 @@ type UpdateBuildLineParams struct {
 	RunBudgetMicros     pgtype.Int8 `json:"run_budget_micros"`
 	RunTimeLimitMinutes int32       `json:"run_time_limit_minutes"`
 	MaxParallelRuns     int32       `json:"max_parallel_runs"`
+	AutoLabel           pgtype.Text `json:"auto_label"`
 }
 
 func (q *Queries) UpdateBuildLine(ctx context.Context, arg UpdateBuildLineParams) (BuildLine, error) {
@@ -462,6 +474,7 @@ func (q *Queries) UpdateBuildLine(ctx context.Context, arg UpdateBuildLineParams
 		arg.RunBudgetMicros,
 		arg.RunTimeLimitMinutes,
 		arg.MaxParallelRuns,
+		arg.AutoLabel,
 	)
 	var i BuildLine
 	err := row.Scan(
@@ -481,6 +494,8 @@ func (q *Queries) UpdateBuildLine(ctx context.Context, arg UpdateBuildLineParams
 		&i.UpdatedAt,
 		&i.GitProvider,
 		&i.GitTokenSecretID,
+		&i.AutoLabel,
+		&i.AutoCheckedAt,
 	)
 	return i, err
 }

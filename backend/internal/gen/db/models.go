@@ -252,6 +252,8 @@ type BuildLine struct {
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 	GitProvider         string             `json:"git_provider"`
 	GitTokenSecretID    pgtype.UUID        `json:"git_token_secret_id"`
+	AutoLabel           pgtype.Text        `json:"auto_label"`
+	AutoCheckedAt       pgtype.Timestamptz `json:"auto_checked_at"`
 }
 
 type BuildLineBot struct {

@@ -50,7 +50,7 @@ func buildLineInput(req apigen.UpdateBuildLineRequest) buildlines.Input {
 		Name: req.Name, GitProvider: githost.Provider(req.GitProvider), GitOrigin: req.GitOrigin, ProjectPath: req.ProjectPath,
 		GitTokenSecretID: req.GitTokenSecretId, LeadBotID: req.LeadBotId,
 		RunBudgetMicros: req.RunBudgetMicros, RunTimeLimitMinutes: req.RunTimeLimitMinutes, MaxParallelRuns: req.MaxParallelRuns,
-		Bots: make(map[string][]uuid.UUID, len(req.Roles)),
+		AutoLabel: req.AutoLabel, Bots: make(map[string][]uuid.UUID, len(req.Roles)),
 	}
 	for _, r := range req.Roles {
 		in.Definition.Roles = append(in.Definition.Roles, buildlines.Role{Key: r.Key, Name: r.Name})
@@ -89,6 +89,9 @@ func toAPIBuildLine(l buildlines.Line) apigen.BuildLine {
 	if l.LeadBotID.Valid {
 		id := fromPGUUID(l.LeadBotID)
 		out.LeadBotId = &id
+	}
+	if l.AutoLabel.Valid {
+		out.AutoLabel = &l.AutoLabel.String
 	}
 	if l.GitTokenSecretID.Valid {
 		id := fromPGUUID(l.GitTokenSecretID)
@@ -200,7 +203,7 @@ func (s *server) handleCreateBuildLine(w http.ResponseWriter, r *http.Request) {
 		Name: req.Name, GitProvider: apigen.UpdateBuildLineRequestGitProvider(req.GitProvider), GitOrigin: req.GitOrigin,
 		GitTokenSecretId: req.GitTokenSecretId, ProjectPath: req.ProjectPath, LeadBotId: req.LeadBotId,
 		RunBudgetMicros: req.RunBudgetMicros, RunTimeLimitMinutes: req.RunTimeLimitMinutes, MaxParallelRuns: req.MaxParallelRuns,
-		Roles: req.Roles, Steps: req.Steps,
+		AutoLabel: req.AutoLabel, Roles: req.Roles, Steps: req.Steps,
 	})
 	id, err := s.buildLines().Create(r.Context(), fromPGUUID(ws.ID), claims.Subject, in, people)
 	if err != nil {

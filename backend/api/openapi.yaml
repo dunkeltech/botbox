@@ -6809,6 +6809,7 @@ components:
         runBudgetMicros: {type: integer, format: int64}
         runTimeLimitMinutes: {type: integer, format: int32}
         maxParallelRuns: {type: integer, format: int32}
+        autoLabel: {type: string, description: Label that starts runs by itself.}
         version: {type: integer, format: int32}
         ready: {type: boolean, description: False when a role has no bot, the line has no lead, or no access token is connected.}
         roles: {type: array, items: {$ref: '#/components/schemas/BuildLineRole'}}
@@ -6832,6 +6833,7 @@ components:
         runBudgetMicros: {type: integer, format: int64, minimum: 1, maximum: 1000000000000, description: Spend limit of one run in microdollars. Absent means no limit.}
         runTimeLimitMinutes: {type: integer, format: int32, minimum: 10, maximum: 10080}
         maxParallelRuns: {type: integer, format: int32, minimum: 1, maximum: 20}
+        autoLabel: {type: string, minLength: 1, maxLength: 100, description: Open issues with this label start runs by themselves. Absent turns it off.}
         roles: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/BuildLineRoleInput'}}
         steps: {type: array, minItems: 1, maxItems: 12, items: {$ref: '#/components/schemas/BuildLineStep'}}
         memberUserIds: {type: array, maxItems: 19, description: People who join the chat besides the caller., items: {type: string, format: uuid}}
@@ -6849,6 +6851,7 @@ components:
         runBudgetMicros: {type: integer, format: int64, minimum: 1, maximum: 1000000000000, description: Spend limit of one run in microdollars. Absent means no limit.}
         runTimeLimitMinutes: {type: integer, format: int32, minimum: 10, maximum: 10080}
         maxParallelRuns: {type: integer, format: int32, minimum: 1, maximum: 20}
+        autoLabel: {type: string, minLength: 1, maxLength: 100, description: Open issues with this label start runs by themselves. Absent turns it off.}
         roles: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/BuildLineRoleInput'}}
         steps: {type: array, minItems: 1, maxItems: 12, items: {$ref: '#/components/schemas/BuildLineStep'}}
     GitIssue:

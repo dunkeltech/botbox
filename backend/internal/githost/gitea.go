@@ -153,3 +153,18 @@ func (g gitea) Merge(ctx context.Context, number int, sha string) error {
 	_, err := g.call(ctx, http.MethodPost, fmt.Sprintf("%s/pulls/%d/merge", g.repo, number), body, nil)
 	return err
 }
+
+func (g gitea) LabeledIssues(ctx context.Context, label string) ([]Issue, error) {
+	q := url.Values{"state": {"open"}, "type": {"issues"}, "limit": {"50"}, "labels": {label}}
+	var rows []giteaIssue
+	if _, err := g.call(ctx, http.MethodGet, g.repo+"/issues?"+q.Encode(), nil, &rows); err != nil {
+		return nil, err
+	}
+	out := make([]Issue, 0, len(rows))
+	for _, r := range rows {
+		if r.PullRequest == nil {
+			out = append(out, r.issue())
+		}
+	}
+	return withLabel(out, label, sameLabel), nil
+}

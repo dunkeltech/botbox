@@ -154,3 +154,18 @@ func (g gitlab) Merge(ctx context.Context, number int, sha string) error {
 	_, err := g.call(ctx, http.MethodPut, fmt.Sprintf("%s/merge_requests/%d/merge", g.project, number), body, nil)
 	return err
 }
+
+// LabeledIssues sorts by update time, because adding a label to an old issue
+// counts as an update.
+func (g gitlab) LabeledIssues(ctx context.Context, label string) ([]Issue, error) {
+	q := url.Values{"state": {"opened"}, "per_page": {"50"}, "labels": {label}, "order_by": {"updated_at"}}
+	var rows []gitlabIssue
+	if _, err := g.call(ctx, http.MethodGet, g.project+"/issues?"+q.Encode(), nil, &rows); err != nil {
+		return nil, err
+	}
+	out := make([]Issue, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, r.issue())
+	}
+	return withLabel(out, label, sameLabel), nil
+}

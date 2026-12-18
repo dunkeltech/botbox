@@ -49,6 +49,8 @@ func TestBuildLinesMigration(t *testing.T) {
 		"second line in one chat":      {insert, []any{uuid.New(), ws, chat, "B", `{}`, 480, 2}},
 		"chat of another workspace":    {insert, []any{uuid.New(), ws, foreignChat, "B", `{}`, 480, 2}},
 		"bot of another workspace":     {`INSERT INTO build_line_bots (workspace_id, line_id, bot_id, role_key, position) VALUES ($1, $2, $3, 'dev', 1)`, []any{ws, line, foreignBot}},
+		"blank label":                  {`UPDATE build_lines SET auto_label = ' ' WHERE id = $1`, []any{line}},
+		"long label":                   {`UPDATE build_lines SET auto_label = $2 WHERE id = $1`, []any{line, strings.Repeat("l", 101)}},
 		"chat deleted while line uses": {`DELETE FROM conversations WHERE id = $1`, []any{chat}},
 	} {
 		if _, err := pool.Exec(ctx, tc.sql, tc.args...); err == nil {

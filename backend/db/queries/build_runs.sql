@@ -232,3 +232,23 @@ UPDATE build_run_subtasks SET bot_id = $3 WHERE workspace_id = $1 AND id = $2;
 
 -- name: MarkBuildRunSubtaskNudged :exec
 UPDATE build_run_subtasks SET nudged = true WHERE workspace_id = $1 AND id = $2;
+
+-- name: ClaimBuildLinesForPickup :many
+-- Lines whose label was not checked since before. The claim marks them, so
+-- parallel API instances check each line once.
+UPDATE build_lines SET auto_checked_at = sqlc.arg(checked_at)::timestamptz
+WHERE id IN (
+    SELECT l.id FROM build_lines l
+    WHERE l.auto_label IS NOT NULL AND l.git_token_secret_id IS NOT NULL
+      AND (l.auto_checked_at IS NULL OR l.auto_checked_at < sqlc.arg(before)::timestamptz)
+    ORDER BY l.auto_checked_at NULLS FIRST
+    LIMIT 20
+    FOR UPDATE SKIP LOCKED
+)
+RETURNING *;
+
+-- name: BuildRunIssueSeen :one
+-- A line picks up an issue once. People can start it again by hand.
+SELECT EXISTS (
+    SELECT 1 FROM build_runs WHERE workspace_id = $1 AND line_id = $2 AND issue_number = $3
+) AS found;

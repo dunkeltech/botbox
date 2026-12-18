@@ -80,6 +80,16 @@ the lead merges the branches into one merge request, and the gates of the step c
 that merge request. A review or merge step cannot be split, because it judges one
 change.
 
+**Automatic pickup.** A line can name one label. Every five minutes bot.Box lists
+the open issues with this label and queues a run for each one that never had a run
+in this line, at most 10 per check. An issue whose run failed or was cancelled does
+not come back by itself; a person starts it again. bot.Box checks the labels in the
+answer again, because GitLab reads `Any` and `None` as wildcards and Gitea ignores
+labels it does not know and then returns every issue. Whoever can set labels on the
+Git host can start runs, so the option is off by default, and the budget, the time
+limit and the number of parallel runs of the line still apply. Polling needs no
+public webhook endpoint and no webhook secret; the price is a delay of some minutes.
+
 **Merge.** bot.Box merges, not a bot. The merge step is the last one and always has
 `human_approval`.
 
@@ -115,6 +125,7 @@ request fails, the new bots stay and can be used again.
 4. The lead bot splits one step for several bots. Adapters for GitLab, GitHub and
    registered Gitea instances. Private Gitea hosts are not supported, because
    bot.Box reaches Git hosts only on public addresses, as for GitLab (ADR-0019).
+5. Automatic pickup of issues by label.
 
 ## Consequences
 

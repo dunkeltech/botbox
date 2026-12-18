@@ -2404,6 +2404,9 @@ type BudgetSummary struct {
 
 // BuildLine defines model for BuildLine.
 type BuildLine struct {
+	// AutoLabel Label that starts runs by itself.
+	AutoLabel *string `json:"autoLabel,omitempty"`
+
 	// ConversationId Group chat of the line. Only its members can read it.
 	ConversationId openapi_types.UUID `json:"conversationId"`
 
@@ -3064,6 +3067,9 @@ type CreateBotRequest struct {
 
 // CreateBuildLineRequest defines model for CreateBuildLineRequest.
 type CreateBuildLineRequest struct {
+	// AutoLabel Open issues with this label start runs by themselves. Absent turns it off.
+	AutoLabel *string `json:"autoLabel,omitempty"`
+
 	// GitOrigin https://gitlab.com:443 or a registered GitLab origin, https://github.com:443, or a registered Gitea origin.
 	GitOrigin   string                            `json:"gitOrigin"`
 	GitProvider CreateBuildLineRequestGitProvider `json:"gitProvider"`
@@ -4409,6 +4415,9 @@ type UpdateBotRequest struct {
 
 // UpdateBuildLineRequest defines model for UpdateBuildLineRequest.
 type UpdateBuildLineRequest struct {
+	// AutoLabel Open issues with this label start runs by themselves. Absent turns it off.
+	AutoLabel *string `json:"autoLabel,omitempty"`
+
 	// GitOrigin https://gitlab.com:443 or a registered GitLab origin, https://github.com:443, or a registered Gitea origin.
 	GitOrigin   string                            `json:"gitOrigin"`
 	GitProvider UpdateBuildLineRequestGitProvider `json:"gitProvider"`

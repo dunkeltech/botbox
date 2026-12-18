@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -35,6 +37,10 @@ type fakeHost struct {
 	merged   []string
 	mrReads  int
 	issueErr error
+	// labelHook runs before LabeledIssues answers.
+	labelHook func(context.Context)
+	labelErr  error
+	labeled   []string
 }
 
 func (h *fakeHost) Issue(_ context.Context, n int) (githost.Issue, error) {
@@ -57,6 +63,25 @@ func (h *fakeHost) OpenIssues(context.Context, string) ([]githost.Issue, error) 
 	for _, i := range h.issues {
 		if i.Open {
 			out = append(out, i)
+		}
+	}
+	return out, nil
+}
+
+func (h *fakeHost) LabeledIssues(ctx context.Context, label string) ([]githost.Issue, error) {
+	if h.labelHook != nil {
+		h.labelHook(ctx)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.labeled = append(h.labeled, label)
+	if h.labelErr != nil {
+		return nil, h.labelErr
+	}
+	var out []githost.Issue
+	for _, n := range slices.Sorted(maps.Keys(h.issues)) {
+		if slices.Contains(h.issues[n].Labels, label) {
+			out = append(out, h.issues[n])
 		}
 	}
 	return out, nil
@@ -106,6 +131,8 @@ type fakeQueue struct {
 	mu    sync.Mutex
 	turns []queued
 	err   error
+	// notify, when set, gets every queued turn.
+	notify chan queued
 }
 
 func (q *fakeQueue) Enqueue(_ context.Context, _, bot, turn uuid.UUID) error {
@@ -115,6 +142,9 @@ func (q *fakeQueue) Enqueue(_ context.Context, _, bot, turn uuid.UUID) error {
 		return q.err
 	}
 	q.turns = append(q.turns, queued{bot, turn})
+	if q.notify != nil {
+		q.notify <- queued{bot, turn}
+	}
 	return nil
 }
 

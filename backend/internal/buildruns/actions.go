@@ -10,7 +10,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/dunkeltech/botbox/backend/internal/buildlines"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/githost"
 	"github.com/dunkeltech/botbox/backend/internal/memory"
@@ -76,6 +75,69 @@ func (e *Engine) Issues(ctx context.Context, workspaceID, userID, lineID uuid.UU
 	return host.OpenIssues(ctx, search)
 }
 
+// ready checks that every role has a bot and the line has a lead.
+func (e *Engine) ready(ctx context.Context, q *db.Queries, line db.GetBuildLineRow) error {
+	if !line.LeadBotID.Valid {
+		return fmt.Errorf("%w: the line has no lead", ErrNotReady)
+	}
+	bots, err := q.ListBuildLineBots(ctx, line.BuildLine.WorkspaceID)
+	if err != nil {
+		return fmt.Errorf("list bots of build line: %w", err)
+	}
+	r, err := decodeRun(db.BuildRun{Definition: line.BuildLine.Definition, Attempts: []byte("{}")})
+	if err != nil {
+		return err
+	}
+	for _, role := range r.def.Roles {
+		found := false
+		for _, b := range bots {
+			found = found || (b.LineID == line.BuildLine.ID && b.RoleKey == role.Key)
+		}
+		if !found {
+			return fmt.Errorf("%w: the role %s has no bot", ErrNotReady, role.Name)
+		}
+	}
+	return nil
+}
+
+// queueRun records a queued run for an open issue and wakes the engine.
+func (e *Engine) queueRun(ctx context.Context, line db.BuildLine, issue githost.Issue, actor string, startedBy pgtype.UUID) (uuid.UUID, error) {
+	if issue.Number < 1 || issue.Number > 1<<30 {
+		return uuid.Nil, ErrValidation
+	}
+	var id uuid.UUID
+	err := e.inLineTx(ctx, func(q *db.Queries) error {
+		row, err := q.InsertBuildRun(ctx, db.InsertBuildRunParams{
+			WorkspaceID: line.WorkspaceID, LineID: line.ID, ConversationID: line.ConversationID,
+			IssueNumber: int32(issue.Number), // #nosec G115 -- checked to be at most 1<<30 above
+			IssueTitle:  clip(strings.TrimSpace(issue.Title), 255), IssueUrl: clip(issue.URL, 1024),
+			IssueBody: clip(issue.Body, 16000), Definition: line.Definition, BudgetMicros: line.RunBudgetMicros,
+			TimeLimitMinutes: line.RunTimeLimitMinutes, StartedByUserID: startedBy,
+		})
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return ErrIssueBusy
+		}
+		if err != nil {
+			return fmt.Errorf("create build run: %w", err)
+		}
+		id = row.ID.Bytes
+		r, err := decodeRun(row)
+		if err != nil {
+			return err
+		}
+		if err := e.event(ctx, q, r, actor, fmt.Sprintf("queued #%d", issue.Number)); err != nil {
+			return err
+		}
+		_, err = say(ctx, q, r, fmt.Sprintf("%s queued a run for #%d %s.", actor, issue.Number, r.IssueTitle), nil)
+		return err
+	})
+	if err == nil {
+		e.Kick(line.WorkspaceID.Bytes, id)
+	}
+	return id, err
+}
+
 // Start queues a run for an open issue. The engine starts it when the line
 // has room.
 func (e *Engine) Start(ctx context.Context, workspaceID, userID, lineID uuid.UUID, number int) (uuid.UUID, error) {
@@ -87,27 +149,8 @@ func (e *Engine) Start(ctx context.Context, workspaceID, userID, lineID uuid.UUI
 	if err != nil {
 		return uuid.Nil, err
 	}
-	if !line.LeadBotID.Valid {
-		return uuid.Nil, fmt.Errorf("%w: the line has no lead", ErrNotReady)
-	}
-	bots, err := q.ListBuildLineBots(ctx, pgID(workspaceID))
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("list bots of build line: %w", err)
-	}
-	var def buildlines.Definition
-	r, err := decodeRun(db.BuildRun{Definition: line.BuildLine.Definition, Attempts: []byte("{}")})
-	if err != nil {
+	if err := e.ready(ctx, q, line); err != nil {
 		return uuid.Nil, err
-	}
-	def = r.def
-	for _, role := range def.Roles {
-		found := false
-		for _, b := range bots {
-			found = found || (b.LineID == line.BuildLine.ID && b.RoleKey == role.Key)
-		}
-		if !found {
-			return uuid.Nil, fmt.Errorf("%w: the role %s has no bot", ErrNotReady, role.Name)
-		}
 	}
 	host, err := e.host(ctx, q, line.BuildLine)
 	if err != nil {
@@ -123,41 +166,11 @@ func (e *Engine) Start(ctx context.Context, workspaceID, userID, lineID uuid.UUI
 	if !issue.Open {
 		return uuid.Nil, ErrIssueClosed
 	}
-	var id uuid.UUID
-	err = e.inLineTx(ctx, func(q *db.Queries) error {
-		row, err := q.InsertBuildRun(ctx, db.InsertBuildRunParams{
-			WorkspaceID: pgID(workspaceID), LineID: line.BuildLine.ID, ConversationID: line.BuildLine.ConversationID,
-			IssueNumber: int32(number), // #nosec G115 -- number is checked to be at most 1<<30 above
-			IssueTitle:  clip(strings.TrimSpace(issue.Title), 255), IssueUrl: clip(issue.URL, 1024),
-			IssueBody: clip(issue.Body, 16000), Definition: line.BuildLine.Definition, BudgetMicros: line.BuildLine.RunBudgetMicros,
-			TimeLimitMinutes: line.BuildLine.RunTimeLimitMinutes, StartedByUserID: pgID(userID),
-		})
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			return ErrIssueBusy
-		}
-		if err != nil {
-			return fmt.Errorf("create build run: %w", err)
-		}
-		id = row.ID.Bytes
-		r, err := decodeRun(row)
-		if err != nil {
-			return err
-		}
-		person, err := q.GetUserByID(ctx, pgID(userID))
-		if err != nil {
-			return fmt.Errorf("load user: %w", err)
-		}
-		if err := e.event(ctx, q, r, person.DisplayName, fmt.Sprintf("queued #%d", number)); err != nil {
-			return err
-		}
-		_, err = say(ctx, q, r, fmt.Sprintf("%s queued a run for #%d %s.", person.DisplayName, number, r.IssueTitle), nil)
-		return err
-	})
-	if err == nil {
-		e.Kick(workspaceID, id)
+	person, err := q.GetUserByID(ctx, pgID(userID))
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("load user: %w", err)
 	}
-	return id, err
+	return e.queueRun(ctx, line.BuildLine, issue, person.DisplayName, pgID(userID))
 }
 
 func (e *Engine) inLineTx(ctx context.Context, fn func(q *db.Queries) error) error {

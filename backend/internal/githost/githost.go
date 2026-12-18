@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -104,6 +105,8 @@ type Change struct {
 type Host interface {
 	Issue(ctx context.Context, number int) (Issue, error)
 	OpenIssues(ctx context.Context, search string) ([]Issue, error)
+	// LabeledIssues lists up to 50 open issues that carry exactly this label.
+	LabeledIssues(ctx context.Context, label string) ([]Issue, error)
 	MergeRequest(ctx context.Context, number int) (MergeRequest, error)
 	Checks(ctx context.Context, sha string) (Checks, error)
 	Changes(ctx context.Context, number int) ([]Change, error)
@@ -299,3 +302,18 @@ func diffStat(diff string) (add, del int) {
 }
 
 const maxPages = 10
+
+// withLabel keeps the open issues that really carry the label. The filter of
+// the Git host is not enough: GitLab reads "Any" and "None" as wildcards, and
+// Gitea ignores a label it does not know and then returns every open issue.
+func withLabel(issues []Issue, label string, same func(a, b string) bool) []Issue {
+	out := make([]Issue, 0, len(issues))
+	for _, i := range issues {
+		if i.Open && slices.ContainsFunc(i.Labels, func(l string) bool { return same(l, label) }) {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+func sameLabel(a, b string) bool { return a == b }

@@ -154,6 +154,11 @@ func (e *Engine) Kick(workspaceID, runID uuid.UUID) {
 // Loop advances all unfinished runs every interval and kicked runs at once.
 func (e *Engine) Loop(ctx context.Context, interval time.Duration) {
 	kick := e.kicks()
+	// Label checks wait for Git hosts. They run beside the runs, so a slow
+	// host of one line does not stop the runs of all workspaces.
+	var pickup sync.WaitGroup
+	defer pickup.Wait()
+	pickup.Go(func() { e.pickUpLoop(ctx, interval) })
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {

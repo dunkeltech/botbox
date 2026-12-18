@@ -33,6 +33,26 @@ func (q *Queries) AnswerBuildRunQuestion(ctx context.Context, arg AnswerBuildRun
 	return err
 }
 
+const buildRunIssueSeen = `-- name: BuildRunIssueSeen :one
+SELECT EXISTS (
+    SELECT 1 FROM build_runs WHERE workspace_id = $1 AND line_id = $2 AND issue_number = $3
+) AS found
+`
+
+type BuildRunIssueSeenParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	LineID      pgtype.UUID `json:"line_id"`
+	IssueNumber int32       `json:"issue_number"`
+}
+
+// A line picks up an issue once. People can start it again by hand.
+func (q *Queries) BuildRunIssueSeen(ctx context.Context, arg BuildRunIssueSeenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, buildRunIssueSeen, arg.WorkspaceID, arg.LineID, arg.IssueNumber)
+	var found bool
+	err := row.Scan(&found)
+	return found, err
+}
+
 const buildRunSpend = `-- name: BuildRunSpend :one
 SELECT COALESCE(sum(COALESCE(u.cost_micros, u.internal_charge_micros, u.reserved_micros, 0)), 0)::bigint AS spent_micros
 FROM usage_records u
@@ -51,6 +71,65 @@ func (q *Queries) BuildRunSpend(ctx context.Context, arg BuildRunSpendParams) (i
 	var spent_micros int64
 	err := row.Scan(&spent_micros)
 	return spent_micros, err
+}
+
+const claimBuildLinesForPickup = `-- name: ClaimBuildLinesForPickup :many
+UPDATE build_lines SET auto_checked_at = $1::timestamptz
+WHERE id IN (
+    SELECT l.id FROM build_lines l
+    WHERE l.auto_label IS NOT NULL AND l.git_token_secret_id IS NOT NULL
+      AND (l.auto_checked_at IS NULL OR l.auto_checked_at < $2::timestamptz)
+    ORDER BY l.auto_checked_at NULLS FIRST
+    LIMIT 20
+    FOR UPDATE SKIP LOCKED
+)
+RETURNING id, workspace_id, conversation_id, name, git_origin, project_path, definition, run_budget_micros, run_time_limit_minutes, max_parallel_runs, version, created_by_user_id, created_at, updated_at, git_provider, git_token_secret_id, auto_label, auto_checked_at
+`
+
+type ClaimBuildLinesForPickupParams struct {
+	CheckedAt pgtype.Timestamptz `json:"checked_at"`
+	Before    pgtype.Timestamptz `json:"before"`
+}
+
+// Lines whose label was not checked since before. The claim marks them, so
+// parallel API instances check each line once.
+func (q *Queries) ClaimBuildLinesForPickup(ctx context.Context, arg ClaimBuildLinesForPickupParams) ([]BuildLine, error) {
+	rows, err := q.db.Query(ctx, claimBuildLinesForPickup, arg.CheckedAt, arg.Before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BuildLine
+	for rows.Next() {
+		var i BuildLine
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.ConversationID,
+			&i.Name,
+			&i.GitOrigin,
+			&i.ProjectPath,
+			&i.Definition,
+			&i.RunBudgetMicros,
+			&i.RunTimeLimitMinutes,
+			&i.MaxParallelRuns,
+			&i.Version,
+			&i.CreatedByUserID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.GitProvider,
+			&i.GitTokenSecretID,
+			&i.AutoLabel,
+			&i.AutoCheckedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const countActiveBuildRunsOfLine = `-- name: CountActiveBuildRunsOfLine :one

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -223,5 +224,57 @@ func TestErrorsAndSafety(t *testing.T) {
 	}
 	if host, _ := (githost.Repository{Provider: githost.GitHub, Origin: "https://github.com:443"}).APIHost(); host != "api.github.com" {
 		t.Errorf("GitHub API host = %q", host)
+	}
+}
+
+// The filters of the Git hosts are not strict, so the adapters check the labels
+// again. Otherwise a wildcard or an unknown label would start every issue.
+func TestLabeledIssues(t *testing.T) {
+	type names []map[string]string
+	for name, tc := range map[string]struct {
+		provider              githost.Provider
+		origin, header, value string
+		path                  string
+		answer                any
+		label                 string
+		want                  []int
+	}{
+		"gitlab": {githost.GitLab, "https://gitlab.com:443", "PRIVATE-TOKEN", token, "/projects/odoo%2Faddons/issues", []map[string]any{
+			{"iid": 1, "state": "opened", "labels": []string{"bot", "bug"}}, {"iid": 2, "state": "opened", "labels": []string{"Bot"}}, {"iid": 3, "state": "closed", "labels": []string{"bot"}},
+		}, "bot", []int{1}},
+		"gitlab wildcard": {githost.GitLab, "https://gitlab.com:443", "PRIVATE-TOKEN", token, "/projects/odoo%2Faddons/issues", []map[string]any{
+			{"iid": 1, "state": "opened", "labels": []string{"bug"}},
+		}, "Any", nil},
+		"github": {githost.GitHub, "https://github.com:443", "Authorization", "Bearer " + token, "/repos/odoo/addons/issues", []map[string]any{
+			{"number": 5, "state": "open", "labels": names{{"name": "bot"}}, "pull_request": map[string]any{"url": "x"}}, {"number": 6, "state": "open", "labels": names{{"name": "Bot"}}}, {"number": 7, "state": "open"},
+		}, "bot", []int{6}},
+		"gitea unknown label": {githost.Gitea, "https://git.example.org:443", "Authorization", "token " + token, "/repos/odoo/addons/issues", []map[string]any{
+			{"number": 8, "state": "open"}, {"number": 9, "state": "open", "labels": names{{"name": "bug"}}},
+		}, "bot", nil},
+		"gitea": {githost.Gitea, "https://git.example.org:443", "Authorization", "token " + token, "/repos/odoo/addons/issues", []map[string]any{
+			{"number": 8, "state": "open", "labels": names{{"name": "bot"}}}, {"number": 9, "state": "open", "labels": names{{"name": "bot"}}, "pull_request": map[string]any{"merged": false}},
+		}, "bot", []int{8}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, seen := server(t, tc.header, tc.value, map[string]any{"GET " + tc.path: tc.answer})
+			list, err := open(t, tc.provider, tc.origin, srv.URL).LabeledIssues(context.Background(), tc.label)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []int
+			for _, i := range list {
+				got = append(got, i.Number)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("issues = %v, want %v", got, tc.want)
+			}
+			if !strings.Contains((*seen)[0], "labels="+tc.label) {
+				t.Errorf("label not sent: %v", *seen)
+			}
+		})
+	}
+	srv, _ := server(t, "PRIVATE-TOKEN", token, map[string]any{"GET /projects/odoo%2Faddons/issues": 503})
+	if _, err := open(t, githost.GitLab, "https://gitlab.com:443", srv.URL).LabeledIssues(context.Background(), "bot"); !errors.Is(err, githost.ErrUnavailable) {
+		t.Errorf("host down = %v", err)
 	}
 }

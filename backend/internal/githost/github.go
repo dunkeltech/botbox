@@ -164,3 +164,20 @@ func (g github) Merge(ctx context.Context, number int, sha string) error {
 	_, err := g.call(ctx, http.MethodPut, fmt.Sprintf("%s/pulls/%d/merge", g.repo, number), body, nil)
 	return err
 }
+
+// LabeledIssues compares without case, because GitHub treats "Bot" and "bot"
+// as one label.
+func (g github) LabeledIssues(ctx context.Context, label string) ([]Issue, error) {
+	var rows []githubIssue
+	q := url.Values{"state": {"open"}, "per_page": {"50"}, "labels": {label}, "sort": {"updated"}}
+	if _, err := g.call(ctx, http.MethodGet, g.repo+"/issues?"+q.Encode(), nil, &rows); err != nil {
+		return nil, err
+	}
+	out := make([]Issue, 0, len(rows))
+	for _, r := range rows {
+		if r.PullRequest == nil {
+			out = append(out, r.issue())
+		}
+	}
+	return withLabel(out, label, strings.EqualFold), nil
+}
