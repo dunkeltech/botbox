@@ -7,6 +7,7 @@ import { BookOpen, MessagesSquare } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 
+import { BuildCard } from '@/components/builds/BuildCard';
 import { ChatTurnToolChip } from '@/components/chat/ChatTurnToolChip';
 import { GitChangeCard } from '@/components/git/GitChangeCard';
 import { MemorySavedCard } from '@/components/chat/MemorySavedCard';
@@ -170,6 +171,15 @@ export function ChatTranscriptRow({
         memory={message.memory}
         canManage={canManageMemory(memoryBotId)}
         onUpdated={refreshHistory}
+      />
+    );
+  } else if (message.kind === 'build_card' && message.buildCard) {
+    content = (
+      <BuildCard
+        className={cardClassName}
+        workspaceId={workspaceId}
+        card={message.buildCard}
+        content={message.content}
       />
     );
   } else if (message.kind === 'knowledge_suggestion') {

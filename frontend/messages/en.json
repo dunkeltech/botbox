@@ -113,7 +113,23 @@
     "guardrailInvalidPattern": "Invalid guardrail pattern. Check your RE2 regular expression or keyword syntax.",
     "sandboxGrantDuplicate": "An identical sandbox HTTP grant already exists for this route and port.",
     "sandboxGrantNotFound": "That sandbox HTTP grant no longer exists.",
-    "llmEndpointProtocolUnsupported": "This LLM endpoint does not serve the protocol the selected agent needs. Pick another gateway or enable the protocol in Workspace settings → Integrations."
+    "llmEndpointProtocolUnsupported": "This LLM endpoint does not serve the protocol the selected agent needs. Pick another gateway or enable the protocol in Workspace settings → Integrations.",
+    "buildLineNotFound": "This build line could not be found.",
+    "buildSecretRejected": "The text contains a credential or secret value. Remove it and keep it under Secrets.",
+    "buildLineNameTaken": "A build line with this name already exists. Choose another name.",
+    "buildLineVersionConflict": "Someone changed this build line meanwhile. Reload it and make your change again.",
+    "buildLineLimitReached": "This workspace has reached its limit of build lines.",
+    "buildLineBusy": "This build line still has unfinished runs. Cancel or finish them first.",
+    "buildLineNotReady": "The build line needs a bot for every role, a lead and an access token.",
+    "buildRunNotFound": "This build run could not be found.",
+    "buildRunIssueBusy": "This issue already has an unfinished run in this line.",
+    "buildRunIssueClosed": "The issue is closed or is not an issue of this repository.",
+    "buildRunState": "The run has moved on meanwhile. Reload the page to see what it needs now.",
+    "gitHostUnauthorized": "The Git host rejected the access token of the build line. An owner or admin must check it.",
+    "gitHostNotFound": "The Git host does not know this repository.",
+    "gitHostUnavailable": "The Git host did not answer. Try again in a moment.",
+    "groupBuildLine": "A build line uses this chat. Delete the build line first.",
+    "groupBuildLineBots": "A build line uses this chat and needs all of its bots in it."
   },
   "setup": {
     "eyebrow": "First-run setup wizard",
@@ -385,7 +401,8 @@
     "driverK8s": "Kubernetes",
     "createWorkspaceSubmit": "Create workspace",
     "creatingWorkspace": "Creating…",
-    "footerDrivers": "drivers: docker, kubernetes"
+    "footerDrivers": "drivers: docker, kubernetes",
+    "navBuilds": "Builds"
   },
   "fleet": {
     "eyebrow": "Fleet",
@@ -2215,7 +2232,8 @@
     "whoMember": "Member",
     "whoMemberDetail": "Group cards for a new host, a protected push, and a custom action. A workspace budget raise is decided by an owner or admin.",
     "whoViewer": "Viewer",
-    "whoViewerDetail": "Read only. A decision is refused."
+    "whoViewerDetail": "Read only. A decision is refused.",
+    "buildLines": "Build lines"
   },
   "gitlabInstances": {
     "title": "Self-hosted GitLab",
@@ -2654,5 +2672,392 @@
     "saveAsTemplate": "Save as template",
     "createAndUse": "Create and use",
     "createAndUseHelp": "This creates the template right away. Save the bot afterwards to use it."
+  },
+  "builds": {
+    "defaultName": "Feature delivery",
+    "newEyebrow": "New build line",
+    "editEyebrow": "Edit build line",
+    "heading": {
+      "basics": "Set up a build line",
+      "team": "Who works on it?",
+      "steps": "What happens, and when is it good enough?",
+      "start": "Which issue goes first?"
+    },
+    "lead": {
+      "basics": "A build line turns an issue into a reviewed merge request. Set it up once and use it for as many issues as you like.",
+      "team": "Give each role as many bots as it needs. Names are random, you can change every one. Then choose who the bots can ask.",
+      "steps": "Steps run from top to bottom. The next one starts only when all gates of the current one have passed.",
+      "start": "The line keeps running after this issue. Add more at any time."
+    },
+    "wizardSteps": "Wizard steps",
+    "tab": {
+      "basics": "Basics",
+      "team": "Team",
+      "steps": "Steps and gates",
+      "start": "Issue and start"
+    },
+    "template": {
+      "role": {
+        "lead": "Lead",
+        "developer": "Developer",
+        "reviewer": "Reviewer"
+      },
+      "step": {
+        "plan": "Plan",
+        "build": "Build",
+        "review": "Review",
+        "merge": "Merge",
+        "reproduce": "Reproduce",
+        "fix": "Fix",
+        "work": "Work"
+      },
+      "instructions": {
+        "plan": "Read the issue. Write acceptance criteria, a test plan and the parts that can be built separately.",
+        "build": "Build the change with tests on its own branch and open one merge request.",
+        "review": "Check the merge request against the acceptance criteria. Name every finding with file and line.",
+        "reproduce": "Find the cause of the bug. Write acceptance criteria and a test plan that shows the bug.",
+        "fix": "Write a test that fails because of the bug, then fix it with the smallest change.",
+        "work": "Do what the issue asks and report what you did."
+      }
+    },
+    "problems": {
+      "name": "Give the line a name.",
+      "project": "Enter the repository as group/project.",
+      "origin": "Choose a Git host.",
+      "roleWithoutBot": "The role {role} needs a bot.",
+      "model": "Choose a model for the new bots.",
+      "steps": "Add a step."
+    },
+    "basics": {
+      "name": "Name",
+      "project": "Repository",
+      "projectHelp": "Issues, merge requests and CI results come from here.",
+      "provider": "Git host",
+      "gitlab": "GitLab.com or a registered GitLab instance.",
+      "github": "Pull requests and check runs on github.com.",
+      "gitea": "A registered Gitea instance.",
+      "origin": "Host",
+      "noOrigin": "No instance registered",
+      "token": "Access token",
+      "tokenHelp": "A workspace secret for {host}. bot.Box reads checks and merges with it; bots never get it.",
+      "tokenAdminOnly": "Only owners and admins connect the token, because bot.Box merges with it.",
+      "noToken": "No token yet",
+      "tokenSet": "Token connected",
+      "template": "Start from",
+      "limits": "Limits for every issue",
+      "budget": "Budget in USD",
+      "budgetHelp": "The run pauses at this amount and asks you.",
+      "hours": "Time limit in hours",
+      "hoursHelp": "Waiting for a person does not count.",
+      "parallel": "Issues at the same time",
+      "parallelHelp": "Others wait in line for a free bot."
+    },
+    "templates": {
+      "feature": {
+        "title": "Feature",
+        "text": "Plan, build, review, merge. For issues with a clear goal."
+      },
+      "bugfix": {
+        "title": "Bug fix",
+        "text": "Starts with a test that shows the bug, then the fix."
+      },
+      "blank": {
+        "title": "Blank",
+        "text": "One step, no gates. Build your own order."
+      }
+    },
+    "start": {
+      "issueTitle": "Start with an issue",
+      "issue": "Issue number",
+      "issueHelp": "Optional. You can also add issues from the overview.",
+      "issueNeedsToken": "Without an access token bot.Box cannot read issues. An owner or admin can connect it later.",
+      "ready": "Ready to work?",
+      "checkComplete": "Name, repository, team and steps are complete.",
+      "checkToken": "No access token yet. The line cannot start runs until an owner or admin connects one.",
+      "checkTokenOk": "bot.Box reads checks on {host} with the chosen token.",
+      "checkMerge": "Only bot.Box merges, after the gates and a person approve. Bots of the line cannot merge.",
+      "checkConcurrency": "{bots, plural, one {# bot} other {# bots}} need running computers. The server runs a limited number of bot turns at the same time; more wait for a free slot.",
+      "ok": "Ready",
+      "attention": "Needs attention"
+    },
+    "saveFailed": "The build line was not saved",
+    "footEdit": "Changes apply to the next run. Runs in progress keep their rules.",
+    "footNothingYet": "Nothing is created until the last step.",
+    "footCreate": "Creates {bots, plural, =0 {no new bots} one {# new bot} other {# new bots}} and a group chat.",
+    "back": "Back",
+    "saving": "Saving…",
+    "saveLine": "Save build line",
+    "createLine": "Create build line",
+    "summary": "Summary",
+    "yourLine": "Your line",
+    "botCount": "{count, plural, one {# bot} other {# bots}}",
+    "groupChat": "Group chat",
+    "stepCount": "{count, plural, one {# step} other {# steps}}",
+    "gateCount": "{count, plural, one {# gate} other {# gates}}",
+    "team": {
+      "newRole": "New role",
+      "roleName": "Role",
+      "roleTemplate": "Role template",
+      "roleTemplateHelp": "New bots of this role follow the template.",
+      "noTemplate": "No template",
+      "countAria": "Number of bots: {role}",
+      "lessAria": "One bot less for {role}",
+      "moreAria": "One bot more for {role}",
+      "botCount": "{count, plural, one {# bot} other {# bots}}",
+      "existing": "Existing bot",
+      "botName": "Bot name",
+      "rollAria": "New random name for {name}",
+      "removeAria": "Remove {name}",
+      "addExisting": "Add an existing bot",
+      "pickBot": "Choose a bot",
+      "roleInUse": "A step uses this role.",
+      "removeRole": "Remove role",
+      "addRole": "Add role",
+      "rollAll": "Reroll all names",
+      "lead": "Lead",
+      "leadHelp": "Its first bot answers in the chat when nobody is mentioned.",
+      "model": "Model for new bots",
+      "modelNone": "Add a price for a model under Workspace settings first.",
+      "modelHelp": "New bots get this model. You can change it in each bot’s settings.",
+      "pickModel": "Choose a model",
+      "people": "People in the group chat",
+      "peopleHelp": "You can follow the work there, and bots ask these people when something is unclear.",
+      "youJoin": "You join the chat as well."
+    },
+    "steps": {
+      "botbox": "bot.Box",
+      "listAria": "Steps",
+      "mergeByBotbox": "bot.Box merges",
+      "gateCount": "{count, plural, one {# gate} other {# gates}}",
+      "add": "Add step",
+      "newStep": "New step",
+      "newInstructions": "Describe what the bot should do in this step.",
+      "name": "Step",
+      "upAria": "Move step up",
+      "downAria": "Move step down",
+      "removeAria": "Remove step {name}",
+      "who": "Who does it?",
+      "mergeHelp": "bot.Box merges the merge request after all gates passed. This step must be the last one.",
+      "whoHelp": "The next free bot with this role takes the step.",
+      "botboxMerges": "bot.Box merges",
+      "instructions": "Instructions",
+      "gates": "Quality gates",
+      "gatesLead": "All of these must pass before {next} starts.",
+      "gatesLeadLast": "All of these must pass before the run is done.",
+      "noGates": "No gates. The next step starts as soon as the bot reports a result.",
+      "checker": {
+        "botbox": "bot.Box",
+        "gitHost": "Git host",
+        "ci": "CI",
+        "bot": "Bot",
+        "person": "Person"
+      },
+      "removeGateAria": "Remove gate: {gate}",
+      "jobs": "CI jobs",
+      "listHelp": "Separate names with commas.",
+      "paths": "Protected paths",
+      "pathsHelp": "Patterns such as deploy/** or .gitlab-ci.yml, separated by commas.",
+      "minPercent": "Minimum coverage in percent",
+      "maxLines": "Maximum changed lines",
+      "needsMR": "This gate needs “Merge request is open” in this or an earlier step.",
+      "addGate": "Add gate",
+      "pickGate": "Choose a gate",
+      "onFailTitle": "If a gate fails",
+      "backTo": "Go back to",
+      "attempts": "Attempts, then ask a person"
+    },
+    "gates": {
+      "criteria_complete": {
+        "label": "Acceptance criteria and test plan are filled in",
+        "detail": "The bot reports both with its result."
+      },
+      "human_approval": {
+        "label": "A person approves",
+        "detail": "Valid for the current commit only."
+      },
+      "merge_request_open": {
+        "label": "Merge request is open",
+        "detail": "Not a draft and without merge conflicts."
+      },
+      "ci_jobs": {
+        "label": "CI jobs are green",
+        "detail": "On the latest commit of the merge request."
+      },
+      "coverage": {
+        "label": "Test coverage reaches a minimum",
+        "detail": "Reported by the GitLab pipeline."
+      },
+      "diff_size": {
+        "label": "The change stays small",
+        "detail": "Added and removed lines together."
+      },
+      "protected_paths": {
+        "label": "Protected files are unchanged",
+        "detail": "A person must make such changes."
+      },
+      "bot_review": {
+        "label": "Another bot approves the current commit",
+        "detail": "Never the bot that wrote the change."
+      },
+      "criteria_evidence": {
+        "label": "Every acceptance criterion has evidence",
+        "detail": "Test, screenshot or log, given in the review."
+      }
+    },
+    "startRun": {
+      "title": "Start {line} with an issue",
+      "search": "Search open issues",
+      "none": "No open issue matches.",
+      "legend": "Open issues",
+      "starting": "Starting…",
+      "start": "Start run"
+    },
+    "overview": {
+      "eyebrow": "Builds",
+      "title": "Build lines",
+      "summary": "{waiting, plural, =0 {Nothing needs you.} one {# run needs you.} other {# runs need you.}} {working, plural, =0 {} one {# is working.} other {# are working.}} {queued, plural, =0 {} one {# waits in line.} other {# wait in line.}}",
+      "new": "New build line",
+      "emptyTitle": "No build lines yet",
+      "emptyText": "A build line lets bots turn issues into reviewed merge requests, with quality gates that bot.Box checks.",
+      "progress": "{done} of {total} steps done",
+      "info": "{bots, plural, one {# bot} other {# bots}}, {steps, plural, one {# step} other {# steps}}, {parallel, plural, one {# issue at a time} other {# issues at the same time}}",
+      "notReady": "Not ready: a role has no bot or the line has no lead.",
+      "noToken": "Not ready: an owner or admin must connect an access token.",
+      "chat": "Chat",
+      "edit": "Edit line",
+      "addIssue": "Add issue",
+      "runsOf": "Runs of {line}",
+      "noRuns": "No runs yet."
+    },
+    "status": {
+      "queued": "Waits in line",
+      "running": "Running",
+      "waiting": "Needs a person",
+      "succeeded": "Merged",
+      "failed": "Failed",
+      "cancelled": "Cancelled",
+      "runningStep": "{step}",
+      "wait": {
+        "question": "A bot asks a question",
+        "approval": "Waits for approval",
+        "attempts": "Out of attempts",
+        "budget": "Out of budget",
+        "time": "Out of time",
+        "turn_failed": "A bot could not finish",
+        "no_bot": "Waits for a free bot",
+        "git_host": "Cannot read the repository"
+      }
+    },
+    "answer": {
+      "options": "Answers",
+      "own": "Or in your own words",
+      "send": "Answer"
+    },
+    "decide": {
+      "comment": "What should change?",
+      "commentHelp": "The bot gets this with the step it goes back to.",
+      "sendBack": "Send back",
+      "keep": "Keep",
+      "approve": "Approve",
+      "reject": "Reject"
+    },
+    "resume": {
+      "budget": "New budget in USD",
+      "raise": "Raise budget",
+      "remove": "Remove the limit",
+      "action": {
+        "attempts": "Try again",
+        "time": "Give more time",
+        "turn_failed": "Start the step again",
+        "no_bot": "Try again",
+        "git_host": "Try again",
+        "question": "Continue",
+        "approval": "Continue",
+        "budget": "Continue"
+      }
+    },
+    "cancel": {
+      "cancel": "Cancel run",
+      "confirm": "Yes, cancel the run",
+      "keep": "Keep running"
+    },
+    "card": {
+      "answered": "{name} answered: {answer}",
+      "answeredHidden": "This question has an answer.",
+      "decision": {
+        "approved": "Approved by {name}",
+        "rejected": "Sent back by {name}",
+        "expired": "A new commit replaced this request."
+      },
+      "questionAria": "Question from a bot",
+      "approvalAria": "Approval request",
+      "questionOpen": "A bot asks the people of this chat",
+      "questionDone": "Answered question",
+      "approvalOpen": "Waiting for your approval",
+      "approvalDone": "Approval request",
+      "noRight": "People of this chat with write access can answer.",
+      "openRun": "Open the run"
+    },
+    "run": {
+      "needsYou": "Needs a person",
+      "wait": {
+        "question": "A bot asks a question",
+        "approval": "Waiting for your approval",
+        "attempts": "The step failed its last attempt",
+        "budget": "The run used its budget",
+        "time": "The run reached its time limit",
+        "turn_failed": "A bot could not finish its step",
+        "no_bot": "No free bot with a running computer",
+        "git_host": "bot.Box cannot read the repository"
+      },
+      "questionHidden": "Only people of the chat see the question.",
+      "approveCommit": "Approve the merge request at commit {sha}.",
+      "approveStep": "Approve the result of this step.",
+      "noRight": "People of the chat with write access decide.",
+      "noManage": "The people who manage this line decide how to continue.",
+      "waitText": {
+        "attempts": "The reasons are below. Try again after you looked at them, or cancel the run.",
+        "budget": "Raise the budget or remove the limit to continue.",
+        "time": "Give the run more time to continue.",
+        "turn_failed": "Check the bot’s computer and credentials, then start the step again.",
+        "no_bot": "Start a computer of a bot with this role. The run continues by itself.",
+        "git_host": "An owner or admin must check the access token of the build line."
+      },
+      "mergeRequest": "Merge request {number}",
+      "openChat": "Open chat",
+      "lastCheck": "The last check failed",
+      "stepsAria": "Steps of this run",
+      "stepState": {
+        "done": "Passed",
+        "current": "Current step",
+        "pending": "Not started"
+      },
+      "failures": "{count} of {max} attempts failed",
+      "gatesOf": "Quality gates: {step}",
+      "gatesNotChecked": "bot.Box checks the gates after the bot reports a result.",
+      "gatesHelp": "Results hold for the commit they name. A new push checks again.",
+      "gateState": {
+        "passed": "Passed",
+        "failed": "Failed",
+        "error": "Not checked",
+        "pending": "Waiting"
+      },
+      "results": "Results",
+      "formerBot": "Deleted bot",
+      "verdict": {
+        "approve": "approved",
+        "changes_requested": "requested changes"
+      },
+      "happened": "What happened",
+      "thisRun": "This run",
+      "budget": "Budget",
+      "spent": "Spent so far: {amount}",
+      "time": "Working time",
+      "timeLeft": "{minutes} min left",
+      "rulesFixed": "The run follows the rules it started with. Changes to the line apply to the next issue.",
+      "bots": "Bots",
+      "working": "Working",
+      "idle": "Idle"
+    }
   }
 }
