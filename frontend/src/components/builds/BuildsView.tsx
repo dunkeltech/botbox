@@ -82,7 +82,7 @@ function LineCard({
     ...runs.filter((r) => !isActive(r)).slice(0, 5),
   ];
   return (
-    <Card className="overflow-hidden p-0" role="region" aria-label={line.name}>
+    <Card className="overflow-hidden !p-0" role="region" aria-label={line.name}>
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-6 py-5">
         <div className="min-w-0">
           <h2 className="text-[22px] font-black">{line.name}</h2>
@@ -93,6 +93,12 @@ function LineCard({
               steps: line.steps.length,
               parallel: line.maxParallelRuns,
             })}
+            {line.autoLabel ? (
+              <>
+                {' · '}
+                {t('picksUp', { label: line.autoLabel })}
+              </>
+            ) : null}
           </p>
           {!line.ready ? (
             <p className="mt-1 text-[14px] font-bold text-amber">

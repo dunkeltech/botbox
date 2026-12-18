@@ -9,6 +9,7 @@ import { type Dispatch, type SetStateAction, useState } from 'react';
 import { Button, Card, Input, Select, Textarea } from '@/components/ui';
 
 import type { Draft } from './BuildLineWizard';
+import { Switch } from './Switch';
 import {
   type BuildLineGate,
   type BuildLineGateType,
@@ -96,7 +97,7 @@ export function WizardSteps({
 
   return (
     <div className="flex flex-wrap items-start gap-5">
-      <Card className="min-w-0 flex-[1_1_260px] overflow-hidden p-0">
+      <Card className="min-w-0 flex-[1_1_260px] overflow-hidden !p-0">
         <ol aria-label={t('listAria')}>
           {draft.steps.map((s, i) => (
             <li key={s.key}>
@@ -255,22 +256,11 @@ export function WizardSteps({
                     : t('splitOff', { role: roleName(step.role) })}
                 </span>
               </span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={!!step.split}
-                aria-label={t('split')}
-                onClick={() => setStep({ split: !step.split })}
-                className="grid h-11 w-[52px] shrink-0 place-items-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green"
-              >
-                <span
-                  className={`block h-[30px] w-[52px] rounded-pill p-[3px] ${step.split ? 'bg-green' : 'bg-on-dark-muted'}`}
-                >
-                  <span
-                    className={`block h-6 w-6 rounded-full bg-paper transition-transform duration-150 ${step.split ? 'translate-x-[22px]' : ''}`}
-                  />
-                </span>
-              </button>
+              <Switch
+                label={t('split')}
+                checked={!!step.split}
+                onChange={(split) => setStep({ split })}
+              />
             </div>
           ) : null}
           {step.kind === 'bot' ? (

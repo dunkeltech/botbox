@@ -289,7 +289,7 @@ export function BuildRunView({
       <div className="flex flex-wrap items-start gap-5">
         <div className="flex min-w-0 flex-[999_1_600px] flex-col gap-5">
           {run.parts.length > 0 && selected === run.stepKey ? (
-            <Card className="overflow-hidden p-0">
+            <Card className="overflow-hidden !p-0">
               <div className="px-6 pb-4 pt-5">
                 <h2 className="text-[22px] font-black">
                   {t('parts', { count: run.parts.length })}
@@ -323,7 +323,7 @@ export function BuildRunView({
               </ul>
             </Card>
           ) : null}
-          <Card className="overflow-hidden p-0">
+          <Card className="overflow-hidden !p-0">
             <div className="px-6 pb-4 pt-5">
               <h2 className="text-[22px] font-black">
                 {t('gatesOf', { step: step?.name ?? '' })}
@@ -403,7 +403,7 @@ export function BuildRunView({
                   key={`${e.createdAt}-${i}`}
                   className="flex gap-3.5 text-[15px] leading-[1.5]"
                 >
-                  <span className="w-12 shrink-0 font-mono text-[13px] leading-[1.7] text-muted">
+                  <span className="w-[68px] shrink-0 whitespace-nowrap font-mono text-[13px] leading-[1.7] text-muted">
                     {format.dateTime(new Date(e.createdAt), {
                       hour: '2-digit',
                       minute: '2-digit',

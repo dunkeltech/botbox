@@ -613,6 +613,64 @@ describe('build line wizard', () => {
   });
 });
 
+describe('automatic pickup', () => {
+  it('is off for a new line and asks for one label', async () => {
+    show(<BuildLineWizard workspaceId="ws" role="owner" userId="me" />);
+    await screen.findByLabelText(copy.basics.name);
+    fireEvent.click(tab(copy.tab.start));
+    const toggle = screen.getByRole('switch', { name: copy.pickup.title });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(screen.queryByLabelText(copy.pickup.label)).toBeNull();
+    fireEvent.click(toggle);
+    const label = screen.getByLabelText<HTMLInputElement>(copy.pickup.label);
+    expect(label.value).toBe('bot-ready');
+    for (const value of [' ', 'bot,ready']) {
+      fireEvent.change(label, { target: { value } });
+      fireEvent.click(screen.getByRole('button', { name: copy.createLine }));
+      expect((await screen.findByRole('alert')).textContent).toContain(
+        copy.problems.label,
+      );
+    }
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+  });
+
+  it('saves the label and turns it off again', async () => {
+    const { unmount } = show(
+      <BuildLineWizard workspaceId="ws" role="owner" userId="me" line={line} />,
+    );
+    fireEvent.click(
+      await screen.findByRole('switch', { name: copy.pickup.title }),
+    );
+    fireEvent.change(screen.getByLabelText(copy.pickup.label), {
+      target: { value: ' bot ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: copy.saveLine }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/builds'));
+    expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({
+      autoLabel: 'bot',
+    });
+    unmount();
+    calls.length = 0;
+    push.mockClear();
+    show(
+      <BuildLineWizard
+        workspaceId="ws"
+        role="owner"
+        userId="me"
+        line={{ ...line, autoLabel: 'bot' }}
+      />,
+    );
+    fireEvent.click(
+      await screen.findByRole('switch', { name: copy.pickup.title }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: copy.saveLine }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/builds'));
+    expect(calls.find((c) => c.method === 'PUT')?.body).not.toHaveProperty(
+      'autoLabel',
+    );
+  });
+});
+
 describe('split steps', () => {
   it('lets the lead split a step of a role with several bots', async () => {
     const twoDevs: BuildLine = {

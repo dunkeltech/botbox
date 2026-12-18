@@ -41,6 +41,7 @@ import {
   useBuildsRefresh,
   workspaceURL,
 } from './useBuilds';
+import { Switch } from './Switch';
 import { WizardSteps } from './WizardSteps';
 import { WizardTeam } from './WizardTeam';
 
@@ -64,6 +65,9 @@ export interface Draft {
   budget: string;
   hours: string;
   parallel: string;
+  /** The line picks up issues that carry autoLabel. */
+  auto: boolean;
+  autoLabel: string;
   template: TemplateKey;
   roles: TeamRole[];
   leadKey: string;
@@ -72,6 +76,8 @@ export interface Draft {
   model: string;
   issue: string;
 }
+
+const DEFAULT_LABEL = 'bot-ready';
 
 const ORIGINS: Record<'gitlab' | 'github', string> = {
   gitlab: 'https://gitlab.com:443',
@@ -105,6 +111,8 @@ function fromLine(line: BuildLine): Draft {
       : '',
     hours: String(line.runTimeLimitMinutes / 60),
     parallel: String(line.maxParallelRuns),
+    auto: !!line.autoLabel,
+    autoLabel: line.autoLabel ?? DEFAULT_LABEL,
     template: 'blank',
     roles: line.roles.map((role) => ({
       key: role.key,
@@ -170,6 +178,8 @@ export function BuildLineWizard({
       budget: '25',
       hours: '8',
       parallel: '2',
+      auto: false,
+      autoLabel: DEFAULT_LABEL,
       template: 'feature',
       roles,
       leadKey: 'lead',
@@ -251,12 +261,42 @@ export function BuildLineWizard({
       problems.push(t('problems.roleWithoutBot', { role: r.name }));
   if (newBots.length > 0 && !draft.model) problems.push(t('problems.model'));
   if (draft.steps.length === 0) problems.push(t('problems.steps'));
+  // A comma would name two labels; Git hosts then want both on one issue.
+  if (draft.auto && (!draft.autoLabel.trim() || draft.autoLabel.includes(',')))
+    problems.push(t('problems.label'));
   const tokenMissing = !draft.tokenSecretId;
 
   const tabs: Tab[] = editing
     ? ['basics', 'team', 'steps']
     : ['basics', 'team', 'steps', 'start'];
   const index = tabs.indexOf(tab);
+
+  const pickup = (
+    <Card className="flex flex-col gap-4 p-6">
+      <div className="flex items-center justify-between gap-5">
+        <span>
+          <h2 className="text-[18px] font-black">{t('pickup.title')}</h2>
+          <p className="text-[14px] text-muted">
+            {draft.auto ? t('pickup.on') : t('pickup.off')}
+          </p>
+        </span>
+        <Switch
+          label={t('pickup.title')}
+          checked={draft.auto}
+          onChange={(auto) => update({ auto })}
+        />
+      </div>
+      {draft.auto ? (
+        <Input
+          label={t('pickup.label')}
+          value={draft.autoLabel}
+          maxLength={100}
+          helperText={t('pickup.labelHelp')}
+          onChange={(e) => update({ autoLabel: e.target.value })}
+        />
+      ) : null}
+    </Card>
+  );
 
   async function save() {
     if (problems.length > 0) {
@@ -318,6 +358,7 @@ export function BuildLineWizard({
           : {}),
         runTimeLimitMinutes: Math.round(Number(draft.hours) * 60),
         maxParallelRuns: Number(draft.parallel),
+        ...(draft.auto ? { autoLabel: draft.autoLabel.trim() } : {}),
         roles: roles.map((r) => ({
           key: r.key,
           name: r.name.trim(),
@@ -580,6 +621,7 @@ export function BuildLineWizard({
                   />
                 </div>
               </Card>
+              {editing ? pickup : null}
             </>
           ) : null}
           {tab === 'team' ? (
@@ -621,6 +663,7 @@ export function BuildLineWizard({
                   onChange={(e) => update({ issue: e.target.value })}
                 />
               </Card>
+              {pickup}
               <Card className="flex flex-col gap-3 p-6">
                 <h2 className="text-[22px] font-black">{t('start.ready')}</h2>
                 <ul className="flex flex-col gap-2.5 text-[15px]">

@@ -4035,6 +4035,8 @@ export interface components {
       runTimeLimitMinutes: number;
       /** Format: int32 */
       maxParallelRuns: number;
+      /** @description Label that starts runs by itself. */
+      autoLabel?: string;
       /** Format: int32 */
       version: number;
       /** @description False when a role has no bot */
@@ -4074,6 +4076,8 @@ export interface components {
       runTimeLimitMinutes: number;
       /** Format: int32 */
       maxParallelRuns: number;
+      /** @description Open issues with this label start runs by themselves. Absent turns it off. */
+      autoLabel?: string;
       roles: components['schemas']['BuildLineRoleInput'][];
       steps: components['schemas']['BuildLineStep'][];
       /** @description People who join the chat besides the caller. */
@@ -4111,6 +4115,8 @@ export interface components {
       runTimeLimitMinutes: number;
       /** Format: int32 */
       maxParallelRuns: number;
+      /** @description Open issues with this label start runs by themselves. Absent turns it off. */
+      autoLabel?: string;
       roles: components['schemas']['BuildLineRoleInput'][];
       steps: components['schemas']['BuildLineStep'][];
     };

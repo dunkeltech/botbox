@@ -2726,7 +2726,8 @@
       "origin": "Choose a Git host.",
       "roleWithoutBot": "The role {role} needs a bot.",
       "model": "Choose a model for the new bots.",
-      "steps": "Add a step."
+      "steps": "Add a step.",
+      "label": "Name one label without a comma, or turn off automatic pickup."
     },
     "basics": {
       "name": "Name",
@@ -2931,7 +2932,8 @@
       "edit": "Edit line",
       "addIssue": "Add issue",
       "runsOf": "Runs of {line}",
-      "noRuns": "No runs yet."
+      "noRuns": "No runs yet.",
+      "picksUp": "picks up the label {label}"
     },
     "status": {
       "queued": "Waits in line",
@@ -3070,6 +3072,13 @@
         "working": "Working",
         "waiting": "Waiting"
       }
+    },
+    "pickup": {
+      "title": "Pick up new issues automatically",
+      "off": "Off: you choose each issue yourself.",
+      "on": "Every open issue with the label joins the line once. bot.Box checks every few minutes.",
+      "label": "Label",
+      "labelHelp": "One label, written as on the Git host. Anyone who can set labels there can start runs."
     }
   }
 }

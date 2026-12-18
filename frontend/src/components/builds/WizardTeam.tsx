@@ -85,7 +85,7 @@ export function WizardTeam({
           className="flex flex-col gap-4 p-6"
           aria-label={role.name}
         >
-          <div className="flex flex-wrap items-end gap-3">
+          <div className="flex flex-wrap items-start gap-3">
             <div className="min-w-0 flex-[1_1_220px]">
               <Input
                 label={t('roleName')}
@@ -119,7 +119,7 @@ export function WizardTeam({
             <div
               role="group"
               aria-label={t('countAria', { role: role.name })}
-              className="flex items-center gap-1 pb-0.5"
+              className="flex items-center gap-1 sm:mt-[26px]"
             >
               <Button
                 variant="icon"
