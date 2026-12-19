@@ -464,6 +464,29 @@ export interface paths {
     patch: operations['updateGroup'];
     trace?: never;
   };
+  '/api/workspaces/{workspaceID}/groups/{groupID}/members': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: string;
+        groupID: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Add people or bots to an existing group
+     * @description Adds only. Nobody is removed, and somebody who is already a member keeps their role text. New members can read the whole chat history.
+     */
+    post: operations['addGroupMembers'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/workspaces/{workspaceID}/groups/{groupID}/messages': {
     parameters: {
       query?: never;
@@ -3088,6 +3111,9 @@ export interface components {
       budgetLimitMicros?: number | null;
       members: components['schemas']['GroupMember'][];
     };
+    AddGroupMembersRequest: {
+      members: components['schemas']['GroupMember'][];
+    };
     UpdateGroupRequest: {
       name: string;
       goal?: string;
@@ -3104,7 +3130,8 @@ export interface components {
       askBefore: components['schemas']['AskBeforeRule'][];
       /** Format: int64 */
       budgetLimitMicros?: number | null;
-      members: components['schemas']['GroupMember'][];
+      /** @description Replaces the whole member list. Omit it to keep the current members. */
+      members?: components['schemas']['GroupMember'][];
     };
     HealthResponse: {
       status: string;
@@ -6886,6 +6913,75 @@ export interface operations {
       };
       /** @description Group not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  addGroupMembers: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: string;
+        groupID: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AddGroupMembersRequest'];
+      };
+    };
+    responses: {
+      /** @description Group with its current members */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Group'];
+        };
+      };
+      /** @description Invalid members or a member outside this workspace */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Viewers cannot change a group */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Group not found or caller is not a member */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The group would exceed its member limit */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Chat storage unavailable */
+      503: {
         headers: {
           [name: string]: unknown;
         };

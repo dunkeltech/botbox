@@ -293,6 +293,7 @@ func (s *server) mountRoutes(r chi.Router) {
 			r.Get("/groups/{groupID}", s.handleGetGroup)
 			r.Patch("/groups/{groupID}", s.handleUpdateGroup)
 			r.Delete("/groups/{groupID}", s.handleDeleteGroup)
+			r.Post("/groups/{groupID}/members", s.handleAddGroupMembers)
 			r.Get("/groups/{groupID}/messages", s.handleListGroupMessages)
 			r.Post("/groups/{groupID}/messages", s.handleSendGroupMessage)
 			r.Post("/groups/{groupID}/attachments", s.handleUploadGroupAttachment)

@@ -8,6 +8,7 @@ import {
   Info,
   Monitor,
   Terminal,
+  UserPlus,
   X,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -33,6 +34,7 @@ import {
 } from '@/components/git/GitChangesPanel';
 import { GitDiffOverlayModal } from '@/components/git/GitDiffOverlayModal';
 import { useTeamShell } from '@/components/shell/AppShell';
+import { AddMembersDialog } from '@/components/team/AddMembersDialog';
 import { GroupConversation } from '@/components/team/GroupConversation';
 import { useApprovalList } from '@/components/team/useApprovals';
 import { DirectDetails, GroupDetails } from '@/components/team/GroupDetails';
@@ -187,6 +189,11 @@ export function TeamScreen({
   const [botSaveError, setBotSaveError] = useState<ErrorTranslationKey | null>(
     null,
   );
+  // An id, not the row: the dialog must see members that arrive by refetch.
+  const [addMembersTo, setAddMembersTo] = useState<string | null>(null);
+  const [addingMembers, setAddingMembers] = useState(false);
+  const [addMembersError, setAddMembersError] =
+    useState<ErrorTranslationKey | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Group | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<ErrorTranslationKey | null>(
@@ -584,6 +591,30 @@ export function TeamScreen({
     }
   }
 
+  async function addMembers(
+    groupId: string,
+    added: components['schemas']['GroupMember'][],
+  ) {
+    setAddingMembers(true);
+    setAddMembersError(null);
+    try {
+      const updated = await requestJson<Group>(
+        `${base}/groups/${encodeURIComponent(groupId)}/members`,
+        { method: 'POST', body: { members: added } },
+      );
+      // Stop an older list response from hiding the new members again.
+      await client.cancelQueries({ queryKey: ['groups', workspaceId] });
+      client.setQueryData<Group[]>(['groups', workspaceId], (current) =>
+        (current ?? []).map((row) => (row.id === updated.id ? updated : row)),
+      );
+      setAddMembersTo(null);
+    } catch (err) {
+      setAddMembersError(resolveErrorKey(err));
+    } finally {
+      setAddingMembers(false);
+    }
+  }
+
   async function patchBotAskBefore(
     bot: Bot,
     askBefore: components['schemas']['AskBeforeRule'][],
@@ -728,7 +759,7 @@ export function TeamScreen({
     main = (
       <div className="flex min-h-0 flex-1 flex-col">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-paper px-5 py-3">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-[120px] flex-1">
             <h1 className="truncate text-[19px] font-black leading-[1.2] text-ink">
               <span aria-hidden="true" className="font-bold text-muted">
                 #{' '}
@@ -780,6 +811,20 @@ export function TeamScreen({
                 );
               })}
             </div>
+            {canChange ? (
+              <button
+                type="button"
+                aria-label={t('addMembers')}
+                title={t('addMembers')}
+                onClick={() => {
+                  setAddMembersError(null);
+                  setAddMembersTo(selectedGroup.id);
+                }}
+                className="grid h-11 w-11 place-items-center rounded-sm border border-line bg-paper text-ink-2 transition duration-150 hover:bg-mint-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green"
+              >
+                <UserPlus className="h-4 w-4" aria-hidden="true" />
+              </button>
+            ) : null}
             <span className="inline-flex items-center gap-1.5 rounded-pill border border-mint-line bg-mint-soft px-3 py-1 text-[12px] font-bold text-green-600">
               <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
               <span>
@@ -1297,6 +1342,20 @@ export function TeamScreen({
         <ContextUsageDrawer className="xl:hidden" onClose={closeMobileContext}>
           {renderContextUsage()}
         </ContextUsageDrawer>
+      ) : null}
+
+      {canChange && selectedGroup && selectedGroup.id === addMembersTo ? (
+        <AddMembersDialog
+          key={selectedGroup.id}
+          group={selectedGroup}
+          bots={botList}
+          humans={humanList}
+          ready={Boolean(bots.data && members.data)}
+          adding={addingMembers}
+          error={addMembersError ? errors(addMembersError) : null}
+          onClose={() => setAddMembersTo(null)}
+          onAdd={(added) => addMembers(selectedGroup.id, added)}
+        />
       ) : null}
 
       {dialogOpen ? (

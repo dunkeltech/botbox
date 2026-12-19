@@ -1221,7 +1221,7 @@ describe('Phase 6 team chat', () => {
     });
   });
 
-  it('patches one setting without dropping members or ask-before rules', async () => {
+  it('patches one setting without resending members or dropping ask-before rules', async () => {
     show();
     fireEvent.click(
       await screen.findByRole('switch', { name: messages.team.botsMention }),
@@ -1239,11 +1239,6 @@ describe('Phase 6 team chat', () => {
       answerPolicy: 'mentioned_else_lead',
       askBefore: [{ kind: 'custom', label: 'ship the release' }],
       budgetLimitMicros: 100,
-      members: [
-        { type: 'bot', id: 'bot-1', roleText: 'lead' },
-        { type: 'user', id: 'user-2', roleText: '' },
-        { type: 'user', id: 'user-1', roleText: '' },
-      ],
     });
   });
 

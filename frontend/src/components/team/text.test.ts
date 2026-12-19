@@ -61,10 +61,8 @@ describe('team text helpers', () => {
     const body = groupSettingsBody(group, { botTalk: true });
     expect(body.botTalk).toBe(true);
     expect(body.askBefore).toEqual(group.askBefore);
-    expect(body.members).toEqual([
-      { type: 'bot', id: 'bot-1', roleText: 'lead' },
-      { type: 'user', id: 'user-1', roleText: '' },
-    ]);
+    // A stale member list would remove people who were added meanwhile.
+    expect(body).not.toHaveProperty('members');
     expect(body.budgetLimitMicros).toBe(100);
     expect(body.turnLimit).toBe(20);
     expect(body.handoffLimit).toBe(3);

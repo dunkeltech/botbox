@@ -129,7 +129,8 @@
     "gitHostNotFound": "The Git host does not know this repository.",
     "gitHostUnavailable": "The Git host did not answer. Try again in a moment.",
     "groupBuildLine": "A build line uses this chat. Delete the build line first.",
-    "groupBuildLineBots": "A build line uses this chat and needs all of its bots in it."
+    "groupBuildLineBots": "A build line uses this chat and needs all of its bots in it.",
+    "groupMemberLimit": "A group can have at most 50 members. Choose fewer and try again."
   },
   "setup": {
     "eyebrow": "First-run setup wizard",
@@ -2155,6 +2156,11 @@
     "create": "Create group",
     "creating": "Creating…",
     "needBot": "Choose at least one bot.",
+    "addMembers": "Add members",
+    "addMembersTitle": "Add members to {name}",
+    "addMembersLead": "New members can read the whole chat, including earlier messages.",
+    "addMembersAdding": "Adding…",
+    "addMembersNobodyLeft": "Everyone in this workspace is already in this group.",
     "statusWorking": "Working",
     "statusThinking": "Thinking",
     "statusIdle": "Idle",

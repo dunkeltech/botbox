@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -189,11 +190,15 @@ func (s *server) handleUpdateGroup(w http.ResponseWriter, r *http.Request) {
 	if req.HandoffLimit != nil {
 		handoffLimit = *req.HandoffLimit
 	}
-	spec, ok := s.parseGroupSpec(w, r, row.WorkspaceID, claims.Subject, groupBody{
+	body := groupBody{
 		name: req.Name, goal: req.Goal, lead: req.LeadBotId, botTalk: req.BotTalk,
 		turnLimit: req.TurnLimit, handoffLimit: handoffLimit, policy: string(req.AnswerPolicy), ask: req.AskBefore,
-		budget: req.BudgetLimitMicros, members: req.Members, allowNoLead: !row.LeadBotID.Valid,
-	})
+		budget: req.BudgetLimitMicros, allowNoLead: !row.LeadBotID.Valid, keepMembers: req.Members == nil,
+	}
+	if req.Members != nil {
+		body.members = *req.Members
+	}
+	spec, ok := s.parseGroupSpec(w, r, row.WorkspaceID, claims.Subject, body)
 	if !ok {
 		return
 	}
@@ -226,7 +231,18 @@ func (s *server) handleUpdateGroup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.logger, http.StatusNotFound, "group.not_found", "group not found")
 		return
 	}
-	if err = syncGroupMembers(r.Context(), q, row.WorkspaceID, row.ID, spec.members); err != nil {
+	if !body.keepMembers {
+		err = syncGroupMembers(r.Context(), q, row.WorkspaceID, row.ID, spec.members)
+	} else if spec.lead.Valid {
+		// The settings update holds the row lock, so the members cannot change
+		// between this check and the commit.
+		var isMember bool
+		if isMember, err = groupHasBot(r.Context(), q, row.WorkspaceID, row.ID, spec.lead); err == nil && !isMember {
+			writeError(w, s.logger, http.StatusBadRequest, "validation_error", "the lead must be a bot member")
+			return
+		}
+	}
+	if err != nil {
 		s.writeGroupStoreError(w, err)
 		return
 	}
@@ -246,6 +262,101 @@ func (s *server) handleUpdateGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	if err = tx.Commit(r.Context()); err != nil {
 		s.logger.Error("commit update group", "err", err)
+		s.chatFailure(w)
+		return
+	}
+	s.writeMemberGroup(w, r, row.WorkspaceID, row.ID, toPGUUID(claims.Subject), http.StatusOK)
+}
+
+// handleAddGroupMembers only adds. The settings request replaces the whole
+// member list, so two people who add members at the same time would undo each
+// other's change there.
+func (s *server) handleAddGroupMembers(w http.ResponseWriter, r *http.Request) {
+	row, ok := s.groupForMember(w, r, true)
+	if !ok {
+		return
+	}
+	claims, ok := claimsFromContext(r.Context())
+	if !ok {
+		writeError(w, s.logger, http.StatusUnauthorized, "auth.unauthenticated", "authentication required")
+		return
+	}
+	var req apigen.AddGroupMembersRequest
+	if !decodeJSON(w, r, s.logger, &req) {
+		return
+	}
+	if len(req.Members) == 0 {
+		writeError(w, s.logger, http.StatusBadRequest, "validation_error", "at least one member is required")
+		return
+	}
+	members, err := parseGroupMembers(req.Members)
+	if err != nil {
+		writeError(w, s.logger, http.StatusBadRequest, "validation_error", err.Error())
+		return
+	}
+	if !s.checkGroupMembersInWorkspace(w, r, row.WorkspaceID, members) {
+		return
+	}
+	tx, err := s.pool.Begin(r.Context())
+	if err != nil {
+		s.logger.Error("begin add group members", "err", err)
+		s.chatFailure(w)
+		return
+	}
+	defer rollbackTx(r.Context(), tx)
+	q := s.queries.WithTx(tx)
+	// The row lock makes parallel requests count the members one after another,
+	// so together they cannot pass the limit.
+	if _, err = q.GetGroupForUpdate(r.Context(), db.GetGroupForUpdateParams{WorkspaceID: row.WorkspaceID, ID: row.ID}); errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, s.logger, http.StatusNotFound, "group.not_found", "group not found")
+		return
+	} else if err != nil {
+		s.writeGroupStoreError(w, err)
+		return
+	}
+	existing, err := q.ListGroupMemberRows(r.Context(), db.ListGroupMemberRowsParams{WorkspaceID: row.WorkspaceID, ConversationID: row.ID})
+	if err != nil {
+		s.writeGroupStoreError(w, err)
+		return
+	}
+	present := make(map[string]struct{}, len(existing))
+	for _, member := range existing {
+		present[groupMemberKey(member.MemberType, fromPGUUID(member.MemberID))] = struct{}{}
+	}
+	// Somebody may have removed the caller while this request waited for the lock.
+	if _, ok := present[groupMemberKey("user", claims.Subject)]; !ok {
+		writeError(w, s.logger, http.StatusNotFound, "group.not_found", "group not found")
+		return
+	}
+	added := make([]map[string]string, 0, len(members))
+	for _, member := range members {
+		if _, ok := present[groupMemberKey(member.kind, member.id)]; ok {
+			continue
+		}
+		if len(existing)+len(added) >= maxGroupMembers {
+			writeError(w, s.logger, http.StatusConflict, "group.member_limit", "a group has at most 50 members")
+			return
+		}
+		if err = q.UpsertGroupMember(r.Context(), db.UpsertGroupMemberParams{
+			WorkspaceID: row.WorkspaceID, ConversationID: row.ID,
+			MemberType: member.kind, MemberID: toPGUUID(member.id), RoleText: member.role,
+		}); err != nil {
+			s.writeGroupStoreError(w, err)
+			return
+		}
+		added = append(added, map[string]string{"type": member.kind, "id": member.id.String()})
+	}
+	if len(added) > 0 {
+		// A new member can read the whole history, so record who opened it to whom.
+		workspaceID, groupID := fromPGUUID(row.WorkspaceID), fromPGUUID(row.ID)
+		if err = recordAudit(r.Context(), q, &workspaceID, &claims.Subject, "group.members_added", "group", &groupID, map[string]any{"members": added}); err != nil {
+			s.logger.Error("audit added group members", "err", err)
+			s.chatFailure(w)
+			return
+		}
+	}
+	if err = tx.Commit(r.Context()); err != nil {
+		s.logger.Error("commit add group members", "err", err)
 		s.chatFailure(w)
 		return
 	}
@@ -599,6 +710,9 @@ type groupBody struct {
 	budget       *int64
 	members      []apigen.GroupMember
 	allowNoLead  bool
+	// keepMembers leaves the stored members alone. The caller must then check
+	// the lead against them.
+	keepMembers bool
 }
 
 func (s *server) parseGroupSpec(w http.ResponseWriter, r *http.Request, workspaceID pgtype.UUID, caller uuid.UUID, body groupBody) (groupSpec, bool) {
@@ -639,30 +753,25 @@ func (s *server) parseGroupSpec(w http.ResponseWriter, r *http.Request, workspac
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", err.Error())
 		return zero, false
 	}
-	members, err := normalizeGroupMembers(caller, body.members)
-	if err != nil {
-		writeError(w, s.logger, http.StatusBadRequest, "validation_error", err.Error())
-		return zero, false
-	}
+	var members []groupMemberSpec
 	var lead pgtype.UUID
-	for _, member := range members {
-		switch member.kind {
-		case "user":
-			_, err = s.queries.GetWorkspaceMember(r.Context(), db.GetWorkspaceMemberParams{WorkspaceID: workspaceID, UserID: toPGUUID(member.id)})
-		case "bot":
-			if body.lead != nil && member.id == *body.lead {
+	if body.keepMembers {
+		if body.lead != nil {
+			lead = toPGUUID(*body.lead)
+		}
+	} else {
+		members, err = normalizeGroupMembers(caller, body.members)
+		if err != nil {
+			writeError(w, s.logger, http.StatusBadRequest, "validation_error", err.Error())
+			return zero, false
+		}
+		if !s.checkGroupMembersInWorkspace(w, r, workspaceID, members) {
+			return zero, false
+		}
+		for _, member := range members {
+			if member.kind == "bot" && body.lead != nil && member.id == *body.lead {
 				lead = toPGUUID(member.id)
 			}
-			_, err = s.queries.GetBotByWorkspaceAndID(r.Context(), db.GetBotByWorkspaceAndIDParams{WorkspaceID: workspaceID, ID: toPGUUID(member.id)})
-		}
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, s.logger, http.StatusBadRequest, "validation_error", "group member is not in this workspace")
-			return zero, false
-		}
-		if err != nil {
-			s.logger.Error("validate group member", "err", err)
-			s.chatFailure(w)
-			return zero, false
 		}
 	}
 	if !lead.Valid && (!body.allowNoLead || body.lead != nil) {
@@ -674,6 +783,31 @@ func (s *server) parseGroupSpec(w http.ResponseWriter, r *http.Request, workspac
 		turnLimit: int32(body.turnLimit), handoffLimit: int32(body.handoffLimit), policy: body.policy, askBefore: ask,
 		budget: body.budget, members: members,
 	}, true
+}
+
+// checkGroupMembersInWorkspace answers the request itself when a member does
+// not belong to the workspace. The same error for a foreign and an unknown id
+// keeps other workspaces invisible.
+func (s *server) checkGroupMembersInWorkspace(w http.ResponseWriter, r *http.Request, workspaceID pgtype.UUID, members []groupMemberSpec) bool {
+	for _, member := range members {
+		var err error
+		switch member.kind {
+		case "user":
+			_, err = s.queries.GetWorkspaceMember(r.Context(), db.GetWorkspaceMemberParams{WorkspaceID: workspaceID, UserID: toPGUUID(member.id)})
+		case "bot":
+			_, err = s.queries.GetBotByWorkspaceAndID(r.Context(), db.GetBotByWorkspaceAndIDParams{WorkspaceID: workspaceID, ID: toPGUUID(member.id)})
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, s.logger, http.StatusBadRequest, "validation_error", "group member is not in this workspace")
+			return false
+		}
+		if err != nil {
+			s.logger.Error("validate group member", "err", err)
+			s.chatFailure(w)
+			return false
+		}
+	}
+	return true
 }
 
 func canonicalAskBefore(rules []apigen.AskBeforeRule, allowRaiseBudget bool) ([]byte, error) {
@@ -711,13 +845,14 @@ func canonicalAskBefore(rules []apigen.AskBeforeRule, allowRaiseBudget bool) ([]
 	return raw, nil
 }
 
-func normalizeGroupMembers(caller uuid.UUID, in []apigen.GroupMember) ([]groupMemberSpec, error) {
+func groupMemberKey(kind string, id uuid.UUID) string { return kind + ":" + id.String() }
+
+func parseGroupMembers(in []apigen.GroupMember) ([]groupMemberSpec, error) {
 	if len(in) > maxGroupMembers {
 		return nil, errors.New("a group has at most 50 members")
 	}
-	seen := make(map[string]struct{}, len(in)+1)
+	seen := make(map[string]struct{}, len(in))
 	out := make([]groupMemberSpec, 0, len(in)+1)
-	callerListed := false
 	for _, member := range in {
 		kind := string(member.Type)
 		if kind != "user" && kind != "bot" {
@@ -729,23 +864,40 @@ func normalizeGroupMembers(caller uuid.UUID, in []apigen.GroupMember) ([]groupMe
 		if utf8.RuneCountInString(member.RoleText) > 100 {
 			return nil, errors.New("member role must be at most 100 characters")
 		}
-		key := kind + ":" + member.Id.String()
+		key := groupMemberKey(kind, member.Id)
 		if _, ok := seen[key]; ok {
 			return nil, errors.New("duplicate group member")
 		}
 		seen[key] = struct{}{}
-		if kind == "user" && member.Id == caller {
-			callerListed = true
-		}
 		out = append(out, groupMemberSpec{kind: kind, id: member.Id, role: member.RoleText})
 	}
-	if !callerListed {
+	return out, nil
+}
+
+// normalizeGroupMembers parses a full member list. The caller always stays in
+// it, so nobody can lock themselves out of a group by saving it.
+func normalizeGroupMembers(caller uuid.UUID, in []apigen.GroupMember) ([]groupMemberSpec, error) {
+	out, err := parseGroupMembers(in)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(out, func(member groupMemberSpec) bool { return member.kind == "user" && member.id == caller }) {
 		out = append(out, groupMemberSpec{kind: "user", id: caller, role: ""})
 	}
 	if len(out) > maxGroupMembers {
 		return nil, errors.New("a group has at most 50 members")
 	}
 	return out, nil
+}
+
+func groupHasBot(ctx context.Context, q *db.Queries, workspaceID, conversationID, botID pgtype.UUID) (bool, error) {
+	rows, err := q.ListGroupMemberRows(ctx, db.ListGroupMemberRowsParams{WorkspaceID: workspaceID, ConversationID: conversationID})
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(rows, func(row db.ListGroupMemberRowsRow) bool {
+		return row.MemberType == "bot" && row.MemberID == botID
+	}), nil
 }
 
 func syncGroupMembers(ctx context.Context, q *db.Queries, workspaceID, conversationID pgtype.UUID, members []groupMemberSpec) error {
@@ -755,7 +907,7 @@ func syncGroupMembers(ctx context.Context, q *db.Queries, workspaceID, conversat
 	}
 	wanted := make(map[string]struct{}, len(members))
 	for _, member := range members {
-		wanted[member.kind+":"+member.id.String()] = struct{}{}
+		wanted[groupMemberKey(member.kind, member.id)] = struct{}{}
 		if err = q.UpsertGroupMember(ctx, db.UpsertGroupMemberParams{
 			WorkspaceID:    workspaceID,
 			ConversationID: conversationID,
@@ -767,7 +919,7 @@ func syncGroupMembers(ctx context.Context, q *db.Queries, workspaceID, conversat
 		}
 	}
 	for _, row := range existing {
-		key := row.MemberType + ":" + fromPGUUID(row.MemberID).String()
+		key := groupMemberKey(row.MemberType, fromPGUUID(row.MemberID))
 		if _, ok := wanted[key]; ok {
 			continue
 		}
