@@ -15,6 +15,7 @@ path = [
     "design/screens/*.png",
     "design/source/*.json",
     "design/source/knowledge/*.json",
+    "design/source/role-templates/*.json",
     "devenv.lock",
     "frontend/*.json",
     "frontend/messages/*.json",

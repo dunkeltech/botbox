@@ -54,6 +54,9 @@ The interactive canvas (clickable prototype with live avatars) lives in Claude: 
 | Workspace knowledge: suggestions from bots | [`knowledge-suggestions.png`](screens/knowledge-suggestions.png) | ADR-0068 |
 | Team chat: knowledge used and suggested | [`team-chat-knowledge.png`](screens/team-chat-knowledge.png) | ADR-0068 |
 | Workspace knowledge on a phone (390 px) | [`knowledge-phone.png`](screens/knowledge-phone.png) | ADR-0068 |
+| Role templates: read, edit and assign | [`role-templates.png`](screens/role-templates.png) | ADR-0069 |
+| Role templates: assign to bots | [`role-templates-assign.png`](screens/role-templates-assign.png) | ADR-0069 |
+| Bot settings: role from a template | [`bot-settings-role-template.png`](screens/bot-settings-role-template.png) | ADR-0069 |
 | Phone layouts (390 px): Workspace & Team chat | [`phone-layouts.png`](screens/phone-layouts.png) | Phase 8 |
 | Robot avatar system | [`avatar-system.png`](screens/avatar-system.png) | Phase 1 |
 
@@ -229,6 +232,27 @@ clickable and stays private until it is shared from the page's **Share** menu.
 ![Team chat, knowledge used and suggested](screens/team-chat-knowledge.png)
 
 ![Workspace knowledge on a phone](screens/knowledge-phone.png)
+
+### Role templates
+
+Role texts that several bots share (ADR-0069):
+
+- **Workspace settings → Role templates** lists the templates with the bots that
+  use them. The editor names the bots that a change affects. The assign dialog
+  says which role a bot loses.
+- **Bot settings** switch between `From a template` and `Own text`. A bot can add
+  its own text to a template, and an own text can become a template.
+
+The sources are in [`source/role-templates/`](source/role-templates/). The
+[role template canvas](https://claude.ai/artifact/WcvqTzUogrMQaHgdmPF9Sf) is
+clickable and stays private until it is shared from the page's **Share** menu.
+The screens below show the app, which uses the standard select for the template.
+
+![Role templates](screens/role-templates.png)
+
+![Assign a role template](screens/role-templates-assign.png)
+
+![Bot settings, role from a template](screens/bot-settings-role-template.png)
 
 ### Phone layouts (390 px)
 Mobile layouts at 390 px width for Bot Workspace (compact header, Desktop/Actions/Terminal/Files tabs, takeover banner, 16:10 XFCE viewport with 44 × 44 px `Tap / Pan` touch controls, 2×2 resource/budget grid and sticky composer) and Team Chat (top bar, open `dark-2` slide-over drawer over scrim with channels, Approvals badge, bots and humans, plus sticky composer).

@@ -17,11 +17,14 @@ INSERT INTO bots (
     llm_context_window,
     llm_image_input,
     summary_model,
-    summary_effort
+    summary_effort,
+    role_template_id,
+    role_addition
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE(sqlc.narg(turn_timeout_minutes)::integer, 10), COALESCE(sqlc.narg(ask_before)::jsonb, '[]'::jsonb),
     sqlc.narg(llm_endpoint_id)::uuid, sqlc.narg(llm_context_window)::integer, sqlc.arg(llm_image_input)::boolean,
-    sqlc.narg(summary_model)::text, sqlc.narg(summary_effort)::text)
+    sqlc.narg(summary_model)::text, sqlc.narg(summary_effort)::text,
+    sqlc.narg(role_template_id)::uuid, sqlc.arg(role_addition)::text)
 RETURNING *;
 
 -- name: ListBotsByWorkspace :many
@@ -59,6 +62,8 @@ SET name = $3,
     llm_image_input = sqlc.arg(llm_image_input)::boolean,
     summary_model = sqlc.narg(summary_model)::text,
     summary_effort = sqlc.narg(summary_effort)::text,
+    role_template_id = sqlc.narg(role_template_id)::uuid,
+    role_addition = sqlc.arg(role_addition)::text,
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2
 RETURNING *;

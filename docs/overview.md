@@ -50,6 +50,8 @@ Roles apply within a single workspace. This table covers common operations.
 | Manage bots, pause/resume, force-stop runtime turns, and manage credentials | Any bot | Any bot | Own bots | No |
 | Reset a bot's CLI session in an accessible chat | Any bot in the chat | Any bot in the chat | Own bots in the chat | No |
 | Manage workspace secrets, budgets, GitLab and Gitea instances, MCP servers, LLM endpoints and AI gateways, and guardrails | Yes | Yes | No | No |
+| Create, change, and delete role templates | Yes | Yes | No | No |
+| Assign a role template to a bot | Any bot | Any bot | Own bots | No |
 | Manage inter-sandbox HTTP grants and decide sandbox access requests | Yes | Yes | No | No |
 | Read and search workspace knowledge | Yes | Yes | Yes | Yes |
 | Write workspace knowledge and decide suggestions from bots | Yes | Yes | `on_demand` entries | No |
@@ -83,6 +85,10 @@ Roles apply within a single workspace. This table covers common operations.
 - Bot managers can set a token for each authenticated MCP server under the
   bot's MCP proxy settings. The bot uses its own token when set and inherits the
   workspace token when the override is cleared.
+- Owners and admins write role templates under **Workspace settings → Role
+  templates**. Everyone in the workspace can read them. A bot with a template
+  follows its changes from the next turn and can add its own text. See
+  [ADR-0069](adr/0069-role-templates.md).
 - People can describe their role and responsibilities under **Workspace
   settings → Members & access**. Bots in that person's group chats see the
   description and can hand a task to them with an `@mention`. See

@@ -53,6 +53,16 @@ export function canManageKnowledge(role: WorkspaceRole | undefined): boolean {
 }
 
 /**
+ * Mirrors backend ActionManageRoleTemplates: a template change reaches bots of
+ * other people, so members can only use templates.
+ */
+export function canManageRoleTemplates(
+  role: WorkspaceRole | undefined,
+): boolean {
+  return role === 'owner' || role === 'admin';
+}
+
+/**
  * Returns true when the role can invite teammates, change member roles, or revoke invitations.
  */
 export function canManageMembers(role: WorkspaceRole | undefined): boolean {

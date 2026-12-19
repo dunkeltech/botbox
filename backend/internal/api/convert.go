@@ -318,6 +318,12 @@ func toAPIBotWithEnv(b db.Bot, env *db.Environment) api.Bot {
 		tokens := b.LlmContextWindow.Int32
 		contextWindow = &tokens
 	}
+	var roleTemplateID *uuid.UUID
+	if b.RoleTemplateID.Valid {
+		id := fromPGUUID(b.RoleTemplateID)
+		roleTemplateID = &id
+	}
+	roleAddition := b.RoleAddition
 	summaryModel := b.SummaryModel.String
 	summaryEffort := api.SummaryEffort("default")
 	if b.SummaryEffort.Valid {
@@ -329,6 +335,8 @@ func toAPIBotWithEnv(b db.Bot, env *db.Environment) api.Bot {
 		OwnerUserId:        ownerID,
 		Name:               b.Name,
 		Description:        b.Description,
+		RoleTemplateId:     roleTemplateID,
+		RoleAddition:       &roleAddition,
 		AvatarSeed:         b.AvatarSeed,
 		LlmMode:            api.LlmMode(b.LlmMode),
 		LlmProvider:        b.LlmProvider,

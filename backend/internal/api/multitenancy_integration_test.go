@@ -117,6 +117,7 @@ func TestExhaustiveWorkspaceMultiTenancyAndRoleIsolation(t *testing.T) {
 			"{ruleID}", uuid.NewString(),
 			"{memoryID}", uuid.NewString(),
 			"{entryID}", uuid.NewString(),
+			"{templateID}", uuid.NewString(),
 			"{suggestionID}", uuid.NewString(),
 			"{version}", "1",
 			"{approvalID}", uuid.NewString(),
@@ -149,6 +150,9 @@ func TestExhaustiveWorkspaceMultiTenancyAndRoleIsolation(t *testing.T) {
 			return true
 		}
 		if strings.HasPrefix(pattern, "/api/workspaces/{workspaceID}/guardrails") && method != http.MethodGet {
+			return true
+		}
+		if strings.HasPrefix(pattern, "/api/workspaces/{workspaceID}/role-templates") && method != http.MethodGet && !strings.HasSuffix(pattern, "/assignments") {
 			return true
 		}
 		if pattern == "/api/workspaces/{workspaceID}/knowledge/policy" {

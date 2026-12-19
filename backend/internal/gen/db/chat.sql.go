@@ -468,7 +468,7 @@ func (q *Queries) GetBotSession(ctx context.Context, arg GetBotSessionParams) (B
 }
 
 const getBotSessionResetTarget = `-- name: GetBotSessionResetTarget :one
-SELECT b.id, b.workspace_id, b.owner_user_id, b.name, b.description, b.avatar_seed, b.llm_mode, b.llm_provider, b.llm_model, b.driver_type, b.reply_language, b.created_at, b.updated_at, b.memory_auto_save, b.turn_timeout_minutes, b.ask_before, b.google_cloud_project, b.llm_endpoint_id, b.llm_context_window, b.llm_image_input, b.summary_model, b.summary_effort FROM conversations c
+SELECT b.id, b.workspace_id, b.owner_user_id, b.name, b.description, b.avatar_seed, b.llm_mode, b.llm_provider, b.llm_model, b.driver_type, b.reply_language, b.created_at, b.updated_at, b.memory_auto_save, b.turn_timeout_minutes, b.ask_before, b.google_cloud_project, b.llm_endpoint_id, b.llm_context_window, b.llm_image_input, b.summary_model, b.summary_effort, b.role_template_id, b.role_addition FROM conversations c
 JOIN bots b ON b.workspace_id = c.workspace_id AND b.id = $1
 WHERE c.workspace_id = $2 AND c.id = $3
   AND (
@@ -529,6 +529,8 @@ func (q *Queries) GetBotSessionResetTarget(ctx context.Context, arg GetBotSessio
 		&i.LlmImageInput,
 		&i.SummaryModel,
 		&i.SummaryEffort,
+		&i.RoleTemplateID,
+		&i.RoleAddition,
 	)
 	return i, err
 }
