@@ -38,6 +38,15 @@ func (rt *Runtime) ReconcileEnvironments(ctx context.Context) error {
 	return ReconcileEnvironments(ctx, rt.srv.pool, rt.srv.compute, rt.srv.logger)
 }
 
+// ReconcileStaleHostApprovals resolves pending new_host approvals whose hosts
+// are already permitted by the bot's egress policy or bound secret hosts.
+func (rt *Runtime) ReconcileStaleHostApprovals(ctx context.Context) (int, error) {
+	if rt == nil || rt.srv == nil {
+		return 0, nil
+	}
+	return ReconcileStaleHostApprovals(ctx, rt.srv.pool, rt.srv.logger)
+}
+
 // ExpireStaleTurns interrupts running turns whose deadline and cleanup grace
 // period have passed so orphaned turns clear even without new messages.
 func (rt *Runtime) ExpireStaleTurns(ctx context.Context) (int, error) {

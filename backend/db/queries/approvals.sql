@@ -115,4 +115,20 @@ WHERE workspace_id = $1 AND id = $2;
 -- name: GetBudgetForUpdate :one
 SELECT * FROM budgets WHERE workspace_id = $1 AND id = $2 FOR UPDATE;
 
+-- name: ListPendingNewHostApprovalsByBot :many
+SELECT * FROM approvals
+WHERE workspace_id = $1 AND bot_id = $2 AND kind = 'new_host' AND status = 'pending'
+ORDER BY created_at ASC
+FOR UPDATE;
+
+-- name: ListBotsWithPendingNewHostApprovals :many
+SELECT DISTINCT workspace_id, bot_id
+FROM approvals
+WHERE kind = 'new_host' AND status = 'pending';
+
+-- name: CountPendingConversationApprovals :one
+SELECT count(*)::bigint
+FROM approvals
+WHERE workspace_id = $1 AND conversation_id = $2 AND status = 'pending';
+
 -- SPDX-License-Identifier: AGPL-3.0-only

@@ -313,6 +313,11 @@ func run(logger *slog.Logger) error {
 		if recErr := api.ReconcileEnvironments(ctx, pool, computeDrv, logger); recErr != nil {
 			logger.Warn("environment startup reconcile reported error", "err", recErr)
 		}
+		if resolved, recErr := api.ReconcileStaleHostApprovals(ctx, pool, logger); recErr != nil {
+			logger.Warn("stale host approval startup reconcile reported error", "err", recErr)
+		} else if resolved > 0 {
+			logger.Info("auto-resolved stale host approvals on startup", "count", resolved)
+		}
 	}
 
 	rt, handler := api.NewRuntimeHandler(cfg)

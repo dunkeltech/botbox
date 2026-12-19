@@ -3,20 +3,24 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/dunkeltech/botbox/backend/internal/approvals"
 	"github.com/dunkeltech/botbox/backend/internal/egresspolicy"
 	apigen "github.com/dunkeltech/botbox/backend/internal/gen/api"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
+	"github.com/dunkeltech/botbox/backend/internal/secrets/mitmproxy"
 	"github.com/dunkeltech/botbox/backend/internal/workspaces"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func (s *server) handleListApprovals(w http.ResponseWriter, r *http.Request) {
@@ -340,4 +344,79 @@ func presentApproval(row db.Approval) apigen.Approval {
 		out.Reason = &row.EgressReason
 	}
 	return out
+}
+
+// ReconcileStaleHostApprovals closes pending new_host approvals whose hosts are
+// already permitted by the bot's persisted egress rule or secret domain bindings.
+func ReconcileStaleHostApprovals(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) (int, error) {
+	if pool == nil {
+		return 0, nil
+	}
+	targets, err := db.New(pool).ListBotsWithPendingNewHostApprovals(ctx)
+	if err != nil {
+		return 0, err
+	}
+	totalResolved := 0
+	for _, target := range targets {
+		resolved, err := reconcileBotStaleHostApprovals(ctx, pool, target.WorkspaceID, target.BotID)
+		if err != nil {
+			if logger != nil {
+				logger.Warn("reconcile stale host approvals failed for bot",
+					"workspace_id", fromPGUUID(target.WorkspaceID),
+					"bot_id", fromPGUUID(target.BotID),
+					"err", err,
+				)
+			}
+			continue
+		}
+		totalResolved += resolved
+	}
+	return totalResolved, nil
+}
+
+func reconcileBotStaleHostApprovals(ctx context.Context, pool *pgxpool.Pool, wsPG, botPG pgtype.UUID) (int, error) {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer rollbackTx(ctx, tx)
+	q := db.New(tx)
+
+	policy := mitmproxy.PolicyAllowlist
+	var allowedHosts, blockedHosts []string
+	rule, err := q.GetEgressRuleByWorkspaceAndBot(ctx, db.GetEgressRuleByWorkspaceAndBotParams{
+		WorkspaceID: wsPG,
+		BotID:       botPG,
+	})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return 0, err
+	}
+	if err == nil {
+		policy = mitmproxy.EgressPolicy(rule.Policy)
+		allowedHosts = rule.AllowedHosts
+		blockedHosts = rule.BlockedHosts
+	}
+	secretHosts, err := collectEffectiveSecretHostsWithQueries(ctx, q, wsPG, botPG)
+	if err != nil {
+		return 0, err
+	}
+	combinedAllowed := append(append([]string(nil), allowedHosts...), secretHosts...)
+	resolved, err := approvals.ResolveAllowedHostApprovalsTx(
+		ctx,
+		q,
+		fromPGUUID(wsPG),
+		fromPGUUID(botPG),
+		pgtype.UUID{},
+		policy,
+		combinedAllowed,
+		blockedHosts,
+		"startup_reconcile",
+	)
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+	return resolved, nil
 }
