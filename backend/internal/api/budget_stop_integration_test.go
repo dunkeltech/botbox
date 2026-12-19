@@ -209,16 +209,17 @@ func TestBudgetStopEndsCLITurn(t *testing.T) {
 		return errors.New("fake CLI exited unsuccessfully")
 	}
 	for _, tc := range []struct {
-		name      string
-		route     budgetStopRoute
-		limit     int64
-		upstream  []upstreamReply
-		statuses  []int
-		cli       func(*testing.T) func(context.Context, engine.Session, func(engine.Event) error) error
-		status    string
-		code      string
-		stopped   bool
-		approvals int
+		name        string
+		route       budgetStopRoute
+		limit       int64
+		upstream    []upstreamReply
+		statuses    []int
+		beforeRetry func(*testing.T, *budgetStopTurn)
+		cli         func(*testing.T) func(context.Context, engine.Session, func(engine.Event) error) error
+		status      string
+		code        string
+		stopped     bool
+		approvals   int
 	}{
 		{
 			name: "claude subscription retries", route: claudeSubscriptionRoute, limit: 100,
@@ -250,13 +251,19 @@ func TestBudgetStopEndsCLITurn(t *testing.T) {
 			status: "completed", stopped: true, approvals: 1,
 		},
 		{
-			// A response without usage blocks the budget until reconciliation.
-			// That is a 503 budget_unavailable, not a budget stop.
+			// Removing the model price triggers a real 503 model_price_required
+			// from the budget service, which must not mark the turn budget_stopped.
 			name: "budget service unavailable stays 503", route: claudeSubscriptionRoute, limit: 100,
 			upstream: []upstreamReply{{200, "text/event-stream", "data: {\"type\":\"message_stop\"}\n\n"}},
 			statuses: []int{200, 503},
-			cli:      func(*testing.T) func(context.Context, engine.Session, func(engine.Event) error) error { return failCLI },
-			status:   "failed", code: engine.FailureTurn,
+			beforeRetry: func(t *testing.T, s *budgetStopTurn) {
+				t.Helper()
+				if _, err := s.h.pool.Exec(context.Background(), "DELETE FROM model_prices WHERE workspace_id=$1", s.ws); err != nil {
+					t.Fatal(err)
+				}
+			},
+			cli:    func(*testing.T) func(context.Context, engine.Session, func(engine.Event) error) error { return failCLI },
+			status: "failed", code: engine.FailureTurn,
 		},
 		{
 			name: "provider rate limit keeps its 429", route: codexAPIKeyRoute, limit: 1000000,
@@ -276,6 +283,9 @@ func TestBudgetStopEndsCLITurn(t *testing.T) {
 					return err
 				}
 				for i, want := range tc.statuses {
+					if i == 1 && tc.beforeRetry != nil {
+						tc.beforeRetry(t, s)
+					}
 					rec := s.send(ctx)
 					if rec.Code != want {
 						t.Errorf("request %d: status %d want %d: %s", i, rec.Code, want, rec.Body.String())

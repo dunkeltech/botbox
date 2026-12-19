@@ -44,6 +44,7 @@ import {
   type WorkspaceView,
 } from '@/components/workspace/WorkspaceLayoutRail';
 import { MissingModelPriceNotice } from '@/components/bots/MissingModelPriceNotice';
+import { UnresolvedUsageNotice } from '@/components/bots/UnresolvedUsageNotice';
 import { BotWorkspaceSkeleton } from '@/components/workspace/BotWorkspaceSkeleton';
 import { WorkspaceFiles } from '@/components/workspace/WorkspaceFiles';
 import { WorkspaceTerminal } from '@/components/workspace/WorkspaceTerminal';
@@ -909,6 +910,13 @@ export function BotWorkspaceView() {
               mood={mapEnvMood(envStatus, bot.mood)}
               size={56}
               tile
+              warningBadgeLabel={
+                (bot.unresolvedUsageCount ?? 0) > 0
+                  ? t('unresolvedUsage.badge', {
+                      count: bot.unresolvedUsageCount ?? 0,
+                    })
+                  : undefined
+              }
               decorative
             />
             <div className="flex min-w-0 flex-1 flex-col gap-2">
@@ -1055,6 +1063,12 @@ export function BotWorkspaceView() {
         <MissingModelPriceNotice
           price={missingModelPrice}
           canManagePrices={canManageMembers(activeWorkspace.role)}
+        />
+      ) : null}
+      {(bot.unresolvedUsageCount ?? 0) > 0 ? (
+        <UnresolvedUsageNotice
+          count={bot.unresolvedUsageCount ?? 0}
+          canManageBudgets={canManageMembers(activeWorkspace.role)}
         />
       ) : null}
 

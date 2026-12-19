@@ -4,7 +4,6 @@ package api_test
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -25,11 +24,13 @@ func TestPhase4ProxySettlementAndKillSwitch(t *testing.T) {
 		name, body string
 		status     int
 		cost       int64
+		count      int
+		unresolved int
 	}{
-		{"priced", "data: {\"usage\":{\"prompt_tokens\":70,\"completion_tokens\":40}}\n\ndata: [DONE]\n\n", 429, 110},
-		{"provider cost", "data: {\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,\"cost\":0.00012}}\n\ndata: [DONE]\n\n", 429, 120},
-		{"truncated", "data: {\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1}}\n\n", 503, -1},
-		{"missing usage", "data: [DONE]\n\n", 503, -1},
+		{"priced", "data: {\"usage\":{\"prompt_tokens\":70,\"completion_tokens\":40}}\n\ndata: [DONE]\n\n", 429, 110, 1, 0},
+		{"provider cost", "data: {\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,\"cost\":0.00012}}\n\ndata: [DONE]\n\n", 429, 120, 1, 0},
+		{"truncated", "data: {\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1}}\n\n", 200, -1, 2, 2},
+		{"missing usage", "data: [DONE]\n\n", 200, -1, 2, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			queue := &fakeTurnQueue{}
@@ -90,16 +91,25 @@ func TestPhase4ProxySettlementAndKillSwitch(t *testing.T) {
 			if err = worker.Process(context.Background(), queue.jobs[0]); err != nil {
 				t.Fatal(err)
 			}
-			if calls != 1 {
-				t.Fatalf("upstream calls=%d", calls)
+			wantCalls := 1
+			if tc.status == 200 {
+				wantCalls = 2
+			}
+			if calls != wantCalls {
+				t.Fatalf("upstream calls=%d want=%d", calls, wantCalls)
 			}
 			var count int
 			var cost pgtype.Int8
 			if err = h.pool.QueryRow(context.Background(), "SELECT count(*),sum(cost_micros)::bigint FROM usage_records WHERE workspace_id=$1 AND bot_id=$2", ws, bot.Id).Scan(&count, &cost); err != nil {
 				t.Fatal(err)
 			}
-			if count != 1 || tc.cost >= 0 && (!cost.Valid || cost.Int64 != tc.cost) || tc.cost < 0 && cost.Valid {
+			if count != tc.count || tc.cost >= 0 && (!cost.Valid || cost.Int64 != tc.cost) || tc.cost < 0 && cost.Valid {
 				t.Fatalf("records=%d cost=%+v", count, cost)
+			}
+			var gotBot apigen.Bot
+			h.request(http.MethodGet, base+"/bots/"+bot.Id.String(), nil, owner.AccessToken, nil, false).decode(t, &gotBot)
+			if gotBot.UnresolvedUsageCount == nil || *gotBot.UnresolvedUsageCount != tc.unresolved {
+				t.Fatalf("unresolvedUsageCount=%v want=%d", gotBot.UnresolvedUsageCount, tc.unresolved)
 			}
 			approvals, err := h.queries.ListBudgetApprovals(context.Background(), pgtype.UUID{Bytes: ws, Valid: true})
 			if err != nil {
@@ -108,12 +118,11 @@ func TestPhase4ProxySettlementAndKillSwitch(t *testing.T) {
 			if tc.status == 429 && len(approvals) != 1 {
 				t.Fatalf("approvals=%d", len(approvals))
 			}
-			// Monetary limits fail closed on unfinished proxy accounting, including
-			// workspace-wide limits that cover another bot's usage.
+			// Unresolved proxy accounting stays visible as a warning on the bot without
+			// blocking further monetary budget admission.
 			if tc.cost < 0 {
-				err = budgets.CheckSerialized(context.Background(), h.pool, ws, bot.Id, h.clock.Now())
-				if err == nil || errors.Is(err, llmproxy.ErrBudgetExceeded) {
-					t.Fatalf("unknown usage admitted: %v", err)
+				if err = budgets.CheckSerialized(context.Background(), h.pool, ws, bot.Id, h.clock.Now()); err != nil {
+					t.Fatalf("unresolved usage should not block admission: %v", err)
 				}
 			}
 			foreign := budgets.ProxyAdmission(h.pool, uuid.New(), bot.Id, h.clock.Now)
@@ -186,8 +195,13 @@ func TestPhase4ProxyUnpricedTokensAndCanceledSettlement(t *testing.T) {
 	if r = h.request(http.MethodPut, base+"/budgets", map[string]any{"period": "month", "limitMicros": 1000}, owner.AccessToken, nil, true); r.status != 200 {
 		t.Fatal(string(r.body))
 	}
-	if err := budgets.CheckSerialized(context.Background(), h.pool, ws, bot.Id, h.clock.Now()); err == nil {
-		t.Fatal("unpriced request escaped later workspace budget")
+	if err := budgets.CheckSerialized(context.Background(), h.pool, ws, bot.Id, h.clock.Now()); err != nil {
+		t.Fatalf("unpriced request should not block workspace budget: %v", err)
+	}
+	var gotBot apigen.Bot
+	h.request(http.MethodGet, base+"/bots/"+bot.Id.String(), nil, owner.AccessToken, nil, false).decode(t, &gotBot)
+	if gotBot.UnresolvedUsageCount == nil || *gotBot.UnresolvedUsageCount != 1 {
+		t.Fatalf("unresolvedUsageCount=%v want=1", gotBot.UnresolvedUsageCount)
 	}
 }
 

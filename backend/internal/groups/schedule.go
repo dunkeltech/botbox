@@ -442,7 +442,7 @@ func ScreenBudget(ctx context.Context, pool *pgxpool.Pool, workspaceID, conversa
 	limit := group.BudgetLimitMicros.Int64
 	var noteIDs []uuid.UUID
 	// 80% is a single marker. Later turns must not repeat the message or the notice.
-	if spend.UnknownRows == 0 && spend.SpentMicros < limit && spend.SpentMicros*100 >= limit*80 {
+	if spend.SpentMicros < limit && spend.SpentMicros*100 >= limit*80 {
 		warned, err := q.HasGroupBudgetWarning(ctx, db.HasGroupBudgetWarningParams{WorkspaceID: workspaceID, ConversationID: conversationID})
 		if err != nil {
 			return false, err
@@ -466,14 +466,14 @@ func ScreenBudget(ctx context.Context, pool *pgxpool.Pool, workspaceID, conversa
 			}
 		}
 	}
-	if spend.UnknownRows == 0 && spend.SpentMicros < limit {
+	if spend.SpentMicros < limit {
 		if err = tx.Commit(ctx); err != nil {
 			return false, err
 		}
 		signal.Send(ctx, uuid.UUID(workspaceID.Bytes), uuid.UUID(conversationID.Bytes), noteIDs)
 		return false, nil
 	}
-	// At the cap, or when a metered row has no cost, do not call the model.
+	// At the cap, do not call the model.
 	if err = q.ApplyGroupPlan(ctx, db.ApplyGroupPlanParams{
 		WorkspaceID:     workspaceID,
 		ID:              conversationID,

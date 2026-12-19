@@ -19,11 +19,12 @@ func recordMeteredFixture(ctx context.Context, h *testHarness, s engine.Session,
 	if provider == "" {
 		provider = s.Bot.LlmProvider
 	}
-	return h.queries.RecordTurnUsage(ctx, db.RecordTurnUsageParams{
+	reqID := uuid.New()
+	err := h.queries.RecordTurnUsage(ctx, db.RecordTurnUsageParams{
 		WorkspaceID: pgtype.UUID{Bytes: s.WorkspaceID, Valid: true},
 		BotID:       pgtype.UUID{Bytes: s.BotID, Valid: true},
 		TurnID:      pgtype.UUID{Bytes: s.TurnID, Valid: true},
-		RequestID:   pgtype.UUID{Bytes: uuid.New(), Valid: true},
+		RequestID:   pgtype.UUID{Bytes: reqID, Valid: true},
 		Source:      "proxy_meter",
 		BillingKind: "metered",
 		Provider:    provider,
@@ -31,4 +32,13 @@ func recordMeteredFixture(ctx context.Context, h *testHarness, s engine.Session,
 		CostMicros:  pgtype.Int8{Int64: cost, Valid: known},
 		CreatedAt:   pgtype.Timestamptz{Time: h.clock.Now(), Valid: true},
 	})
+	if err != nil || known {
+		return err
+	}
+	_, err = h.queries.SettleProxyUsage(ctx, db.SettleProxyUsageParams{
+		WorkspaceID: pgtype.UUID{Bytes: s.WorkspaceID, Valid: true},
+		RequestID:   pgtype.UUID{Bytes: reqID, Valid: true},
+		UsageKnown:  pgtype.Bool{Bool: false, Valid: true},
+	})
+	return err
 }

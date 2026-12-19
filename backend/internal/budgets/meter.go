@@ -144,9 +144,6 @@ func ProxyAdmissionWithMetrics(pool *pgxpool.Pool, workspaceID, botID uuid.UUID,
 				if e != nil {
 					return nil, e
 				}
-				if committed.UnknownRows > 0 {
-					return nil, ErrUsageReconciliationRequired
-				}
 				groupSpent = committed.CommittedMicros
 				if groupSpent >= *groupLimit {
 					return nil, llmproxy.ErrBudgetExceeded

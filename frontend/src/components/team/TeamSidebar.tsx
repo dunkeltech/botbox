@@ -87,6 +87,7 @@ export function TeamSidebar({
   onNewGroup,
 }: TeamSidebarProps) {
   const t = useTranslations('team');
+  const tFleet = useTranslations('fleet');
   const roles = useTranslations('roles');
 
   const sideButton = (active: boolean) =>
@@ -267,6 +268,13 @@ export function TeamSidebar({
                   mood={moodFor(bot.status)}
                   size={28}
                   showStatusDot
+                  warningBadgeLabel={
+                    (bot.unresolvedUsageCount ?? 0) > 0
+                      ? tFleet('unresolvedUsageBadge', {
+                          count: bot.unresolvedUsageCount ?? 0,
+                        })
+                      : undefined
+                  }
                   decorative
                 />
                 <span className="min-w-0 flex-1">
@@ -298,6 +306,13 @@ export function TeamSidebar({
                 mood={moodFor(bot.status)}
                 size={28}
                 showStatusDot
+                warningBadgeLabel={
+                  (bot.unresolvedUsageCount ?? 0) > 0
+                    ? tFleet('unresolvedUsageBadge', {
+                        count: bot.unresolvedUsageCount ?? 0,
+                      })
+                    : undefined
+                }
                 decorative
               />
               <span className="min-w-0 flex-1">

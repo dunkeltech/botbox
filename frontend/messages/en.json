@@ -296,6 +296,7 @@
     "stopSandbox": "Stop",
     "startingSandbox": "Starting…",
     "stoppingSandbox": "Stopping…",
+    "unresolvedUsageBadge": "{count, plural, =1 {# unresolved usage record} other {# unresolved usage records}}",
     "status": {
       "idle": "Idle",
       "thinking": "Thinking",
@@ -895,10 +896,10 @@
     },
     "subscriptionReconciliation": {
       "title": "Unresolved usage",
-      "lead": "Reconcile interrupted requests to clear their budget block. This covers subscription requests and metered requests that ended without a known cost. bot.Box records the token counts, the charge, and the basis for the adjustment in the audit log.",
+      "lead": "Reconcile requests that ended without a known cost. bot.Box records the token counts, the charge, and the basis for the adjustment in the audit log. Bots keep working while requests remain here.",
       "estimatedLead": "Interrupted streams are charged automatically from a conservative estimate and do not require manual reconciliation.",
       "estimated": "Estimated, not blocking: {input} input, {output} output tokens",
-      "blocking": "Blocks budgets until reconciled",
+      "blocking": "Unknown cost — bot keeps working until reconciled",
       "empty": "No unresolved requests.",
       "loading": "Checking unresolved requests…",
       "loadError": "Could not load unresolved requests.",
@@ -1078,6 +1079,12 @@
     "egressChip": "Egress proxy · {count, plural, =1 {# secret} other {# secrets}}",
     "guardrailsChip": "LLM guardrails · {count} active",
     "guardrailsPausedChip": "LLM guardrails · off",
+    "unresolvedUsage": {
+      "badge": "{count, plural, =1 {# unresolved usage record} other {# unresolved usage records}}",
+      "notice": "This bot has {count, plural, =1 {# unresolved usage record} other {# unresolved usage records}} whose cost could not be determined automatically. The bot continues working normally.",
+      "openSettings": "Review unresolved usage",
+      "askAdmin": "Ask a workspace owner or admin to reconcile unresolved usage."
+    },
     "loadingBot": "Loading bot workspace…",
     "loading": {
       "regionLabel": "Loading bot workspace",
@@ -1097,6 +1104,7 @@
     "startingSandbox": "Starting sandbox…",
     "stoppingSandbox": "Stopping sandbox…",
     "restartingSandbox": "Restarting…",
+    "unresolvedUsageBadge": "{count, plural, =1 {# unresolved usage record} other {# unresolved usage records}}",
     "status": {
       "creating": "Starting",
       "running": "Running",
@@ -2337,6 +2345,7 @@
     "filterModified": "Modified {count}",
     "filterAdded": "Added {count}",
     "filterDeleted": "Deleted {count}",
+    "unresolvedUsageBadge": "{count, plural, =1 {# unresolved usage record} other {# unresolved usage records}}",
     "status": {
       "added": "Added",
       "modified": "Modified",

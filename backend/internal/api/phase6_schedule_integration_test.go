@@ -268,12 +268,17 @@ func TestPhase6GroupBudgetAndQueueGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 	queue.jobs = nil
-	if calls != ran {
-		t.Fatal("unknown cost was treated as zero")
+	if calls != ran+1 {
+		t.Fatalf("unresolved usage should not block group turn: calls=%d want=%d", calls, ran+1)
 	}
 	unknownGroup := getGroup(t, h, base, owner.AccessToken, unknown.Id)
-	if !unknownGroup.Paused || unknownGroup.PauseReason != "budget" {
-		t.Fatalf("unknown pause=%s", mustJSON(unknownGroup))
+	if unknownGroup.Paused {
+		t.Fatalf("group should not pause on unresolved usage: %s", mustJSON(unknownGroup))
+	}
+	var gotBot apigen.Bot
+	h.request(http.MethodGet, base+"/bots/"+atlas.Id.String(), nil, owner.AccessToken, nil, false).decode(t, &gotBot)
+	if gotBot.UnresolvedUsageCount == nil || *gotBot.UnresolvedUsageCount < 1 {
+		t.Fatalf("unresolvedUsageCount=%v want >= 1", gotBot.UnresolvedUsageCount)
 	}
 
 	// The cap is per bot. Earlier sections leave Atlas turns in other statuses,

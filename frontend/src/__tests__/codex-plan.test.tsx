@@ -276,7 +276,9 @@ it('marks estimated usage as not blocking and prefills its estimate for confirma
   renderPanel(<SubscriptionReconciliationPanel workspaceId="ws" />);
   // Status is spelled out, never shown by colour alone.
   expect(
-    await screen.findByText('Blocks budgets until reconciled'),
+    await screen.findByText(
+      enMessages.workspaceSettings.subscriptionReconciliation.blocking,
+    ),
   ).toBeVisible();
   expect(
     screen.getByText(

@@ -230,6 +230,7 @@ function renderWorkspace() {
 
 function stubWorkspaceFetch(options?: {
   role?: WorkspaceRole;
+  bot?: Partial<Bot>;
   env?: EnvironmentStateResponse;
   holdBotFetch?: Promise<Response>;
   botStatus?: number;
@@ -241,7 +242,7 @@ function stubWorkspaceFetch(options?: {
 }) {
   const role = options?.role ?? 'owner';
   const session = makeSession(role);
-  const bot = makeBot();
+  const bot = { ...makeBot(), ...options?.bot };
   let env = options?.env ?? makeEnv();
   const chats: BotChat[] =
     role === 'viewer'
@@ -1155,5 +1156,38 @@ describe('BotWorkspaceView redesign, loading skeleton, and desktop fullscreen', 
     expect(
       screen.getByText(enMessages.workspace.activity.noActions),
     ).toBeInTheDocument();
+  });
+
+  it('shows non-blocking unresolved usage notice and icon badge on the bot page', async () => {
+    stubWorkspaceFetch({ role: 'owner', bot: { unresolvedUsageCount: 2 } });
+    const { container, unmount } = renderWorkspace();
+
+    await screen.findByRole('heading', { name: 'Atlas' });
+    const ownerNotice = screen.getByText(
+      'This bot has 2 unresolved usage records whose cost could not be determined automatically. The bot continues working normally.',
+    );
+    const alert = ownerNotice.closest('[role="alert"]');
+    expect(alert).not.toBeNull();
+    const link = within(alert as HTMLElement).getByRole('link', {
+      name: enMessages.workspace.unresolvedUsage.openSettings,
+    });
+    expect(link).toHaveAttribute(
+      'href',
+      '/settings/budgets#subscription-reconciliation',
+    );
+    const badge = container.querySelector('[data-avatar-badge="warning"]');
+    expect(badge).not.toBeNull();
+    expect(badge).toHaveAttribute('aria-label', '2 unresolved usage records');
+    unmount();
+
+    stubWorkspaceFetch({ role: 'member', bot: { unresolvedUsageCount: 1 } });
+    renderWorkspace();
+    await screen.findByRole('heading', { name: 'Atlas' });
+    const memberNotice = screen.getByText(
+      enMessages.workspace.unresolvedUsage.askAdmin,
+    );
+    const memberAlert = memberNotice.closest('[role="alert"]');
+    expect(memberAlert).not.toBeNull();
+    expect(within(memberAlert as HTMLElement).queryByRole('link')).toBeNull();
   });
 });

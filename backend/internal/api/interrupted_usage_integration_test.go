@@ -172,8 +172,8 @@ func TestInterruptedStreamOfFreeModelIsNotEstimated(t *testing.T) {
 }
 
 // Without any input report or request size nothing safe can be estimated, so
-// the request keeps blocking budgets until an admin reconciles it.
-func TestInterruptedUsageWithoutBasisStillBlocks(t *testing.T) {
+// the request surfaces in unresolved usage without blocking the bot.
+func TestInterruptedUsageWithoutBasisSurfacesWithoutBlocking(t *testing.T) {
 	t.Parallel()
 	f := newInterruptedUsageFixture(t, 1_000_000)
 	admit := budgets.ProxyAdmission(f.h.pool, f.ws, f.bot.Id, f.h.clock.Now)
@@ -191,7 +191,12 @@ func TestInterruptedUsageWithoutBasisStillBlocks(t *testing.T) {
 	if row.estimated || row.cost.Valid || row.known.Bool {
 		t.Fatalf("usage without basis: %+v", row)
 	}
-	if err := budgets.CheckSerialized(context.Background(), f.h.pool, f.ws, f.bot.Id, f.h.clock.Now()); err == nil {
-		t.Fatal("unknown usage admitted")
+	if err := budgets.CheckSerialized(context.Background(), f.h.pool, f.ws, f.bot.Id, f.h.clock.Now()); err != nil {
+		t.Fatalf("unresolved usage unexpectedly blocked budgets: %v", err)
+	}
+	var gotBot apigen.Bot
+	f.h.request(http.MethodGet, f.base+"/bots/"+f.bot.Id.String(), nil, f.owner.AccessToken, nil, false).decode(t, &gotBot)
+	if gotBot.UnresolvedUsageCount == nil || *gotBot.UnresolvedUsageCount != 1 {
+		t.Fatalf("unresolvedUsageCount=%v want=1", gotBot.UnresolvedUsageCount)
 	}
 }

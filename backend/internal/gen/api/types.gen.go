@@ -1727,8 +1727,11 @@ type Bot struct {
 
 	// TurnTimeoutMinutes Maximum execution time in minutes for each bot turn. New bots default to 10 when omitted.
 	TurnTimeoutMinutes BotTurnTimeoutMinutes `json:"turnTimeoutMinutes"`
-	UpdatedAt          time.Time             `json:"updatedAt"`
-	WorkspaceId        openapi_types.UUID    `json:"workspaceId"`
+
+	// UnresolvedUsageCount Number of settled requests for this bot whose cost could not be determined automatically. Does not block turns.
+	UnresolvedUsageCount *int               `json:"unresolvedUsageCount,omitempty"`
+	UpdatedAt            time.Time          `json:"updatedAt"`
+	WorkspaceId          openapi_types.UUID `json:"workspaceId"`
 }
 
 // BotChat defines model for BotChat.

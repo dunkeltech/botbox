@@ -3,7 +3,6 @@
 package api_test
 
 import (
-	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -62,8 +61,38 @@ func TestAdminReconcilesSubscriptionUsage(t *testing.T) {
 		map[string]any{"period": "month", "limitMicros": 1000000}, owner.AccessToken, nil, true); r.status != http.StatusOK {
 		t.Fatalf("set budget: %d %s", r.status, r.body)
 	}
-	if err := budgets.CheckSerialized(ctx, h.pool, ws, bot.Id, h.clock.Now()); err == nil {
-		t.Fatal("unresolved usage did not block budget")
+	if err := budgets.CheckSerialized(ctx, h.pool, ws, bot.Id, h.clock.Now()); err != nil {
+		t.Fatalf("unresolved usage unexpectedly blocked budget: %v", err)
+	}
+	getBotResp := h.request(http.MethodGet, base+"/bots/"+bot.Id.String(), nil, owner.AccessToken, nil, false)
+	if getBotResp.status != http.StatusOK {
+		t.Fatalf("get bot: %d %s", getBotResp.status, getBotResp.body)
+	}
+	var gotBot apigen.Bot
+	getBotResp.decode(t, &gotBot)
+	if gotBot.UnresolvedUsageCount == nil || *gotBot.UnresolvedUsageCount != 1 {
+		t.Fatalf("unresolvedUsageCount=%v want=1", gotBot.UnresolvedUsageCount)
+	}
+	listBotsResp := h.request(http.MethodGet, base+"/bots", nil, owner.AccessToken, nil, false)
+	var botList apigen.BotListResponse
+	listBotsResp.decode(t, &botList)
+	var foundAtlas, foundGemini int
+	for _, b := range botList.Bots {
+		if b.UnresolvedUsageCount == nil {
+			t.Fatalf("missing unresolvedUsageCount on %s", b.Name)
+		}
+		if b.Id == bot.Id {
+			foundAtlas = *b.UnresolvedUsageCount
+		}
+		if b.Id == googleBot.Id {
+			foundGemini = *b.UnresolvedUsageCount
+		}
+	}
+	if foundAtlas != 1 || foundGemini != 1 {
+		t.Fatalf("list unresolved counts atlas=%d gemini=%d", foundAtlas, foundGemini)
+	}
+	if r := h.request(http.MethodGet, "/api/workspaces/"+otherWS.Id.String()+"/bots/"+bot.Id.String(), nil, owner.AccessToken, nil, false); r.status != http.StatusNotFound {
+		t.Fatalf("cross-workspace get bot: %d %s", r.status, r.body)
 	}
 
 	listPath := base + "/subscription-usage/unresolved"
@@ -153,6 +182,11 @@ func TestAdminReconcilesSubscriptionUsage(t *testing.T) {
 	if err := budgets.Check(ctx, db.New(h.pool), ws, bot.Id, h.clock.Now()); err != nil {
 		t.Fatalf("budget still blocked after reconciliation: %v", err)
 	}
+	getBotAfter := h.request(http.MethodGet, base+"/bots/"+bot.Id.String(), nil, owner.AccessToken, nil, false)
+	getBotAfter.decode(t, &gotBot)
+	if gotBot.UnresolvedUsageCount == nil || *gotBot.UnresolvedUsageCount != 0 {
+		t.Fatalf("unresolvedUsageCount after reconcile=%v want=0", gotBot.UnresolvedUsageCount)
+	}
 	var inputTokens, charge int64
 	var known bool
 	if err := h.pool.QueryRow(ctx, `SELECT input_tokens, internal_charge_micros, usage_known
@@ -209,8 +243,13 @@ func TestAdminReconcilesMeteredUsage(t *testing.T) {
 		map[string]any{"period": "month", "limitMicros": 1000000}, owner.AccessToken, nil, true); r.status != http.StatusOK {
 		t.Fatalf("set budget: %d %s", r.status, r.body)
 	}
-	if err := budgets.CheckSerialized(ctx, h.pool, ws, bot.Id, h.clock.Now()); !errors.Is(err, budgets.ErrUsageReconciliationRequired) {
-		t.Fatalf("budget check err=%v want unresolved usage", err)
+	if err := budgets.CheckSerialized(ctx, h.pool, ws, bot.Id, h.clock.Now()); err != nil {
+		t.Fatalf("unresolved metered usage unexpectedly blocked budget: %v", err)
+	}
+	var meteredBot apigen.Bot
+	h.request(http.MethodGet, base+"/bots/"+bot.Id.String(), nil, owner.AccessToken, nil, false).decode(t, &meteredBot)
+	if meteredBot.UnresolvedUsageCount == nil || *meteredBot.UnresolvedUsageCount != 1 {
+		t.Fatalf("metered unresolvedUsageCount=%v want=1", meteredBot.UnresolvedUsageCount)
 	}
 
 	listPath := base + "/subscription-usage/unresolved"
@@ -284,6 +323,10 @@ func TestAdminReconcilesMeteredUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := budgets.CheckSerialized(ctx, h.pool, ws, bot.Id, h.clock.Now()); err != nil {
-		t.Fatalf("budget still blocked after reconciliation: %v", err)
+		t.Fatalf("budget blocked after reconciliation: %v", err)
+	}
+	h.request(http.MethodGet, base+"/bots/"+bot.Id.String(), nil, owner.AccessToken, nil, false).decode(t, &meteredBot)
+	if meteredBot.UnresolvedUsageCount == nil || *meteredBot.UnresolvedUsageCount != 0 {
+		t.Fatalf("metered unresolvedUsageCount after reconcile=%v want=0", meteredBot.UnresolvedUsageCount)
 	}
 }

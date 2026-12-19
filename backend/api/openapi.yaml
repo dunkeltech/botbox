@@ -4913,6 +4913,10 @@ components:
       properties:
         missingModelPrice:
           $ref: '#/components/schemas/MissingModelPrice'
+        unresolvedUsageCount:
+          type: integer
+          minimum: 0
+          description: Number of settled requests for this bot whose cost could not be determined automatically. Does not block turns.
         id:
           type: string
           format: uuid

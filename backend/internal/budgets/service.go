@@ -16,8 +16,8 @@ import (
 )
 
 // ErrUsageReconciliationRequired means a budgeted request ended without a
-// known charge. Turns stay blocked until an admin reconciles it, because the
-// spent amount of the budget period is unknown.
+// known charge. Kept for error classification compatibility; unresolved usage
+// no longer blocks bot turns and is surfaced on the bot instead.
 var ErrUsageReconciliationRequired = errors.New("usage reconciliation required")
 
 // Check blocks exhausted limits and persists one pending approval per budget.
@@ -31,14 +31,6 @@ func Check(ctx context.Context, q *db.Queries, workspaceID, botID uuid.UUID, now
 		return err
 	}
 	for _, b := range rows {
-		unknown, err := q.HasUnpricedAPIUsage(ctx, db.HasUnpricedAPIUsageParams{WorkspaceID: ws, BotID: b.BotID, Period: b.Period, AsOf: pgtype.Timestamptz{Time: now, Valid: true}})
-		if err != nil {
-			return err
-		}
-		if unknown {
-			return ErrUsageReconciliationRequired
-		}
-
 		if b.SpentMicros >= b.LimitMicros {
 			approvalID, err := q.CreateBudgetApproval(ctx, db.CreateBudgetApprovalParams{WorkspaceID: ws, BotID: bot, BudgetID: b.ID})
 			if errors.Is(err, pgx.ErrNoRows) {

@@ -158,6 +158,15 @@ func (s *server) handleListBots(w http.ResponseWriter, r *http.Request) {
 	for _, a := range activities {
 		activityByBot[fromPGUUID(a.BotID)] = a.Activity
 	}
+	unresolvedRows, unresolvedErr := s.queries.CountUnresolvedUsageByWorkspaceBots(r.Context(), wsRow.ID)
+	if unresolvedErr != nil {
+		s.chatFailure(w)
+		return
+	}
+	unresolvedByBot := make(map[uuid.UUID]int, len(unresolvedRows))
+	for _, row := range unresolvedRows {
+		unresolvedByBot[fromPGUUID(row.BotID)] = int(max(row.UnresolvedCount, 0))
+	}
 	out := make([]api.Bot, 0, len(rows))
 	for _, b := range rows {
 		var envPtr *db.Environment
@@ -166,6 +175,8 @@ func (s *server) handleListBots(w http.ResponseWriter, r *http.Request) {
 			envPtr = &envCopy
 		}
 		converted := toAPIBotWithEnv(b, envPtr)
+		unresolved := unresolvedByBot[fromPGUUID(b.ID)]
+		converted.UnresolvedUsageCount = &unresolved
 		if activity := activityByBot[fromPGUUID(b.ID)]; activity != "" {
 			converted.Status = api.BotStatus(activity)
 			converted.Mood = api.AvatarMood(activity)
@@ -370,6 +381,16 @@ func (s *server) handleGetBot(w http.ResponseWriter, r *http.Request) {
 	}
 	converted := toAPIBotWithEnv(botRow, envPtr)
 	converted.MissingModelPrice = missingPrice
+	unresolvedCount, unresolvedErr := s.queries.CountUnresolvedUsageForBot(r.Context(), db.CountUnresolvedUsageForBotParams{
+		WorkspaceID: wsRow.ID,
+		BotID:       botRow.ID,
+	})
+	if unresolvedErr != nil {
+		s.chatFailure(w)
+		return
+	}
+	unresolved := int(max(unresolvedCount, 0))
+	converted.UnresolvedUsageCount = &unresolved
 	activities, activityErr := s.queries.ListRunningBotActivity(r.Context(), wsRow.ID)
 	if activityErr != nil {
 		s.chatFailure(w)
@@ -621,8 +642,18 @@ func (s *server) handleUpdateBot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	unresolvedCount, unresolvedErr := s.queries.CountUnresolvedUsageForBot(r.Context(), db.CountUnresolvedUsageForBotParams{
+		WorkspaceID: wsRow.ID,
+		BotID:       updated.ID,
+	})
+	if unresolvedErr != nil {
+		s.chatFailure(w)
+		return
+	}
+	unresolved := int(max(unresolvedCount, 0))
 	response := toAPIBotWithEnv(updated, envPtr)
 	response.MissingModelPrice = missingPrice
+	response.UnresolvedUsageCount = &unresolved
 	writeJSON(w, s.logger, http.StatusOK, response)
 }
 

@@ -83,6 +83,7 @@ export function GroupDetails({
 }) {
   const t = useTranslations('team');
   const tChat = useTranslations('chat');
+  const tFleet = useTranslations('fleet');
   const turnOptions = PRESET_TURNS.includes(group.turnLimit)
     ? PRESET_TURNS
     : [...PRESET_TURNS, group.turnLimit].sort((a, b) => a - b);
@@ -139,6 +140,13 @@ export function GroupDetails({
                     mood={bot ? moodFor(bot.status) : 'idle'}
                     size={34}
                     showStatusDot={Boolean(bot)}
+                    warningBadgeLabel={
+                      bot && (bot.unresolvedUsageCount ?? 0) > 0
+                        ? tFleet('unresolvedUsageBadge', {
+                            count: bot.unresolvedUsageCount ?? 0,
+                          })
+                        : undefined
+                    }
                     decorative
                   />
                 ) : (
@@ -379,6 +387,7 @@ export function DirectDetails({
   onNewGroup: () => void;
 }) {
   const t = useTranslations('team');
+  const tFleet = useTranslations('fleet');
   const mine = groups.filter((group) =>
     group.members.some(
       (member) => member.type === 'bot' && member.id === bot.id,
@@ -393,6 +402,13 @@ export function DirectDetails({
           mood={moodFor(bot.status)}
           size={72}
           showStatusDot
+          warningBadgeLabel={
+            (bot.unresolvedUsageCount ?? 0) > 0
+              ? tFleet('unresolvedUsageBadge', {
+                  count: bot.unresolvedUsageCount ?? 0,
+                })
+              : undefined
+          }
         />
         <h2 className="text-[22px] font-black">{bot.name}</h2>
         <p className="text-[14px] font-bold">{t(statusKey(bot.status))}</p>

@@ -270,7 +270,7 @@ func allowGroupCap(ctx context.Context, q *db.Queries, approval db.Approval) err
 	if err != nil {
 		return err
 	}
-	if !group.BudgetLimitMicros.Valid || spend.UnknownRows != 0 || spend.SpentMicros >= group.BudgetLimitMicros.Int64 {
+	if !group.BudgetLimitMicros.Valid || spend.SpentMicros >= group.BudgetLimitMicros.Int64 {
 		return ErrCapNotRaised
 	}
 	return nil
@@ -305,18 +305,6 @@ func allowBudget(ctx context.Context, q *db.Queries, approval db.Approval, now t
 		}
 	}
 	if !found || spent >= limit {
-		return ErrCapNotRaised
-	}
-	unknown, err := q.HasUnpricedAPIUsage(ctx, db.HasUnpricedAPIUsageParams{
-		WorkspaceID: approval.WorkspaceID,
-		BotID:       budget.BotID,
-		Period:      budget.Period,
-		AsOf:        pgtype.Timestamptz{Time: now, Valid: true},
-	})
-	if err != nil {
-		return err
-	}
-	if unknown {
 		return ErrCapNotRaised
 	}
 	return nil
