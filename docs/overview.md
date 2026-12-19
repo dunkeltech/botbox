@@ -46,6 +46,7 @@ Roles apply within a single workspace. This table covers common operations.
 | Read a group chat | In own groups | In own groups | In own groups | In own groups |
 | View a bot's context usage in a chat | Own DMs / own groups | Own DMs / own groups | Own DMs / own groups | Own groups |
 | Create bots or groups, send chat messages, and attach images | Yes | Yes | Yes | No |
+| Add people or bots to an existing group chat | Own groups | Own groups | Own groups | No |
 | Stop or force-stop a running turn in an accessible chat or thread | Own DMs / own groups | Own DMs / own groups | Own DMs / own groups | No |
 | Manage bots, pause/resume, force-stop runtime turns, and manage credentials | Any bot | Any bot | Own bots | No |
 | Reset a bot's CLI session in an accessible chat | Any bot in the chat | Any bot in the chat | Own bots in the chat | No |
@@ -147,6 +148,10 @@ Roles apply within a single workspace. This table covers common operations.
   The bot's own CLI writes the summary in its computer, without tools where
   the CLI allows it, and the run counts toward the bot's and the group's
   budgets. See [ADR-0062](adr/0062-model-summaries-of-older-group-messages.md).
+- Group members with write access can add people and bots of the workspace to
+  the group later, up to 50 members. New members can read the whole history;
+  older messages do not count as unread for them. Each addition is written to
+  the audit log. See [ADR-0071](adr/0071-add-group-members-later.md).
 - Deleting a bot removes its direct messages and group memberships. Group
   conversations retain the bot's posts. A group whose lead was deleted can
   continue without a lead.

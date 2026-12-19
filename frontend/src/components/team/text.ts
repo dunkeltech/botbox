@@ -3,7 +3,6 @@
 import type { components } from '@/types/openapi.gen';
 
 type Group = components['schemas']['Group'];
-type Member = components['schemas']['GroupMember'];
 
 export interface MentionTarget {
   id: string;
@@ -84,7 +83,11 @@ export function mentionParts(
   return parts.length > 0 ? parts : [{ text: content, mention: false }];
 }
 
-/** Full replace body. A partial edit must not drop members or ask-before rules. */
+/**
+ * Full replace body, so a partial edit must carry the ask-before rules. It
+ * leaves the members out: the API then keeps them, and a stale tab cannot
+ * remove somebody who was added in the meantime.
+ */
 export function groupSettingsBody(
   group: Group,
   patch: Partial<{
@@ -96,7 +99,6 @@ export function groupSettingsBody(
     handoffLimit: number;
     answerPolicy: Group['answerPolicy'];
     askBefore: Group['askBefore'];
-    members: Member[];
   }>,
 ): components['schemas']['UpdateGroupRequest'] {
   return {
@@ -109,11 +111,6 @@ export function groupSettingsBody(
     answerPolicy: patch.answerPolicy ?? group.answerPolicy,
     askBefore: patch.askBefore ?? group.askBefore,
     budgetLimitMicros: group.budgetLimitMicros ?? null,
-    members: (patch.members ?? group.members).map((member) => ({
-      type: member.type,
-      id: member.id,
-      roleText: member.roleText,
-    })),
   };
 }
 

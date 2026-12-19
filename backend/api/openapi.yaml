@@ -708,6 +708,34 @@ paths:
         '404': {description: Group not found or caller is not a member}
         '409': {description: 'Group has running work, a secret wait, or active credentials'}
         '503': {description: Chat storage unavailable}
+  /api/workspaces/{workspaceID}/groups/{groupID}/members:
+    parameters:
+      - {name: workspaceID, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: groupID, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: addGroupMembers
+      summary: Add people or bots to an existing group
+      description: >-
+        Adds only. Nobody is removed, and somebody who is already a member keeps
+        their role text. New members can read the whole chat history.
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AddGroupMembersRequest'}
+      responses:
+        '200':
+          description: Group with its current members
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Group'}
+        '400': {description: Invalid members or a member outside this workspace}
+        '401': {description: Authentication required}
+        '403': {description: Viewers cannot change a group}
+        '404': {description: Group not found or caller is not a member}
+        '409': {description: The group would exceed its member limit}
+        '503': {description: Chat storage unavailable}
   /api/workspaces/{workspaceID}/groups/{groupID}/messages:
     parameters:
       - {name: workspaceID, in: path, required: true, schema: {type: string, format: uuid}}
@@ -5046,9 +5074,14 @@ components:
         askBefore: {type: array, items: {$ref: '#/components/schemas/AskBeforeRule'}}
         budgetLimitMicros: {type: integer, format: int64, nullable: true, minimum: 1, maximum: 1000000000000}
         members: {type: array, items: {$ref: '#/components/schemas/GroupMember'}}
+    AddGroupMembersRequest:
+      type: object
+      required: [members]
+      properties:
+        members: {type: array, minItems: 1, maxItems: 50, items: {$ref: '#/components/schemas/GroupMember'}}
     UpdateGroupRequest:
       type: object
-      required: [name, botTalk, turnLimit, answerPolicy, askBefore, members]
+      required: [name, botTalk, turnLimit, answerPolicy, askBefore]
       properties:
         name: {type: string, minLength: 1, maxLength: 100}
         goal: {type: string, maxLength: 8192}
@@ -5059,7 +5092,10 @@ components:
         answerPolicy: {type: string, enum: [mentioned_else_lead, lead_first, round_robin]}
         askBefore: {type: array, items: {$ref: '#/components/schemas/AskBeforeRule'}}
         budgetLimitMicros: {type: integer, format: int64, nullable: true, minimum: 1, maximum: 1000000000000}
-        members: {type: array, items: {$ref: '#/components/schemas/GroupMember'}}
+        members:
+          type: array
+          description: Replaces the whole member list. Omit it to keep the current members.
+          items: {$ref: '#/components/schemas/GroupMember'}
     HealthResponse:
       type: object
       required: [status]

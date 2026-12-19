@@ -38,8 +38,13 @@ ORDER BY c.created_at DESC;
 -- name: UpsertGroupMember :exec
 -- Conflict updates the role only. last_read_position and notify stay, so saving
 -- settings does not mark the group unread or reset a member's notification choice.
-INSERT INTO conversation_members(workspace_id, conversation_id, member_type, member_id, role_text)
-VALUES ($1, $2, $3, $4, $5)
+-- A new member starts at the end of the chat. The history stays readable, but
+-- messages from before they joined must not show up as unread.
+INSERT INTO conversation_members(workspace_id, conversation_id, member_type, member_id, role_text, last_read_position)
+VALUES ($1, $2, $3, $4, $5, COALESCE((
+    SELECT max(msg.position) FROM messages msg
+    WHERE msg.workspace_id = $1 AND msg.conversation_id = $2 AND msg.thread_root_id IS NULL
+), 0))
 ON CONFLICT (workspace_id, conversation_id, member_type, member_id)
 DO UPDATE SET role_text = EXCLUDED.role_text;
 

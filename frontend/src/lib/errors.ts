@@ -95,6 +95,7 @@ export type ErrorTranslationKey =
   | 'gitHostUnavailable'
   | 'groupBuildLine'
   | 'groupBuildLineBots'
+  | 'groupMemberLimit'
   | 'roleTemplateSecretRejected'
   | 'roleTemplateNameTaken'
   | 'roleTemplateVersionConflict'
@@ -201,6 +202,7 @@ const ERROR_CODE_TO_KEY: Record<string, ErrorTranslationKey> = {
   'git_host.unavailable': 'gitHostUnavailable',
   'group.build_line': 'groupBuildLine',
   'group.build_line_bots': 'groupBuildLineBots',
+  'group.member_limit': 'groupMemberLimit',
   'role_template.secret_rejected': 'roleTemplateSecretRejected',
   'role_template.name_taken': 'roleTemplateNameTaken',
   'role_template.version_conflict': 'roleTemplateVersionConflict',

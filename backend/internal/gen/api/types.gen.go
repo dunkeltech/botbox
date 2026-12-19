@@ -2060,6 +2060,11 @@ type AcceptInvitationRequest struct {
 	Password    *string              `json:"password,omitempty"`
 }
 
+// AddGroupMembersRequest defines model for AddGroupMembersRequest.
+type AddGroupMembersRequest struct {
+	Members []GroupMember `json:"members"`
+}
+
 // AnswerBuildRunQuestionRequest defines model for AnswerBuildRunQuestionRequest.
 type AnswerBuildRunQuestionRequest struct {
 	Answer string `json:"answer"`
@@ -4465,9 +4470,11 @@ type UpdateGroupRequest struct {
 
 	// LeadBotId Required when the group already has a lead.
 	LeadBotId *openapi_types.UUID `json:"leadBotId,omitempty"`
-	Members   []GroupMember       `json:"members"`
-	Name      string              `json:"name"`
-	TurnLimit int                 `json:"turnLimit"`
+
+	// Members Replaces the whole member list. Omit it to keep the current members.
+	Members   *[]GroupMember `json:"members,omitempty"`
+	Name      string         `json:"name"`
+	TurnLimit int            `json:"turnLimit"`
 }
 
 // UpdateGroupRequestAnswerPolicy defines model for UpdateGroupRequest.AnswerPolicy.
@@ -5012,6 +5019,9 @@ type UpdateGroupJSONRequestBody = UpdateGroupRequest
 
 // UploadGroupAttachmentMultipartRequestBody defines body for UploadGroupAttachment for multipart/form-data ContentType.
 type UploadGroupAttachmentMultipartRequestBody UploadGroupAttachmentMultipartBody
+
+// AddGroupMembersJSONRequestBody defines body for AddGroupMembers for application/json ContentType.
+type AddGroupMembersJSONRequestBody = AddGroupMembersRequest
 
 // SendGroupMessageJSONRequestBody defines body for SendGroupMessage for application/json ContentType.
 type SendGroupMessageJSONRequestBody = SendChatMessageRequest
