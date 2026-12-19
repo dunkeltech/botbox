@@ -752,6 +752,53 @@ func (q *Queries) ListBotMCPCallLogs(ctx context.Context, arg ListBotMCPCallLogs
 	return items, nil
 }
 
+const listBotMCPCredentials = `-- name: ListBotMCPCredentials :many
+SELECT bot_id, server_id, kek_id, wrapped_dek, encrypted_value
+FROM bot_mcp_assignments
+WHERE workspace_id = $1
+  AND ($2::uuid IS NULL OR bot_id = $2::uuid)
+  AND encrypted_value IS NOT NULL
+`
+
+type ListBotMCPCredentialsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	BotID       pgtype.UUID `json:"bot_id"`
+}
+
+type ListBotMCPCredentialsRow struct {
+	BotID          pgtype.UUID `json:"bot_id"`
+	ServerID       pgtype.UUID `json:"server_id"`
+	KekID          string      `json:"kek_id"`
+	WrappedDek     []byte      `json:"wrapped_dek"`
+	EncryptedValue []byte      `json:"encrypted_value"`
+}
+
+func (q *Queries) ListBotMCPCredentials(ctx context.Context, arg ListBotMCPCredentialsParams) ([]ListBotMCPCredentialsRow, error) {
+	rows, err := q.db.Query(ctx, listBotMCPCredentials, arg.WorkspaceID, arg.BotID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBotMCPCredentialsRow
+	for rows.Next() {
+		var i ListBotMCPCredentialsRow
+		if err := rows.Scan(
+			&i.BotID,
+			&i.ServerID,
+			&i.KekID,
+			&i.WrappedDek,
+			&i.EncryptedValue,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listBotMCPToolPolicies = `-- name: ListBotMCPToolPolicies :many
 SELECT workspace_id, bot_id, server_id, tool_name, policy, updated_at FROM bot_mcp_tool_policies
 WHERE workspace_id = $1 AND bot_id = $2

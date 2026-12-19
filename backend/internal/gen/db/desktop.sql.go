@@ -255,7 +255,7 @@ const updateScreenshotRetention = `-- name: UpdateScreenshotRetention :one
 UPDATE workspaces
 SET screenshot_retention_days = $2
 WHERE id = $1
-RETURNING id, name, slug, default_driver, default_locale, created_at, screenshot_retention_days, count_subscription_usage, sandbox_idle_timeout_minutes
+RETURNING id, name, slug, default_driver, default_locale, created_at, screenshot_retention_days, count_subscription_usage, sandbox_idle_timeout_minutes, knowledge_bot_policy
 `
 
 type UpdateScreenshotRetentionParams struct {
@@ -276,6 +276,7 @@ func (q *Queries) UpdateScreenshotRetention(ctx context.Context, arg UpdateScree
 		&i.ScreenshotRetentionDays,
 		&i.CountSubscriptionUsage,
 		&i.SandboxIdleTimeoutMinutes,
+		&i.KnowledgeBotPolicy,
 	)
 	return i, err
 }

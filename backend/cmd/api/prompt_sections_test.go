@@ -43,6 +43,9 @@ func legacyCLITurnPrompt(s engine.Session, external, guidance string) string {
 	if s.MemoryPrompt != "" {
 		guidance += "\n" + s.MemoryPrompt
 	}
+	if s.KnowledgePrompt != "" {
+		guidance += "\n" + s.KnowledgePrompt
+	}
 	if s.ChatInstructions != nil {
 		current := "None."
 		if *s.ChatInstructions != "" {
@@ -70,7 +73,7 @@ func promptVariants() map[string]engine.Session {
 		"dm with instructions":    {Bot: bot, Messages: []db.Message{{Content: "hello"}}, ChatInstructions: &custom, AskBeforePrompt: "Ask before deploying.", MemoryPrompt: "Memory: likes rooibos."},
 		"dm cleared instructions": {Bot: bot, Messages: []db.Message{{Content: "hello"}}, ChatInstructions: &empty},
 		"dm thread":               {Bot: bot, Messages: thread, ThreadRootID: uuid.New(), TeamTool: team, TurnID: uuid.New()},
-		"group":                   {Bot: bot, Messages: []db.Message{{Content: "@Yoda go"}}, Preface: brief, PrefaceSizes: sizes, TeamTool: team, TurnID: uuid.New(), MemoryPrompt: "Memory."},
+		"group":                   {Bot: bot, Messages: []db.Message{{Content: "@Yoda go"}}, Preface: brief, PrefaceSizes: sizes, TeamTool: team, TurnID: uuid.New(), MemoryPrompt: "Memory.", KnowledgePrompt: "Knowledge: deploy on Tuesday."},
 		"group thread":            {Bot: bot, Messages: thread, Preface: brief, PrefaceSizes: sizes, ThreadRootID: uuid.New(), TeamTool: team, TurnID: uuid.New()},
 		"group without sizes":     {Bot: bot, Messages: []db.Message{{Content: "@Yoda go"}}, Preface: "Legacy brief."},
 		"continuation":            {Bot: bot, Messages: []db.Message{{Content: "original"}}, ContinuationPrompt: "Collected replies: …", Preface: brief, PrefaceSizes: sizes},
@@ -123,7 +126,7 @@ func TestPromptSectionsAddUpAndCarryNoText(t *testing.T) {
 		if len(raw) > 4096 {
 			t.Errorf("%s: sections exceed the column bound: %d bytes", name, len(raw))
 		}
-		for _, text := range []string{"hello", "Yoda", "Reviews", "Status?", "rooibos", "bullet"} {
+		for _, text := range []string{"hello", "Yoda", "Reviews", "Status?", "rooibos", "Tuesday", "bullet"} {
 			if strings.Contains(string(raw), text) {
 				t.Errorf("%s: sections leak prompt text %q: %s", name, text, raw)
 			}
@@ -134,7 +137,7 @@ func TestPromptSectionsAddUpAndCarryNoText(t *testing.T) {
 	for _, part := range group {
 		keys = append(keys, part.key)
 	}
-	want := "identity,desktop_guidance,team_guidance,memory,group_header,group_summary,group_messages,group_guidance,message"
+	want := "identity,desktop_guidance,team_guidance,memory,knowledge,group_header,group_summary,group_messages,group_guidance,message"
 	if strings.Join(keys, ",") != want {
 		t.Errorf("group sections = %v, want %s", keys, want)
 	}

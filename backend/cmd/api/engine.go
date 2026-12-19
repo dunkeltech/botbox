@@ -168,6 +168,7 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 			tools.SetAttachChatImage(func(ctx context.Context, filename string, data []byte) (chatattachments.StagedAttachment, error) {
 				return chatattachments.StageBotTurnAttachment(ctx, pool, s.WorkspaceID, s.BotID, s.TurnID, filename, data)
 			})
+			tools.SetKnowledgeTool(s.KnowledgeTool)
 			return acp.RunAgyACP(ctx, id, prompt, resume, model, tools, emit)
 		}
 	} else if googleCloud {
@@ -332,6 +333,9 @@ func cliTurnPromptParts(s engine.Session, external string, guidance ...promptPar
 	}
 	if s.MemoryPrompt != "" {
 		parts = append(parts, promptPart{contextprofile.SectionMemory, "\n" + s.MemoryPrompt})
+	}
+	if s.KnowledgePrompt != "" {
+		parts = append(parts, promptPart{contextprofile.SectionKnowledge, "\n" + s.KnowledgePrompt})
 	}
 
 	var chat []promptPart

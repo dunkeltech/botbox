@@ -4,6 +4,7 @@
 
 import {
   Bell,
+  BookOpen,
   Bot as BotIcon,
   Check,
   ChevronDown,
@@ -271,6 +272,13 @@ export function AppShell({ children, variant = 'default' }: AppShellProps) {
       label: t('navTeam'),
       icon: Users,
       active: pathname.startsWith('/team'),
+      visible: true,
+    },
+    {
+      href: '/knowledge',
+      label: t('navKnowledge'),
+      icon: BookOpen,
+      active: pathname.startsWith('/knowledge'),
       visible: true,
     },
     {

@@ -1,0 +1,79 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-17T18:03:24Z"
+ },
+ "title": "bot.Box workspace knowledge base",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [
+  {
+   "id": "screens",
+   "name": "Screens"
+  },
+  {
+   "id": "components",
+   "name": "Components"
+  }
+ ],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1120,
+   "title": "Knowledge · read and edit",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Review.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1140,
+   "title": "Suggestions from bots",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Chat.dc.html": {
+   "x": 0,
+   "y": 1270,
+   "w": 1440,
+   "h": 900,
+   "title": "Knowledge in team chat",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Phone.dc.html": {
+   "x": 1520,
+   "y": 1270,
+   "w": 390,
+   "h": 844,
+   "title": "Knowledge on a phone",
+   "page": "screens",
+   "is_interactive": true
+  },
+  "Avatar.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 120,
+   "h": 120,
+   "title": "Avatar (component)",
+   "page": "components"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Review.dc.html",
+  "Chat.dc.html",
+  "Phone.dc.html",
+  "Avatar.dc.html"
+ ],
+ "notes": {},
+ "designSystems": []
+}

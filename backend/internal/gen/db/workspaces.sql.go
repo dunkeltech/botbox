@@ -65,7 +65,7 @@ func (q *Queries) CountWorkspacesForUser(ctx context.Context, userID pgtype.UUID
 const createWorkspace = `-- name: CreateWorkspace :one
 INSERT INTO workspaces (name, slug, default_driver, default_locale)
 VALUES ($1, $2, $3, $4)
-RETURNING id, name, slug, default_driver, default_locale, created_at, screenshot_retention_days, count_subscription_usage, sandbox_idle_timeout_minutes
+RETURNING id, name, slug, default_driver, default_locale, created_at, screenshot_retention_days, count_subscription_usage, sandbox_idle_timeout_minutes, knowledge_bot_policy
 `
 
 type CreateWorkspaceParams struct {
@@ -93,6 +93,7 @@ func (q *Queries) CreateWorkspace(ctx context.Context, arg CreateWorkspaceParams
 		&i.ScreenshotRetentionDays,
 		&i.CountSubscriptionUsage,
 		&i.SandboxIdleTimeoutMinutes,
+		&i.KnowledgeBotPolicy,
 	)
 	return i, err
 }
@@ -121,7 +122,7 @@ func (q *Queries) DeleteWorkspaceConversations(ctx context.Context, workspaceID 
 }
 
 const getWorkspaceByIDForUser = `-- name: GetWorkspaceByIDForUser :one
-SELECT w.id, w.name, w.slug, w.default_driver, w.default_locale, w.created_at, w.screenshot_retention_days, w.count_subscription_usage, w.sandbox_idle_timeout_minutes, wm.role
+SELECT w.id, w.name, w.slug, w.default_driver, w.default_locale, w.created_at, w.screenshot_retention_days, w.count_subscription_usage, w.sandbox_idle_timeout_minutes, w.knowledge_bot_policy, wm.role
 FROM workspaces w
 JOIN workspace_members wm ON wm.workspace_id = w.id
 WHERE w.id = $1 AND wm.user_id = $2
@@ -142,6 +143,7 @@ type GetWorkspaceByIDForUserRow struct {
 	ScreenshotRetentionDays   int32              `json:"screenshot_retention_days"`
 	CountSubscriptionUsage    bool               `json:"count_subscription_usage"`
 	SandboxIdleTimeoutMinutes pgtype.Int4        `json:"sandbox_idle_timeout_minutes"`
+	KnowledgeBotPolicy        string             `json:"knowledge_bot_policy"`
 	Role                      string             `json:"role"`
 }
 
@@ -158,13 +160,14 @@ func (q *Queries) GetWorkspaceByIDForUser(ctx context.Context, arg GetWorkspaceB
 		&i.ScreenshotRetentionDays,
 		&i.CountSubscriptionUsage,
 		&i.SandboxIdleTimeoutMinutes,
+		&i.KnowledgeBotPolicy,
 		&i.Role,
 	)
 	return i, err
 }
 
 const getWorkspaceBySlugForUser = `-- name: GetWorkspaceBySlugForUser :one
-SELECT w.id, w.name, w.slug, w.default_driver, w.default_locale, w.created_at, w.screenshot_retention_days, w.count_subscription_usage, w.sandbox_idle_timeout_minutes, wm.role
+SELECT w.id, w.name, w.slug, w.default_driver, w.default_locale, w.created_at, w.screenshot_retention_days, w.count_subscription_usage, w.sandbox_idle_timeout_minutes, w.knowledge_bot_policy, wm.role
 FROM workspaces w
 JOIN workspace_members wm ON wm.workspace_id = w.id
 WHERE w.slug = $1 AND wm.user_id = $2
@@ -185,6 +188,7 @@ type GetWorkspaceBySlugForUserRow struct {
 	ScreenshotRetentionDays   int32              `json:"screenshot_retention_days"`
 	CountSubscriptionUsage    bool               `json:"count_subscription_usage"`
 	SandboxIdleTimeoutMinutes pgtype.Int4        `json:"sandbox_idle_timeout_minutes"`
+	KnowledgeBotPolicy        string             `json:"knowledge_bot_policy"`
 	Role                      string             `json:"role"`
 }
 
@@ -201,13 +205,14 @@ func (q *Queries) GetWorkspaceBySlugForUser(ctx context.Context, arg GetWorkspac
 		&i.ScreenshotRetentionDays,
 		&i.CountSubscriptionUsage,
 		&i.SandboxIdleTimeoutMinutes,
+		&i.KnowledgeBotPolicy,
 		&i.Role,
 	)
 	return i, err
 }
 
 const getWorkspaceForUpdate = `-- name: GetWorkspaceForUpdate :one
-SELECT id, name, slug, default_driver, default_locale, created_at, screenshot_retention_days, count_subscription_usage, sandbox_idle_timeout_minutes
+SELECT id, name, slug, default_driver, default_locale, created_at, screenshot_retention_days, count_subscription_usage, sandbox_idle_timeout_minutes, knowledge_bot_policy
 FROM workspaces
 WHERE id = $1
 FOR UPDATE
@@ -226,6 +231,7 @@ func (q *Queries) GetWorkspaceForUpdate(ctx context.Context, id pgtype.UUID) (Wo
 		&i.ScreenshotRetentionDays,
 		&i.CountSubscriptionUsage,
 		&i.SandboxIdleTimeoutMinutes,
+		&i.KnowledgeBotPolicy,
 	)
 	return i, err
 }
@@ -351,7 +357,7 @@ func (q *Queries) ListWorkspaceMembers(ctx context.Context, workspaceID pgtype.U
 }
 
 const listWorkspacesForUser = `-- name: ListWorkspacesForUser :many
-SELECT w.id, w.name, w.slug, w.default_driver, w.default_locale, w.created_at, w.screenshot_retention_days, w.count_subscription_usage, w.sandbox_idle_timeout_minutes, wm.role
+SELECT w.id, w.name, w.slug, w.default_driver, w.default_locale, w.created_at, w.screenshot_retention_days, w.count_subscription_usage, w.sandbox_idle_timeout_minutes, w.knowledge_bot_policy, wm.role
 FROM workspaces w
 JOIN workspace_members wm ON wm.workspace_id = w.id
 WHERE wm.user_id = $1
@@ -368,6 +374,7 @@ type ListWorkspacesForUserRow struct {
 	ScreenshotRetentionDays   int32              `json:"screenshot_retention_days"`
 	CountSubscriptionUsage    bool               `json:"count_subscription_usage"`
 	SandboxIdleTimeoutMinutes pgtype.Int4        `json:"sandbox_idle_timeout_minutes"`
+	KnowledgeBotPolicy        string             `json:"knowledge_bot_policy"`
 	Role                      string             `json:"role"`
 }
 
@@ -390,6 +397,7 @@ func (q *Queries) ListWorkspacesForUser(ctx context.Context, userID pgtype.UUID)
 			&i.ScreenshotRetentionDays,
 			&i.CountSubscriptionUsage,
 			&i.SandboxIdleTimeoutMinutes,
+			&i.KnowledgeBotPolicy,
 			&i.Role,
 		); err != nil {
 			return nil, err
@@ -480,7 +488,7 @@ SET name = $2,
     screenshot_retention_days = $5,
     sandbox_idle_timeout_minutes = $6
 WHERE id = $1
-RETURNING id, name, slug, default_driver, default_locale, created_at, screenshot_retention_days, count_subscription_usage, sandbox_idle_timeout_minutes
+RETURNING id, name, slug, default_driver, default_locale, created_at, screenshot_retention_days, count_subscription_usage, sandbox_idle_timeout_minutes, knowledge_bot_policy
 `
 
 type UpdateWorkspaceSettingsParams struct {
@@ -512,6 +520,7 @@ func (q *Queries) UpdateWorkspaceSettings(ctx context.Context, arg UpdateWorkspa
 		&i.ScreenshotRetentionDays,
 		&i.CountSubscriptionUsage,
 		&i.SandboxIdleTimeoutMinutes,
+		&i.KnowledgeBotPolicy,
 	)
 	return i, err
 }

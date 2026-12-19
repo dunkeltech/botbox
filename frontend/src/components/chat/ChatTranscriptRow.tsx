@@ -3,7 +3,8 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { MessagesSquare } from 'lucide-react';
+import { BookOpen, MessagesSquare } from 'lucide-react';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 
 import { ChatTurnToolChip } from '@/components/chat/ChatTurnToolChip';
@@ -14,6 +15,7 @@ import {
   ThreadSummaryButton,
   type ThreadPeople,
 } from '@/components/chat/ThreadSummary';
+import { KnowledgeSuggestionCard } from '@/components/knowledge/KnowledgeSuggestionCard';
 import { ApprovalCard } from '@/components/team/ApprovalCard';
 import type { ApprovalDecision } from '@/components/team/approvals';
 import type {
@@ -74,6 +76,7 @@ export function ChatTranscriptRow({
   workspaceId,
   role,
   cardClassName,
+  readsClassName = 'pl-11',
   secretControl,
   approval,
   gitChangeControl,
@@ -88,6 +91,8 @@ export function ChatTranscriptRow({
   workspaceId: string;
   role: WorkspaceRole;
   cardClassName?: string;
+  /** Indent that lines the knowledge links up with the message text. */
+  readsClassName?: string;
   secretControl: SecretRequestActions;
   approval?: TranscriptApprovalControl;
   gitChangeControl?: TranscriptGitChangeControl;
@@ -99,6 +104,7 @@ export function ChatTranscriptRow({
   thread?: TranscriptThreadControl;
 }) {
   const t = useTranslations('chat.thread');
+  const tKnowledge = useTranslations('knowledge');
   // Only top-level text can start a thread; the API rejects other roots.
   const canOpenThread =
     thread &&
@@ -166,6 +172,23 @@ export function ChatTranscriptRow({
         onUpdated={refreshHistory}
       />
     );
+  } else if (message.kind === 'knowledge_suggestion') {
+    content = message.knowledgeSuggestion ? (
+      <KnowledgeSuggestionCard
+        key={message.knowledgeSuggestion.id}
+        inChat
+        className={cardClassName}
+        workspaceId={workspaceId}
+        suggestion={message.knowledgeSuggestion}
+        onChanged={refreshHistory}
+      />
+    ) : (
+      <p
+        className={`text-[13px] italic text-muted ${cardClassName ?? ''}`.trim()}
+      >
+        {tKnowledge('suggestionGone')}
+      </p>
+    );
   } else {
     content = renderMessage();
   }
@@ -183,6 +206,29 @@ export function ChatTranscriptRow({
       }
     >
       {content}
+      {message.knowledgeReads && message.knowledgeReads.length > 0 ? (
+        <ul
+          aria-label={tKnowledge('readsAria')}
+          className={`-mt-1 flex flex-wrap gap-2 ${readsClassName}`}
+        >
+          {message.knowledgeReads.map((read) => (
+            <li key={read.entryId}>
+              <Link
+                href={`/knowledge?entry=${encodeURIComponent(read.entryId)}`}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-pill border border-mint-line bg-mint-soft px-3.5 py-1 text-[14px] font-bold leading-[1.3] text-green-600 transition duration-150 hover:border-green-light focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green"
+              >
+                <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  <span className="font-normal text-ink-2">
+                    {tKnowledge('readLabel')}
+                  </span>{' '}
+                  {read.title}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {canOpenThread && (
         // Hover devices show the labelled action on hover or focus. Touch
         // devices keep an icon button visible because they cannot hover.

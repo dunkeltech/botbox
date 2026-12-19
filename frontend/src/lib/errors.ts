@@ -72,6 +72,12 @@ export type ErrorTranslationKey =
   | 'memoryLimitReached'
   | 'memoryNotFound'
   | 'memoryAutoSaveDisabled'
+  | 'knowledgeNotFound'
+  | 'knowledgeSecretRejected'
+  | 'knowledgeVersionConflict'
+  | 'knowledgeAlreadyDecided'
+  | 'knowledgeAlwaysBudgetExceeded'
+  | 'knowledgeLimitReached'
   | 'guardrailRuleConflict'
   | 'guardrailRuleLimit'
   | 'guardrailRuleNotFound'
@@ -149,6 +155,12 @@ const ERROR_CODE_TO_KEY: Record<string, ErrorTranslationKey> = {
   'memory.limit_reached': 'memoryLimitReached',
   'memory.not_found': 'memoryNotFound',
   'memory.auto_save_disabled': 'memoryAutoSaveDisabled',
+  'knowledge.not_found': 'knowledgeNotFound',
+  'knowledge.secret_rejected': 'knowledgeSecretRejected',
+  'knowledge.version_conflict': 'knowledgeVersionConflict',
+  'knowledge.already_decided': 'knowledgeAlreadyDecided',
+  'knowledge.always_budget_exceeded': 'knowledgeAlwaysBudgetExceeded',
+  'knowledge.limit_reached': 'knowledgeLimitReached',
   'guardrail.rule_conflict': 'guardrailRuleConflict',
   'guardrail.rule_limit': 'guardrailRuleLimit',
   'guardrail.rule_not_found': 'guardrailRuleNotFound',

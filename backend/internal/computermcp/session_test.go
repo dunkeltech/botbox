@@ -12,12 +12,14 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/dunkeltech/botbox/backend/internal/chatattachments"
 	"github.com/dunkeltech/botbox/backend/internal/compute"
 	"github.com/dunkeltech/botbox/backend/internal/desk"
+	"github.com/dunkeltech/botbox/backend/internal/knowledge"
 	"github.com/google/uuid"
 )
 
@@ -214,5 +216,84 @@ func TestComputerSessionReadAndAttachChatImage(t *testing.T) {
 	})
 	if _, err := s.Call(t.Context(), "attach_chat_image", json.RawMessage(`{"path":"chart.png"}`)); err == nil {
 		t.Fatal("expected callback error to propagate")
+	}
+}
+
+func TestComputerSessionRunsKnowledgeToolsForItsTurn(t *testing.T) {
+	allowed, calls := true, 0
+	s := NewSession(&fixtureComputer{}, "work-sandbox", func(context.Context) error {
+		if !allowed {
+			return errors.New("turn has ended")
+		}
+		return nil
+	})
+	defer s.Close()
+	if _, err := s.Call(t.Context(), "knowledge_search", json.RawMessage(`{}`)); err == nil {
+		t.Fatal("a session without the knowledge base accepted a call")
+	}
+	var toolErr error
+	s.SetKnowledgeTool(func(_ context.Context, name string, raw json.RawMessage) (string, error) {
+		calls++
+		return name + string(raw), toolErr
+	})
+	call := func(name, args string) (string, bool, error) {
+		t.Helper()
+		result, err := s.Call(t.Context(), name, json.RawMessage(args))
+		raw, marshalErr := json.Marshal(result)
+		if marshalErr != nil {
+			t.Fatal(marshalErr)
+		}
+		return string(raw), Failed(result), err
+	}
+	if out, failed, err := call("knowledge_search", `{"query":"mail"}`); err != nil || failed || !strings.Contains(out, "knowledge_search") || strings.Contains(out, "isError") {
+		t.Fatalf("search = %s %v %v", out, failed, err)
+	}
+	// The model must learn why a call was refused. Internal errors stay hidden.
+	toolErr = knowledge.ErrVersionConflict
+	if out, failed, err := call("knowledge_suggest", `{"reason":"x"}`); err != nil || !failed || !strings.Contains(out, "read it again") || !strings.Contains(out, `"isError":true`) {
+		t.Fatalf("refused suggestion = %s %v %v", out, failed, err)
+	}
+	toolErr = errors.New("pq: connection string")
+	if out, failed, err := call("knowledge_read", `{}`); err != nil || !failed || strings.Contains(out, "pq:") {
+		t.Fatalf("internal error = %s %v %v", out, failed, err)
+	}
+
+	before := calls
+	for _, tc := range [][2]string{
+		{"knowledge_approve", `{}`}, {"knowledge_delete", `{}`}, {"mcp__x__knowledge_search", `{}`}, {"knowledge-search", `{}`}, {"memory_save", `{}`},
+		{"knowledge_search", `{"workspace_id":"other"}`}, {"knowledge_search", `[]`}, {"knowledge_suggest", `{"title":1}`},
+	} {
+		if _, _, err := call(tc[0], tc[1]); err == nil {
+			t.Errorf("%s %s was accepted", tc[0], tc[1])
+		}
+	}
+	allowed = false
+	if _, _, err := call("knowledge_search", `{}`); err == nil {
+		t.Error("a call after the turn was accepted")
+	}
+	if calls != before {
+		t.Fatal("a refused call reached the knowledge base")
+	}
+}
+
+func TestToolCatalogAndProxyImageShareOneVersion(t *testing.T) {
+	names := map[string]bool{}
+	for name := range ModelTools() {
+		names[name] = true
+	}
+	for _, name := range []string{"knowledge_search", "knowledge_read", "knowledge_suggest"} {
+		if !names["mcp_"+ServerName+"_"+name] {
+			t.Errorf("%s is missing from the model tools", name)
+		}
+	}
+	if knowledge.NativeServer != ServerName {
+		t.Errorf("prompt names server %q, the session runs %q", knowledge.NativeServer, ServerName)
+	}
+	dockerfile, err := os.ReadFile("../../../images/egress-proxy/Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(dockerfile), `LABEL botbox.agy_acp_tools="`+ToolsVersion+`"`) {
+		t.Errorf("the egress proxy image does not carry tools version %s", ToolsVersion)
 	}
 }

@@ -3403,6 +3403,232 @@ paths:
         '403': {description: Bot manager required, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
         '404': {description: Workspace, bot, or memory entry not found, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
 
+  /api/workspaces/{workspaceID}/knowledge:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+    get:
+      operationId: listKnowledge
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: q, in: query, required: false, schema: {type: string, maxLength: 200}}
+        - {name: author, in: query, required: false, schema: {type: string, enum: [people, bots]}}
+        - {name: tag, in: query, required: false, schema: {type: string, maxLength: 32}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100}}
+        - {name: offset, in: query, required: false, schema: {type: integer, minimum: 0}}
+      responses:
+        '200':
+          description: Shared knowledge entries of the workspace
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/KnowledgeList'}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+    post:
+      operationId: createKnowledgeEntry
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateKnowledgeEntryRequest'}
+      responses:
+        '201':
+          description: Entry created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/KnowledgeEntryDetail'}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Insufficient permissions, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '409': {description: Version conflict, limit reached or already decided, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
+  /api/workspaces/{workspaceID}/knowledge/policy:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+    put:
+      operationId: updateKnowledgePolicy
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateKnowledgePolicyRequest'}
+      responses:
+        '204': {description: Policy saved}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Insufficient permissions, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
+  /api/workspaces/{workspaceID}/knowledge/suggestions:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+    get:
+      operationId: listKnowledgeSuggestions
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: status, in: query, required: false, schema: {$ref: '#/components/schemas/KnowledgeSuggestionStatus'}}
+      responses:
+        '200':
+          description: Suggestions from bots that the caller may see
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/KnowledgeSuggestionList'}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
+  /api/workspaces/{workspaceID}/knowledge/suggestions/{suggestionID}/approve:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+      - {name: suggestionID, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: approveKnowledgeSuggestion
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ApproveKnowledgeSuggestionRequest'}
+      responses:
+        '200':
+          description: Suggestion published
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/KnowledgeSuggestion'}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Insufficient permissions, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '409': {description: Version conflict, limit reached or already decided, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
+  /api/workspaces/{workspaceID}/knowledge/suggestions/{suggestionID}/decline:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+      - {name: suggestionID, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: declineKnowledgeSuggestion
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Suggestion declined
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/KnowledgeSuggestion'}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Insufficient permissions, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '409': {description: Version conflict, limit reached or already decided, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
+  /api/workspaces/{workspaceID}/knowledge/suggestions/{suggestionID}/undo:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+      - {name: suggestionID, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: undoKnowledgeSuggestion
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Suggestion is pending again
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/KnowledgeSuggestion'}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Insufficient permissions, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '409': {description: Version conflict, limit reached or already decided, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
+  /api/workspaces/{workspaceID}/knowledge/{entryID}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+      - {name: entryID, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: getKnowledgeEntry
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Entry with its history and recent readers
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/KnowledgeEntryDetail'}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+    patch:
+      operationId: updateKnowledgeEntry
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateKnowledgeEntryRequest'}
+      responses:
+        '200':
+          description: Entry updated
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/KnowledgeEntryDetail'}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Insufficient permissions, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '409': {description: Version conflict, limit reached or already decided, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+    delete:
+      operationId: deleteKnowledgeEntry
+      security: [{bearerAuth: []}]
+      responses:
+        '204': {description: 'Entry, history and suggestions deleted'}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Insufficient permissions, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
+  /api/workspaces/{workspaceID}/knowledge/{entryID}/revisions/{version}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+      - {name: entryID, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: version, in: path, required: true, schema: {type: integer, format: int32, minimum: 1}}
+    get:
+      operationId: getKnowledgeRevision
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Text of an older version
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/KnowledgeRevisionDetail'}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
+  /api/workspaces/{workspaceID}/knowledge/{entryID}/restore:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+      - {name: entryID, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: restoreKnowledgeEntry
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RestoreKnowledgeEntryRequest'}
+      responses:
+        '200':
+          description: Older version is current again
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/KnowledgeEntryDetail'}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Insufficient permissions, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '409': {description: Version conflict, limit reached or already decided, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
   /api/workspaces/{workspaceID}/guardrails:
     parameters:
       - $ref: '#/components/parameters/WorkspaceID'
@@ -4060,7 +4286,7 @@ components:
       type: object
       required: [section, bytes, tokens]
       properties:
-        section: {type: string, enum: [identity, desktop_guidance, mcp_tools, team_guidance, ask_before, memory, chat_instructions, group_header, group_summary, group_messages, group_guidance, thread_history, message, continuation]}
+        section: {type: string, enum: [identity, desktop_guidance, mcp_tools, team_guidance, ask_before, memory, knowledge, chat_instructions, group_header, group_summary, group_messages, group_guidance, thread_history, message, continuation]}
         bytes: {type: integer, format: int64}
         tokens: {type: integer, format: int64}
     ChatConversation:
@@ -4133,7 +4359,7 @@ components:
           description: Up to three people or bots who replied most recently, oldest first.
           items: {$ref: '#/components/schemas/ThreadReplySender'}
         threadActivity: {$ref: '#/components/schemas/ThreadActivity'}
-        kind: {type: string, enum: [text, tool, system, card, approval, secret_request, progress, team_status, memory, guardrail, git_changes]}
+        kind: {type: string, enum: [text, tool, system, card, approval, secret_request, progress, team_status, memory, guardrail, git_changes, knowledge_suggestion]}
         content: {type: string}
         attachments:
           type: array
@@ -4147,6 +4373,13 @@ components:
         memory: {$ref: '#/components/schemas/ChatMessageMemory'}
         guardrail: {$ref: '#/components/schemas/ChatMessageGuardrail'}
         gitChanges: {$ref: '#/components/schemas/ChatMessageGitChanges'}
+        knowledgeSuggestion:
+          description: The current state of the suggestion. Missing when its knowledge entry was deleted.
+          allOf: [{$ref: '#/components/schemas/KnowledgeSuggestion'}]
+        knowledgeReads:
+          type: array
+          description: Workspace knowledge entries that the bot opened for this reply.
+          items: {$ref: '#/components/schemas/KnowledgeRead'}
         createdAt: {type: string, format: date-time}
     GitFileStatus:
       type: string
@@ -6125,6 +6358,214 @@ components:
       required: [autoSave]
       properties:
         autoSave: {type: boolean}
+
+    KnowledgeAuthor:
+      type: object
+      description: The name is missing for a deleted bot and for a person who left the workspace.
+      required: [type, id]
+      properties:
+        type: {type: string, enum: [user, bot]}
+        id: {type: string, format: uuid}
+        name: {type: string}
+        avatarSeed: {type: string}
+
+    KnowledgeEntry:
+      type: object
+      required: [id, title, mode, tags, version, tokenEstimate, author, createdAt, updatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string}
+        mode: {$ref: '#/components/schemas/BotMemoryMode'}
+        tags:
+          type: array
+          items: {type: string}
+        version: {type: integer, format: int32}
+        tokenEstimate: {type: integer}
+        author: {$ref: '#/components/schemas/KnowledgeAuthor'}
+        approvedBy: {$ref: '#/components/schemas/KnowledgeAuthor'}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+
+    KnowledgeBotPolicy:
+      type: string
+      description: With add_new, bots publish new entries from group chats without a review.
+      enum: [suggest, add_new]
+
+    KnowledgeSummary:
+      type: object
+      required: [totalCount, peopleCount, botCount, alwaysTokens, alwaysTokenLimit, maxEntries, botPolicy, openSuggestions]
+      properties:
+        totalCount: {type: integer, format: int64}
+        peopleCount: {type: integer, format: int64}
+        botCount: {type: integer, format: int64}
+        alwaysTokens: {type: integer, format: int64}
+        alwaysTokenLimit: {type: integer, format: int64}
+        maxEntries: {type: integer, format: int64}
+        botPolicy: {$ref: '#/components/schemas/KnowledgeBotPolicy'}
+        openSuggestions: {type: integer, format: int64, description: Pending suggestions that the caller may decide.}
+
+    KnowledgeList:
+      type: object
+      required: [summary, entries, filteredCount, tags]
+      properties:
+        summary: {$ref: '#/components/schemas/KnowledgeSummary'}
+        entries:
+          type: array
+          items: {$ref: '#/components/schemas/KnowledgeEntry'}
+        filteredCount: {type: integer, format: int64}
+        tags:
+          type: array
+          items: {type: string}
+
+    KnowledgeRevision:
+      type: object
+      required: [version, action, changedFields, author, createdAt]
+      properties:
+        version: {type: integer, format: int32}
+        action: {type: string, enum: [created, edited, restored]}
+        changedFields:
+          type: array
+          items: {type: string, enum: [title, content, tags, mode]}
+        author: {$ref: '#/components/schemas/KnowledgeAuthor'}
+        approvedBy: {$ref: '#/components/schemas/KnowledgeAuthor'}
+        createdAt: {type: string, format: date-time}
+
+    KnowledgeRevisionDetail:
+      type: object
+      required: [version, title, content, tags, mode, createdAt]
+      properties:
+        version: {type: integer, format: int32}
+        title: {type: string}
+        content: {type: string}
+        tags:
+          type: array
+          items: {type: string}
+        mode: {$ref: '#/components/schemas/BotMemoryMode'}
+        createdAt: {type: string, format: date-time}
+
+    KnowledgeEntryDetail:
+      type: object
+      required: [entry, content, canEdit, canDelete, history, readers]
+      properties:
+        entry: {$ref: '#/components/schemas/KnowledgeEntry'}
+        content: {type: string}
+        canEdit: {type: boolean}
+        canDelete: {type: boolean}
+        history:
+          type: array
+          description: Newest first. Only the latest 50 versions are kept.
+          items: {$ref: '#/components/schemas/KnowledgeRevision'}
+        readers:
+          type: array
+          description: Bots that opened the entry in the last seven days.
+          items: {$ref: '#/components/schemas/KnowledgeAuthor'}
+
+    CreateKnowledgeEntryRequest:
+      type: object
+      required: [title, content, mode]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 160}
+        content: {type: string, minLength: 1, maxLength: 4000}
+        mode: {$ref: '#/components/schemas/BotMemoryMode'}
+        tags:
+          type: array
+          maxItems: 12
+          items: {type: string, minLength: 1, maxLength: 32}
+
+    UpdateKnowledgeEntryRequest:
+      type: object
+      required: [version]
+      properties:
+        version: {type: integer, format: int32, minimum: 1, description: The version that the caller edited.}
+        title: {type: string, minLength: 1, maxLength: 160}
+        content: {type: string, minLength: 1, maxLength: 4000}
+        mode: {$ref: '#/components/schemas/BotMemoryMode'}
+        tags:
+          type: array
+          maxItems: 12
+          items: {type: string, minLength: 1, maxLength: 32}
+
+    RestoreKnowledgeEntryRequest:
+      type: object
+      required: [version, restoreVersion]
+      properties:
+        version: {type: integer, format: int32, minimum: 1, description: The current version that the caller saw.}
+        restoreVersion: {type: integer, format: int32, minimum: 1}
+
+    UpdateKnowledgePolicyRequest:
+      type: object
+      required: [botPolicy]
+      properties:
+        botPolicy: {$ref: '#/components/schemas/KnowledgeBotPolicy'}
+
+    KnowledgeSuggestionStatus:
+      type: string
+      enum: [pending, approved, declined]
+
+    KnowledgeSuggestionEntry:
+      type: object
+      required: [id, title, content, tags, mode, version]
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string}
+        content: {type: string}
+        tags:
+          type: array
+          items: {type: string}
+        mode: {$ref: '#/components/schemas/BotMemoryMode'}
+        version: {type: integer, format: int32}
+
+    KnowledgeSuggestion:
+      type: object
+      required: [id, status, isNew, title, content, tags, reason, bot, conversationId, conversationType, publishedByPolicy, canDecide, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        status: {$ref: '#/components/schemas/KnowledgeSuggestionStatus'}
+        isNew: {type: boolean, description: False when the suggestion changes an existing entry.}
+        title: {type: string}
+        content: {type: string}
+        tags:
+          type: array
+          items: {type: string}
+        reason: {type: string}
+        bot: {$ref: '#/components/schemas/KnowledgeAuthor'}
+        conversationId: {type: string, format: uuid}
+        conversationType: {type: string, enum: [dm, group]}
+        conversationName: {type: string}
+        entry:
+          description: The current entry to compare with, or the entry that was created.
+          allOf: [{$ref: '#/components/schemas/KnowledgeSuggestionEntry'}]
+        decidedBy: {$ref: '#/components/schemas/KnowledgeAuthor'}
+        decidedAt: {type: string, format: date-time}
+        publishedByPolicy: {type: boolean, description: True when the add_new policy published it without a review.}
+        canDecide: {type: boolean}
+        createdAt: {type: string, format: date-time}
+
+    KnowledgeRead:
+      type: object
+      required: [entryId, title]
+      properties:
+        entryId: {type: string, format: uuid}
+        title: {type: string}
+
+    KnowledgeSuggestionList:
+      type: object
+      required: [suggestions]
+      properties:
+        suggestions:
+          type: array
+          items: {$ref: '#/components/schemas/KnowledgeSuggestion'}
+
+    ApproveKnowledgeSuggestionRequest:
+      type: object
+      properties:
+        entryVersion: {type: integer, format: int32, minimum: 1, description: The version of the entry that the reviewer compared with. Required for a change.}
+        title: {type: string, minLength: 1, maxLength: 160}
+        content: {type: string, minLength: 1, maxLength: 4000}
+        tags:
+          type: array
+          maxItems: 12
+          items: {type: string, minLength: 1, maxLength: 32}
 
     ChatMessageMemory:
       type: object

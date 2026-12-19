@@ -41,6 +41,9 @@ export type ToolCopyKey =
   | 'toolMemorySearch'
   | 'toolMemoryUpdate'
   | 'toolMemoryDelete'
+  | 'toolKnowledgeSearch'
+  | 'toolKnowledgeRead'
+  | 'toolKnowledgeSuggest'
   | 'toolMemorySaved'
   | 'toolMemoryFound'
   | 'toolMemoryUpdated'
@@ -169,6 +172,12 @@ function describeCall(name: string, raw: unknown): Omit<ToolCopy, 'image'> {
       return { key: 'toolMemoryUpdate' };
     case 'memory_delete':
       return { key: 'toolMemoryDelete' };
+    case 'knowledge_search':
+      return { key: 'toolKnowledgeSearch' };
+    case 'knowledge_read':
+      return { key: 'toolKnowledgeRead' };
+    case 'knowledge_suggest':
+      return { key: 'toolKnowledgeSuggest' };
     default:
       return { key: 'usingTool', values: { name: safeName(leaf) } };
   }

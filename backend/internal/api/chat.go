@@ -339,8 +339,15 @@ func (s *server) writeConversationHistory(w http.ResponseWriter, r *http.Request
 			return
 		}
 	}
+	shared, err := s.chatKnowledge(r.Context(), workspaceID, conversationID, rows)
+	if err != nil {
+		s.logger.Error("load knowledge for chat history", "err", err)
+		s.chatFailure(w)
+		return
+	}
 	for i := len(rows) - 1; i >= 0; i-- {
 		message := chatMessage(rows[i])
+		shared.apply(rows[i], &message)
 		if atts := attachmentsByMsg[rows[i].ID]; len(atts) > 0 {
 			message.Attachments = &atts
 		}

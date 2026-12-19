@@ -50,6 +50,13 @@ deployments.
   and seccomp block dangerous syscalls, PIDs (`512`) and RAM/CPU are bounded,
   and `ValidateContainerSpec` forbids host bind mounts and `docker.sock`.
 
+- **Spreading injected text to other bots:** Bots can only suggest changes to the
+  shared knowledge base. A person approves each text before another bot can read
+  it, and no tool lets a bot approve, edit or delete. Secrets of all bots are
+  rejected on every write. Owners and admins can let bots add new entries from
+  group chats without a review; they accept this risk for their workspace. See
+  [ADR-0068](adr/0068-workspace-knowledge-base.md).
+
 ### Malicious workspace member / cross-tenant attacker
 - **Authorization:** `loadWorkspaceMembership` enforces membership before any
   resource lookup and returns `404` for non-members. `workspaces.Can` enforces

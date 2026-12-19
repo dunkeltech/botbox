@@ -225,6 +225,16 @@ The fleet shows known daily and weekly spend (provider spend plus internal subsc
   - **Main chat:** while a bot answers in a thread, a `blue-tint` row above the main composer says so and offers `Open thread`.
 - **Composer:** 1.5 px `line-strong` border, radius 12. Toolbar: mention (@), attach and a hint text, with the send button on the right (`green-600`, 44 × 40). Keep typing and mention navigation responsive with long transcripts by keeping draft state local to the composer.
 
+### Workspace knowledge
+
+- **Layout:** two cards. The list takes `flex: 1 1 340px`, the entry `flex: 999 1 560px`. Below `lg` only one of them is visible, with an `All knowledge` back link in the entry. The open entry is in the URL.
+- **List row:** 32 px face of the author (robot for bots, initials for people), title in 900, author and date in 13 px `muted`. Entries that are always in context show a pin and the word `Always` in `green-600`. The selected row has a `mint-soft` background.
+- **Reading mode:** a pill with text. `Always in context` uses mint, `When a task needs it` uses blue. The meter under the list shows the shared token budget; from 80 % it is `amber` with a text warning.
+- **Diff:** added lines on `mint` with `+`, removed lines on `amber-tint` with `−` and strikethrough. Hidden words say "Added" and "Removed", so colour is never the only signal.
+- **Suggestion card:** the chat and the review page use the same card: who suggests what, title, diff or text, `Why:`, then `Apply change` or `Add to knowledge`, `Edit first` and `Decline`. After the decision a status line replaces the buttons and offers `Undo`. Without the right to decide, a sentence says who can.
+- **Read links:** mint pills with a book icon below a bot reply, aligned with the message text. They open the entry.
+- **Missing authors:** `Deleted bot` and `Former member` with a neutral face.
+
 ### Navigation
 - **App header nav:** full-width `terminal` (`#14201a`) top bar; items are 44 px tall, weight 700, `on-dark`. The current item is white (`#ffffff`) with a 2 px `green-light` (`#5eab60`) inset underline.
 - **Workspace switcher pill:** header pill showing `<workspace> · <role>` (e.g. `dunkel.Tech · Owner`), switching workspaces with strict `workspace_id` isolation (cross-workspace resource IDs return `404`).

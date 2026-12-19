@@ -7,13 +7,16 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/dunkeltech/botbox/backend/internal/knowledge"
 	"github.com/dunkeltech/botbox/backend/internal/memory"
 	"github.com/google/uuid"
 )
 
-// MemoryHandler exposes per-bot knowledge base tools on the bot's private egress proxy.
+// MemoryHandler exposes the tools for the bot's own knowledge base and for the
+// shared one on the bot's private egress proxy. Both use one endpoint because
+// every sandbox already knows it, so no new sandbox image is needed (ADR-0068).
 // A turn ID selects work for the pinned identity and never changes that identity.
-func MemoryHandler(svc memory.Service, workspaceID, botID uuid.UUID) http.Handler {
+func MemoryHandler(svc memory.Service, shared knowledge.Service, workspaceID, botID uuid.UUID) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -41,7 +44,7 @@ func MemoryHandler(svc memory.Service, workspaceID, botID uuid.UUID) http.Handle
 				"serverInfo":      map[string]string{"name": "botbox-memory", "version": "0.1.0"},
 			})
 		case "tools/list":
-			writeProxyRPCOK(w, req.ID, map[string]any{"tools": memory.ToolDefinitions(true)})
+			writeProxyRPCOK(w, req.ID, map[string]any{"tools": append(memory.ToolDefinitions(true), knowledge.ToolDefinitions(true)...)})
 		case "tools/call":
 			var params struct {
 				Name      string          `json:"name"`
@@ -55,10 +58,18 @@ func MemoryHandler(svc memory.Service, workspaceID, botID uuid.UUID) http.Handle
 				return
 			}
 			scope := memory.ToolScope{WorkspaceID: workspaceID, BotID: botID, TurnID: args.TurnID}
-			result, callErr := svc.Call(r.Context(), scope, params.Name, params.Arguments)
+			var text string
+			var callErr error
+			if knowledge.IsTool(params.Name) {
+				text, callErr = shared.Call(r.Context(), scope, params.Name, params.Arguments)
+				text = knowledge.ToolResult(text, callErr)
+			} else {
+				text, callErr = svc.Call(r.Context(), scope, params.Name, params.Arguments)
+				text = memory.ToolResult(text, callErr)
+			}
 			writeProxyRPCOK(w, req.ID, map[string]any{
 				"isError": callErr != nil,
-				"content": []map[string]string{{"type": "text", "text": memory.ToolResult(result, callErr)}},
+				"content": []map[string]string{{"type": "text", "text": text}},
 			})
 		default:
 			writeProxyRPCError(w, http.StatusOK, req.ID, -32601, "method not found")

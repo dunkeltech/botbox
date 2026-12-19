@@ -398,3 +398,92 @@ func TestStartLegacyComputerRetainsStoppedFilesystem(t *testing.T) {
 		t.Fatalf("legacy upgrade requests = %v, want %v", steps, want)
 	}
 }
+
+// A bot must get the tools and fixes of a rebuilt proxy image when its computer
+// starts. The old pair stays only while there is nothing newer to run.
+func TestStartReplacesEgressPairAfterImageUpdate(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, image string
+		replaced    bool
+	}{
+		{"same image", "sha256:old", false},
+		{"rebuilt image", "sha256:new", true},
+		{"image missing", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			image := "sha256:old"
+			containers := map[string]map[string]any{}
+			removed := map[string]int{}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				path := strings.TrimPrefix(r.URL.Path, "/v1.45")
+				name := strings.TrimSuffix(strings.TrimPrefix(path, "/containers/"), "/json")
+				switch {
+				case r.Method == http.MethodGet && strings.HasPrefix(path, "/images/"):
+					if image == "" {
+						http.Error(w, "missing", http.StatusNotFound)
+						return
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{"Id": image, "Config": map[string]any{"Labels": map[string]string{"botbox.proxy_ingress": "bot-network-v2"}}})
+				case r.Method == http.MethodGet && strings.HasPrefix(path, "/networks/"):
+					writeProxyNetwork(w, true, "workspace", "bot")
+				case r.Method == http.MethodGet && strings.HasSuffix(path, "/json"):
+					config, ok := containers[name]
+					if !ok {
+						http.Error(w, "missing", http.StatusNotFound)
+						return
+					}
+					network := config["HostConfig"].(map[string]any)["NetworkMode"].(string)
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"Id": name, "Config": config, "Image": config["Image"],
+						"NetworkSettings": map[string]any{"Networks": map[string]any{network: map[string]any{}}},
+						"State":           map[string]any{"Running": true, "Health": map[string]string{"Status": "healthy"}},
+					})
+				case path == "/containers/create":
+					var spec map[string]any
+					if err := json.NewDecoder(r.Body).Decode(&spec); err != nil {
+						t.Error(err)
+					}
+					created := r.URL.Query().Get("name")
+					containers[created] = spec
+					_ = json.NewEncoder(w).Encode(map[string]string{"Id": created})
+				case r.Method == http.MethodDelete:
+					removed[name]++
+					delete(containers, name)
+				default:
+					w.WriteHeader(http.StatusOK)
+				}
+			}))
+			defer server.Close()
+			d, err := docker.NewDriver(docker.Options{BaseURL: server.URL, Proxy: &docker.ProxyOptions{Image: "botbox/egress-proxy:dev", DatabaseURL: "postgres://db/botbox", KeySpec: "fixture-key"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			id, err := d.CreateEnvironment(t.Context(), compute.BotConfig{WorkspaceID: "workspace", BotID: "bot"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			mu.Lock()
+			image = tc.image
+			mu.Unlock()
+			if err := d.StartEnvironment(t.Context(), id); err != nil {
+				t.Fatalf("start: %v", err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			want, count := "sha256:old", 0
+			if tc.replaced {
+				want, count = tc.image, 1
+			}
+			for _, name := range []string{"botbox-egress-bot", "botbox-egress-worker-bot"} {
+				if removed[name] != count || containers[name]["Image"] != want {
+					t.Errorf("%s: removed %d times and runs %v, want %d and %s", name, removed[name], containers[name]["Image"], count, want)
+				}
+			}
+		})
+	}
+}

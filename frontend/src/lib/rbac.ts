@@ -37,6 +37,22 @@ export function canTakeDesktopControl(
 }
 
 /**
+ * Mirrors backend ActionWriteKnowledge: create and edit workspace knowledge and
+ * decide suggestions from bots.
+ */
+export function canWriteKnowledge(role: WorkspaceRole | undefined): boolean {
+  return role === 'owner' || role === 'admin' || role === 'member';
+}
+
+/**
+ * Mirrors backend ActionManageKnowledge: always-in-context entries and the bot
+ * policy affect every bot, so members cannot change them.
+ */
+export function canManageKnowledge(role: WorkspaceRole | undefined): boolean {
+  return role === 'owner' || role === 'admin';
+}
+
+/**
  * Returns true when the role can invite teammates, change member roles, or revoke invitations.
  */
 export function canManageMembers(role: WorkspaceRole | undefined): boolean {

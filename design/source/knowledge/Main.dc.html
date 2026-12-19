@@ -1,0 +1,249 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>bot.Box · Workspace knowledge</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400;0,700;0,900;1,400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#347a3b}a:hover{color:#2a3c2a}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #3f9147;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 1120px; background: #f5f8f4; font-family: Lato, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #182019; font-size: 16px; line-height: 1.6">
+<header style="flex: 0 0 auto; background: #14201a; color: #c9d8c9; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; padding: 6px 24px">
+  <a href="Main.dc.html" aria-label="bot.Box home" style="display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 900; font-size: 18px; color: #ffffff; text-decoration: none"><svg width="30" height="30" viewBox="0 0 160 160" aria-hidden="true"><line x1="80" y1="20" x2="80" y2="10" stroke="#c9d8c9" stroke-width="7" stroke-linecap="round"></line><circle cx="80" cy="8" r="7" fill="#5eab60"></circle><path d="M49 20.3 111 20.3 142 74 111 127.7 49 127.7 18 74Z" fill="none" stroke="#c9d8c9" stroke-width="7" stroke-linejoin="round"></path><circle cx="60" cy="64" r="12" fill="#5eab60"></circle><circle cx="100" cy="64" r="12" fill="#5eab60"></circle><polygon points="62,91 68.1,94.5 68.1,101.5 62,105 55.9,101.5 55.9,94.5" fill="#8aa8db"></polygon><polygon points="80,91 86.1,94.5 86.1,101.5 80,105 73.9,101.5 73.9,94.5" fill="#6d8fce"></polygon><polygon points="98,91 104.1,94.5 104.1,101.5 98,105 91.9,101.5 91.9,94.5" fill="#3f5f9c"></polygon></svg><span>bot<span style="color: #5eab60">.</span>Box</span></a>
+  <nav aria-label="Main" style="flex: 1 1 auto; display: flex; flex-wrap: wrap; gap: 2px"><a href="#bots" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; font-weight: 700; color: #c9d8c9; text-decoration: none">Bots</a><a href="Chat.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; font-weight: 700; color: #c9d8c9; text-decoration: none">Team</a><a href="Main.dc.html" aria-current="page" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; font-weight: 700; color: #ffffff; box-shadow: inset 0 -2px 0 #5eab60; text-decoration: none">Knowledge</a><a href="#secrets" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; font-weight: 700; color: #c9d8c9; text-decoration: none">Secrets</a><a href="#settings" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; font-weight: 700; color: #c9d8c9; text-decoration: none">Settings</a></nav>
+  <a href="#workspace" aria-label="Switch workspace: dunkel.Tech, Owner" style="display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 12px; border-radius: 9px; background: #2a3c2a; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700; white-space: nowrap"><span style="width: 7px; height: 7px; border-radius: 50%; background: #5eab60"></span><span>dunkel.Tech</span><span style="padding: 1px 6px; border-radius: 99px; background: #1f2d1f; color: #d6fcd0; font-size: 11px">Owner</span></a>
+  <a href="#account" aria-label="Account" style="width: 44px; height: 44px; display: grid; place-items: center; border-radius: 9px; background: #2a3c2a; color: #d6fcd0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg></a>
+</header>
+<main style="max-width: 1360px; margin: 0 auto; padding: 32px 24px 48px; box-sizing: border-box; display: flex; flex-direction: column; gap: 24px">
+  <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px">
+    <div style="flex: 1 1 420px; display: flex; flex-direction: column; gap: 6px">
+      <p style="margin: 0; font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #5d6b60"><span style="color: #3f9147; font-weight: 900">//</span> Knowledge</p>
+      <h1 style="margin: 0; font-size: clamp(32px, 5vw, 44px); line-height: 1.15; font-weight: 900; letter-spacing: -.01em">What your team knows</h1>
+      <p style="margin: 0; max-width: 620px; color: #3a4a3c; text-wrap: pretty">Every bot in dunkel.Tech reads from here. Write down what they should know. They suggest what they learn on the job.</p>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 10px">
+      <a href="Review.dc.html" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1.5px solid #e3ebe2; border-radius: 9px; background: #ffffff; color: #347a3b; font: inherit; font-size: 15px; font-weight: 700; text-decoration: none; white-space: nowrap; cursor: pointer; box-sizing: border-box"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto"><path d="M3 13l3-8h12l3 8v6H3z"></path><path d="M3 13h5l1.5 3h5L16 13h5"></path></svg>Review suggestions<span style="min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 99px; background: #b45309; color: #ffffff; font-size: 12px; font-weight: 900; display: grid; place-items: center">2</span></a>
+      <button type="button" onClick="{{newEntry}}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 9px; background: #347a3b; color: #ffffff; font: inherit; font-size: 15px; font-weight: 700; text-decoration: none; white-space: nowrap; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto"><path d="M12 5v14M5 12h14"></path></svg>New entry</button>
+    </div>
+  </div>
+
+  <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px">
+    <section aria-label="Entries" style="flex: 1 1 340px; min-width: 0; background: #ffffff; border: 1px solid #e3ebe2; border-radius: 14px; box-shadow: 0 1px 2px rgba(26,44,26,.06), 0 8px 24px rgba(26,44,26,.07); box-sizing: border-box; overflow: hidden">
+      <div style="padding: 16px; display: flex; flex-direction: column; gap: 12px; border-bottom: 1px solid #e3ebe2">
+        <label style="display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border: 1.5px solid #c9d8c9; border-radius: 9px; color: #5d6b60"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Search knowledge</span><input type="search" value="{{query}}" onChange="{{onQuery}}" placeholder="Search title, text or #tag" style="flex: 1; min-width: 0; min-height: 40px; border: 0; background: transparent; color: #182019; font: inherit; font-size: 15px"></label>
+        <div role="group" aria-label="Written by" style="display: flex; gap: 2px; padding: 4px; border-radius: 12px; background: #f5f8f4; border: 1px solid #e3ebe2">
+          <sc-for list="{{filters}}" as="f" hint-placeholder-count="3"><button type="button" aria-pressed="{{f.on}}" onClick="{{f.pick}}" style="flex: 1 1 auto; min-height: 44px; padding: 0 8px; border: 0; border-radius: 9px; background: {{f.bg}}; color: {{f.fg}}; font: inherit; font-size: 14px; font-weight: 700; white-space: nowrap; cursor: pointer">{{f.label}}</button></sc-for>
+        </div>
+      </div>
+      <sc-for list="{{rows}}" as="r" hint-placeholder-count="7">
+        <button type="button" onClick="{{r.pick}}" aria-current="{{r.on}}" style="width: 100%; display: flex; align-items: flex-start; gap: 12px; padding: 13px 16px; border: 0; border-bottom: 1px solid #e3ebe2; background: {{r.bg}}; color: #182019; font: inherit; text-align: left; cursor: pointer">
+          <span style="flex: 0 0 auto; padding-top: 2px"><sc-if value="{{r.who.isBot}}" hint-placeholder-val="{{true}}"><dc-import name="Avatar" seed="{{r.who.seed}}" mood="idle" size="32" hint-size="32px,32px"></dc-import></sc-if><sc-if value="{{r.who.isHuman}}" hint-placeholder-val="{{false}}"><span aria-hidden="true" style="width: 32px; height: 32px; border-radius: 7px; display: grid; place-items: center; background: {{r.who.bg}}; color: #ffffff; font-size: 13px; font-weight: 900; line-height: 1">{{r.who.initials}}</span></sc-if></span>
+          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+            <span style="font-size: 15px; font-weight: 900; line-height: 1.4">{{r.title}}</span>
+            <span style="font-size: 13px; color: #5d6b60">{{r.who.name}} · {{r.at}}</span>
+          </span>
+          <sc-if value="{{r.always}}" hint-placeholder-val="{{false}}"><span style="flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; padding-top: 2px; color: #347a3b; font-size: 13px; font-weight: 700"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto"><path d="M12 17v5"></path><path d="M9 3h6l-1 7 4 4v3H6v-3l4-4z"></path></svg>Always</span></sc-if>
+        </button>
+      </sc-for>
+      <sc-if value="{{noRows}}" hint-placeholder-val="{{false}}">
+        <div style="padding: 32px 20px; text-align: center; border-bottom: 1px solid #e3ebe2"><p style="margin: 0 0 12px; font-size: 15px; color: #3a4a3c">Nothing matches your search. If the bots should know it, write it down.</p><button type="button" onClick="{{newEntry}}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1.5px solid #e3ebe2; border-radius: 9px; background: #ffffff; color: #347a3b; font: inherit; font-size: 15px; font-weight: 700; text-decoration: none; white-space: nowrap; cursor: pointer; box-sizing: border-box">New entry</button></div>
+      </sc-if>
+      <div style="padding: 14px 16px 16px; background: #f5f8f4">
+        <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: 14px"><span style="font-weight: 700">Always in context</span><span style="font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 13px">{{budget.label}}</span></div>
+        <div role="progressbar" aria-label="Always in context" aria-valuemin="0" aria-valuemax="2000" aria-valuenow="{{budget.used}}" style="height: 7px; margin: 8px 0; border-radius: 99px; background: #e3ebe2; overflow: hidden"><div style="height: 100%; width: {{budget.pct}}; border-radius: 99px; background: {{budget.fill}}"></div></div>
+        <p style="margin: 0; font-size: 13px; line-height: 1.5; color: #5d6b60">These entries go into every prompt of every bot. Bots look up all others when a task needs them.</p>
+      </div>
+    </section>
+
+    <section aria-label="Entry" style="flex: 999 1 560px; min-width: 0; background: #ffffff; border: 1px solid #e3ebe2; border-radius: 14px; box-shadow: 0 1px 2px rgba(26,44,26,.06), 0 8px 24px rgba(26,44,26,.07); box-sizing: border-box; padding: clamp(18px, 3vw, 36px)">
+      <sc-if value="{{reading}}" hint-placeholder-val="{{true}}">
+        <article style="display: flex; flex-direction: column; gap: 24px">
+          <sc-if value="{{saved}}" hint-placeholder-val="{{false}}"><p role="status" style="margin: 0; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid #cfe0cf; border-radius: 9px; background: #eef8ec; color: #2a3c2a; font-size: 14px"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>{{savedText}}</p></sc-if>
+          <div style="display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 14px 24px">
+            <div style="flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+              <h2 style="margin: 0; font-size: 30px; line-height: 1.2; font-weight: 900; letter-spacing: -.01em; text-wrap: balance">{{cur.title}}</h2>
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 14px; color: #5d6b60">
+                <span style="display: inline-flex; align-items: center; gap: 8px"><sc-if value="{{cur.who.isBot}}" hint-placeholder-val="{{true}}"><dc-import name="Avatar" seed="{{cur.who.seed}}" mood="idle" size="24" hint-size="24px,24px"></dc-import></sc-if><sc-if value="{{cur.who.isHuman}}" hint-placeholder-val="{{false}}"><span aria-hidden="true" style="width: 24px; height: 24px; border-radius: 5px; display: grid; place-items: center; background: {{cur.who.bg}}; color: #ffffff; font-size: 10px; font-weight: 900; line-height: 1">{{cur.who.initials}}</span></sc-if><span><strong style="color: #182019">{{cur.who.name}}</strong> · {{cur.at}}</span></span>
+                <span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border: 1px solid {{cur.modeLine}}; border-radius: 99px; background: {{cur.modeBg}}; color: {{cur.modeFg}}; font-size: 13px; font-weight: 700">{{cur.modeLabel}}</span>
+                <span style="font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 13px">{{cur.tok}}</span>
+              </div>
+            </div>
+            <button type="button" onClick="{{edit}}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1.5px solid #e3ebe2; border-radius: 9px; background: #ffffff; color: #347a3b; font: inherit; font-size: 15px; font-weight: 700; text-decoration: none; white-space: nowrap; cursor: pointer; box-sizing: border-box"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"></path></svg>Edit</button>
+          </div>
+          <div style="max-width: 720px; display: flex; flex-direction: column; gap: 12px; font-size: 17px; line-height: 1.65; color: #182019"><sc-for list="{{cur.blocks}}" as="b" hint-placeholder-count="4">
+  <sc-if value="{{b.isP}}" hint-placeholder-val="{{true}}"><p style="margin: 0; white-space: pre-wrap; text-wrap: pretty"><sc-for list="{{b.segs}}" as="s" hint-placeholder-count="1"><span style="font-family: {{s.font}}; font-size: {{s.size}}; background: {{s.bg}}; border-radius: 5px; padding: {{s.pad}}; overflow-wrap: anywhere">{{s.t}}</span></sc-for></p></sc-if>
+  <sc-if value="{{b.isLi}}" hint-placeholder-val="{{false}}"><div style="display: flex; gap: 12px"><span aria-hidden="true" style="flex: 0 0 auto; width: 6px; height: 6px; margin-top: 10px; border-radius: 50%; background: #3f9147"></span><p style="margin: 0; min-width: 0; white-space: pre-wrap; text-wrap: pretty"><sc-for list="{{b.segs}}" as="s" hint-placeholder-count="1"><span style="font-family: {{s.font}}; font-size: {{s.size}}; background: {{s.bg}}; border-radius: 5px; padding: {{s.pad}}; overflow-wrap: anywhere">{{s.t}}</span></sc-for></p></div></sc-if>
+  <sc-if value="{{b.isCode}}" hint-placeholder-val="{{false}}"><pre style="margin: 0; padding: 14px 16px; overflow-x: auto; border-radius: 9px; background: #14201a; color: #c9d8c9; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 13px; line-height: 1.6">{{b.t}}</pre></sc-if>
+</sc-for></div>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{cur.tagList}}" as="t" hint-placeholder-count="2"><button type="button" onClick="{{t.pick}}" aria-label="Show entries tagged {{t.name}}" style="min-height: 44px; padding: 0 12px; border: 1px solid #e3ebe2; border-radius: 6px; background: #f5f8f4; color: #3a4a3c; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 13px; cursor: pointer">#{{t.name}}</button></sc-for></div>
+          <div style="display: flex; flex-wrap: wrap; gap: 24px 40px; padding-top: 24px; border-top: 1px solid #e3ebe2">
+            <div style="flex: 1 1 200px"><h3 style="margin: 0 0 12px; font-size: 18px; font-weight: 900">Used this week by</h3>
+              <div style="display: flex; flex-direction: column; gap: 10px"><sc-for list="{{cur.usedBy}}" as="u" hint-placeholder-count="2"><span style="display: flex; align-items: center; gap: 10px; font-size: 15px"><sc-if value="{{u.isBot}}" hint-placeholder-val="{{true}}"><dc-import name="Avatar" seed="{{u.seed}}" mood="idle" size="28" hint-size="28px,28px"></dc-import></sc-if><sc-if value="{{u.isHuman}}" hint-placeholder-val="{{false}}"><span aria-hidden="true" style="width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; background: {{u.bg}}; color: #ffffff; font-size: 11px; font-weight: 900; line-height: 1">{{u.initials}}</span></sc-if>{{u.name}}</span></sc-for>
+              <sc-if value="{{cur.unused}}" hint-placeholder-val="{{false}}"><p style="margin: 0; font-size: 14px; color: #5d6b60">No bot has needed it yet.</p></sc-if></div>
+            </div>
+            <div style="flex: 2 1 320px"><h3 style="margin: 0 0 12px; font-size: 18px; font-weight: 900">History</h3>
+              <div style="display: flex; flex-direction: column; gap: 12px"><sc-for list="{{cur.history}}" as="h" hint-placeholder-count="3"><div style="display: flex; gap: 10px; font-size: 15px; line-height: 1.45"><span style="flex: 0 0 auto"><sc-if value="{{h.who.isBot}}" hint-placeholder-val="{{true}}"><dc-import name="Avatar" seed="{{h.who.seed}}" mood="idle" size="28" hint-size="28px,28px"></dc-import></sc-if><sc-if value="{{h.who.isHuman}}" hint-placeholder-val="{{false}}"><span aria-hidden="true" style="width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; background: {{h.who.bg}}; color: #ffffff; font-size: 11px; font-weight: 900; line-height: 1">{{h.who.initials}}</span></sc-if></span><span style="flex: 1; min-width: 0">{{h.what}}<span style="display: block; font-size: 13px; color: #5d6b60">{{h.who.name}} · {{h.at}}</span></span></div></sc-for></div>
+            </div>
+          </div>
+        </article>
+      </sc-if>
+
+      <sc-if value="{{editing}}" hint-placeholder-val="{{false}}">
+        <div style="display: flex; flex-direction: column; gap: 22px">
+          <h2 style="margin: 0; font-size: 22px; line-height: 1.3; font-weight: 900">{{formTitle}}</h2>
+          <div style="display: flex; flex-direction: column; gap: 6px"><label for="kb-title" style="font-size: 15px; font-weight: 700">Title</label><input id="kb-title" type="text" value="{{draft.title}}" onChange="{{onTitle}}" placeholder="When we deploy to customers" style="width: 100%; box-sizing: border-box; min-height: 46px; padding: 0 14px; border: 1.5px solid #c9d8c9; border-radius: 9px; background: #ffffff; color: #182019; font: inherit; font-size: 16px"><p style="margin: 0; font-size: 14px; color: #5d6b60">Bots see the title first. Name the situation in which it helps.</p></div>
+          <div style="display: flex; flex-direction: column; gap: 6px"><label for="kb-text" style="font-size: 15px; font-weight: 700">What should they know?</label><textarea id="kb-text" rows="10" value="{{draft.text}}" onChange="{{onText}}" style="width: 100%; box-sizing: border-box; min-height: 46px; padding: 0 14px; border: 1.5px solid #c9d8c9; border-radius: 9px; background: #ffffff; color: #182019; font: inherit; font-size: 16px; padding: 12px 14px; line-height: 1.6; resize: vertical"></textarea><p style="margin: 0; font-size: 14px; color: #5d6b60">Markdown works: start a line with a dash for a list, put commands in backticks.</p>
+            <sc-if value="{{secret}}" hint-placeholder-val="{{false}}"><p role="alert" style="margin: 4px 0 0; display: flex; gap: 10px; padding: 12px 14px; border: 1px dashed #b45309; border-radius: 9px; background: #fdf3e7; color: #8a3f07; font-size: 14px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto"><path d="M12 4l9 16H3z"></path><path d="M12 10v4M12 17v.5"></path></svg><span>This looks like an access token. Every bot could read it here. Remove it and store it under Secrets, where only the proxy uses it.</span></p></sc-if></div>
+          <div style="display: flex; flex-direction: column; gap: 6px"><label for="kb-tags" style="font-size: 15px; font-weight: 700">Tags</label><input id="kb-tags" type="text" value="{{draft.tags}}" onChange="{{onTags}}" placeholder="deploy, customers" style="width: 100%; box-sizing: border-box; min-height: 46px; padding: 0 14px; border: 1.5px solid #c9d8c9; border-radius: 9px; background: #ffffff; color: #182019; font: inherit; font-size: 16px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14px"></div>
+          <div role="group" aria-label="When bots read it" style="display: flex; flex-direction: column; gap: 8px"><span style="font-size: 15px; font-weight: 700">When do bots read it?</span><div style="display: flex; flex-wrap: wrap; gap: 12px"><button type="button" aria-pressed="{{mOn.on}}" onClick="{{mOn.pick}}" style="flex: 1 1 240px; display: flex; gap: 12px; text-align: left; padding: 14px 16px; border: 2px solid {{mOn.line}}; border-radius: 12px; background: {{mOn.bg}}; color: #182019; font: inherit; cursor: pointer"><span aria-hidden="true" style="flex: 0 0 auto; width: 18px; height: 18px; margin-top: 2px; box-sizing: border-box; border-radius: 50%; border: {{mOn.dot}}; background: #ffffff"></span><span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 900">When a task needs it</span><span style="font-size: 14px; color: #3a4a3c">Bots find it by title, text and tags.</span></span></button><button type="button" aria-pressed="{{mAl.on}}" onClick="{{mAl.pick}}" style="flex: 1 1 240px; display: flex; gap: 12px; text-align: left; padding: 14px 16px; border: 2px solid {{mAl.line}}; border-radius: 12px; background: {{mAl.bg}}; color: #182019; font: inherit; cursor: pointer"><span aria-hidden="true" style="flex: 0 0 auto; width: 18px; height: 18px; margin-top: 2px; box-sizing: border-box; border-radius: 50%; border: {{mAl.dot}}; background: #ffffff"></span><span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 900">Always</span><span style="font-size: 14px; color: #3a4a3c">Part of every prompt. Keep it short, it costs tokens on every turn.</span></span></button></div></div>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 20px; border-top: 1px solid #e3ebe2">
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+              <sc-if value="{{canDelete}}" hint-placeholder-val="{{true}}"><button type="button" onClick="{{askDelete}}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1.5px solid #e8b98a; border-radius: 9px; background: #ffffff; color: #b45309; font: inherit; font-size: 15px; font-weight: 700; white-space: nowrap; cursor: pointer; box-sizing: border-box">Delete entry</button></sc-if>
+              <sc-if value="{{confirming}}" hint-placeholder-val="{{false}}"><span style="font-size: 15px; font-weight: 700">Delete it for every bot?</span><button type="button" onClick="{{remove}}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1.5px solid #e8b98a; border-radius: 9px; background: #ffffff; color: #b45309; font: inherit; font-size: 15px; font-weight: 700; white-space: nowrap; cursor: pointer; box-sizing: border-box">Yes, delete</button><button type="button" onClick="{{keep}}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1.5px solid #e3ebe2; border-radius: 9px; background: #ffffff; color: #347a3b; font: inherit; font-size: 15px; font-weight: 700; text-decoration: none; white-space: nowrap; cursor: pointer; box-sizing: border-box">Keep</button></sc-if>
+            </div>
+            <div style="display: flex; gap: 10px; margin-left: auto"><button type="button" onClick="{{cancel}}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1.5px solid #e3ebe2; border-radius: 9px; background: #ffffff; color: #347a3b; font: inherit; font-size: 15px; font-weight: 700; text-decoration: none; white-space: nowrap; cursor: pointer; box-sizing: border-box">Cancel</button><button type="button" onClick="{{save}}" disabled="{{blocked}}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 9px; background: {{saveBg}}; color: {{saveFg}}; font: inherit; font-size: 15px; font-weight: 700; text-decoration: none; white-space: nowrap; cursor: pointer">Save entry</button></div>
+          </div>
+        </div>
+      </sc-if>
+    </section>
+  </div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1120}}'>
+
+var PEOPLE = {
+  jan: { name: 'Jan', isHuman: true, initials: 'JG', bg: '#2a3c2a' },
+  mara: { name: 'Mara', isHuman: true, initials: 'ML', bg: '#3f5f9c' },
+  atlas: { name: 'Atlas', isBot: true, seed: 'atlas-005a' },
+  ferrit: { name: 'Ferrit', isBot: true, seed: 'ferrit-00e5' },
+  kobold: { name: 'Kobold', isBot: true, seed: 'kobold-0017' },
+  nimbus: { name: 'Nimbus', isBot: true, seed: 'nimbus-00c3' },
+  relais: { name: 'Relais', isBot: true, seed: 'relais-002c' }
+};
+var ENTRIES = [
+  { id: 'deploy', title: 'When we deploy to customers', by: 'jan', at: '2 days ago', always: true, tags: ['deploy', 'customers'],
+    text: 'Deploy to customer instances only on Tuesday and Thursday, between 06:00 and 08:00.\n- Never deploy on the last two working days of a month. Customers close their books then.\n- Announce the deploy in #infra-nightshift the evening before.\n- If a migration runs longer than 10 minutes on staging, ask Mara before you schedule it.',
+    used: ['atlas', 'kobold', 'nimbus'], hist: [['jan', 'Moved the window from 07:00 to 06:00', '2 days ago'], ['kobold', 'Suggested the 10 minute rule, approved by Mara', '9 Dec'], ['jan', 'Created the entry', '2 Dec']] },
+  { id: 'people', title: 'Who to ask about what', by: 'mara', at: '5 days ago', always: true, tags: ['team'],
+    text: 'Ask the person, not the whole group.\n- Mara: Odoo migrations, code review, anything that touches accounting.\n- Jan: servers, customer contracts, new outbound hosts.\n- Sam reads along but does not decide.',
+    used: ['atlas', 'nimbus'], hist: [['mara', 'Added accounting to my list', '5 days ago'], ['jan', 'Created the entry', '2 Dec']] },
+  { id: 'imap', title: 'Mail servers that throttle us', by: 'atlas', at: 'yesterday', always: false, tags: ['imap', 'odoo'],
+    text: 'Some providers close the connection when the fetchmail cron logs in too often. Wrap polling in `dt_cron` with a growing delay.\n- Start at 2 s and stop at 60 s.\n- Reuse one connection per mailbox.\n```\n@backoff(start=2, limit=60)\ndef fetch_mailbox(server):\n    ...\n```\nTests for this run without a live mailbox: `pytest -m "not live_imap"`.',
+    used: ['atlas', 'nimbus'], hist: [['atlas', 'Added the test command, approved by Jan', 'yesterday'], ['atlas', 'Suggested the entry, approved by Mara', '11 Dec']] },
+  { id: 'migrations', title: 'Numbering Odoo migrations', by: 'nimbus', at: '3 days ago', always: false, tags: ['odoo', 'migrations'],
+    text: 'The folder under `addons/*/migrations/` must match the version in the manifest, for example `17.0.1.3`.\n- Fill nullable columns first, then add the NOT NULL constraint.\n- One migration per merge request.',
+    used: ['atlas', 'nimbus'], hist: [['nimbus', 'Suggested the entry, approved by Mara', '3 days ago']] },
+  { id: 'staging', title: 'Staging database for read queries', by: 'kobold', at: '8 Dec', always: false, tags: ['postgres', 'staging'],
+    text: 'Use `pg-ro.staging.dunkel.internal:5432` for EXPLAIN ANALYZE and other diagnosis.\n- Never run load tests against the primary.\n- The replica is rebuilt every Sunday at 03:00.',
+    used: ['kobold', 'nimbus'], hist: [['kobold', 'Suggested the entry, approved by Jan', '8 Dec']] },
+  { id: 'tone', title: 'How we write to customers', by: 'mara', at: '4 Dec', always: false, tags: ['customers', 'writing'],
+    text: 'Short, friendly and concrete. Say what happened, what we did and what the customer has to do now.\n- Use Sie in German, first names in English.\n- No internal ticket numbers and no host names.',
+    used: ['ferrit'], hist: [['mara', 'Created the entry', '4 Dec']] },
+  { id: 'restic', title: 'Restoring a panel backup', by: 'kobold', at: '3 Dec', always: false, tags: ['backup', 'pterodactyl'],
+    text: 'Restore into a new folder first, then swap. Never restore over a running server.\n```\nrestic restore latest --target /srv/restore\n```\n- Stop the game server in the panel before the swap.\n- Keep the old folder for two days.',
+    used: ['kobold'], hist: [['jan', 'Added the two day rule', '3 Dec'], ['kobold', 'Suggested the entry, approved by Jan', '3 Dec']] }
+];
+var MONOF = "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace";
+function segs(line) {
+  return line.split('`').map(function (t, i) {
+    var c = i % 2 === 1;
+    return { t: t, font: c ? MONOF : 'inherit', size: c ? '.88em' : 'inherit', bg: c ? '#eef8ec' : 'transparent', pad: c ? '2px 5px' : '0' };
+  }).filter(function (s) { return s.t !== ''; });
+}
+function parse(text) {
+  var out = [], code = null;
+  text.split('\n').forEach(function (l) {
+    if (l.trim() === '```') { if (code) { out.push({ isCode: true, t: code.join('\n') }); code = null; } else { code = []; } return; }
+    if (code) { code.push(l); return; }
+    if (!l.trim()) return;
+    if (l.indexOf('- ') === 0) out.push({ isLi: true, segs: segs(l.slice(2)) });
+    else out.push({ isP: true, segs: segs(l) });
+  });
+  if (code) out.push({ isCode: true, t: code.join('\n') });
+  return out;
+}
+function tokens(e) { return Math.ceil((e.title.length + e.text.length) / 4); }
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { entries: ENTRIES, id: 'deploy', query: '', filter: 'all', mode: 'read', draft: { title: '', text: '', tags: '', always: false }, confirm: false, saved: '' };
+  }
+  renderVals() {
+    var self = this, st = this.state, d = st.draft;
+    var set = function (o) { self.setState(o); };
+    var setDraft = function (k, v) { var n = Object.assign({}, st.draft); n[k] = v; set({ draft: n }); };
+    var isBot = function (e) { return !!PEOPLE[e.by].isBot; };
+    var q = st.query.trim().toLowerCase();
+    var match = st.entries.filter(function (e) {
+      if (st.filter === 'people' && isBot(e)) return false;
+      if (st.filter === 'bots' && !isBot(e)) return false;
+      if (!q) return true;
+      if (q[0] === '#') return e.tags.some(function (t) { return t.indexOf(q.slice(1)) === 0; });
+      return (e.title + ' ' + e.text + ' ' + e.tags.join(' ')).toLowerCase().indexOf(q) >= 0;
+    });
+    var nBots = st.entries.filter(isBot).length;
+    var e = st.entries.find(function (x) { return x.id === st.id; }) || st.entries[0] || { id: '', title: '', text: '', by: 'jan', at: '', tags: [], used: [], hist: [] };
+    var pinned = st.entries.filter(function (x) { return x.always; });
+    var used = pinned.reduce(function (n, x) { return n + tokens(x); }, 0);
+    var secret = /(glpat-|gh[pousr]_|sk-|xox[bp]-|AKIA)[A-Za-z0-9_-]{6,}/.test(d.title + ' ' + d.text + ' ' + d.tags);
+    var blocked = secret || !d.title.trim() || !d.text.trim();
+    var editing = st.mode !== 'read';
+    var opt = function (on, v) { return { on: on, pick: function () { setDraft('always', v); }, line: on ? '#3f9147' : '#e3ebe2', bg: on ? '#eef8ec' : '#ffffff', dot: on ? '6px solid #3f9147' : '2px solid #8ea68e' }; };
+    return {
+      query: st.query, onQuery: function (ev) { set({ query: ev.target.value }); },
+      filters: [['all', 'All ' + st.entries.length], ['people', 'By people ' + (st.entries.length - nBots)], ['bots', 'By bots ' + nBots]].map(function (f) {
+        var on = st.filter === f[0];
+        return { label: f[1], on: on, bg: on ? '#2a3c2a' : 'transparent', fg: on ? '#ffffff' : '#3a4a3c', pick: function () { set({ filter: f[0] }); } };
+      }),
+      rows: match.map(function (x) {
+        var on = x.id === e.id && st.mode !== 'new';
+        return { title: x.title, at: x.at, who: PEOPLE[x.by], always: x.always, on: on ? 'true' : 'false', bg: on ? '#eef8ec' : '#ffffff', pick: function () { set({ id: x.id, mode: 'read', saved: '', confirm: false }); } };
+      }),
+      noRows: match.length === 0,
+      budget: { used: used, label: used + ' / 2,000 tokens', pct: Math.min(100, used / 20) + '%', fill: used >= 1600 ? '#b45309' : '#3f9147' },
+      reading: !editing, editing: editing, saved: !!st.saved, savedText: st.saved,
+      cur: {
+        title: e.title, at: e.at, who: PEOPLE[e.by], tok: '~' + tokens(e) + ' tokens',
+        modeLabel: e.always ? 'Always in context' : 'When a task needs it',
+        modeBg: e.always ? '#eef8ec' : '#edf0f6', modeFg: e.always ? '#347a3b' : '#4a5e92', modeLine: e.always ? '#cfe0cf' : '#d3d9e8',
+        blocks: parse(e.text),
+        tagList: e.tags.map(function (t) { return { name: t, pick: function () { set({ query: '#' + t, filter: 'all' }); } }; }),
+        usedBy: e.used.map(function (k) { return PEOPLE[k]; }), unused: e.used.length === 0,
+        history: e.hist.map(function (h) { return { who: PEOPLE[h[0]], what: h[1], at: h[2] }; })
+      },
+      edit: function () { set({ mode: 'edit', saved: '', confirm: false, draft: { title: e.title, text: e.text, tags: e.tags.join(', '), always: e.always } }); },
+      newEntry: function () { set({ mode: 'new', saved: '', confirm: false, draft: { title: '', text: '', tags: '', always: false } }); },
+      formTitle: st.mode === 'new' ? 'New entry' : 'Edit entry',
+      draft: d, secret: secret, blocked: blocked, saveBg: blocked ? '#a8bda8' : '#347a3b', saveFg: blocked ? '#182019' : '#ffffff',
+      onTitle: function (ev) { setDraft('title', ev.target.value); }, onText: function (ev) { setDraft('text', ev.target.value); }, onTags: function (ev) { setDraft('tags', ev.target.value); },
+      mOn: opt(!d.always, false), mAl: opt(d.always, true),
+      canDelete: st.mode === 'edit' && !st.confirm, confirming: st.confirm,
+      askDelete: function () { set({ confirm: true }); }, keep: function () { set({ confirm: false }); },
+      remove: function () { var rest = st.entries.filter(function (x) { return x.id !== e.id; }); set({ entries: rest, id: rest.length ? rest[0].id : '', mode: rest.length ? 'read' : 'new', confirm: false, saved: rest.length ? 'Deleted. Bots no longer find this entry.' : '', draft: { title: '', text: '', tags: '', always: false } }); },
+      cancel: function () { if (st.entries.length) set({ mode: 'read', confirm: false }); },
+      save: function () {
+        if (blocked) return;
+        var isNew = st.mode === 'new';
+        var f = { title: d.title.trim(), text: d.text, always: d.always, by: 'jan', at: 'just now', tags: d.tags.split(',').map(function (t) { return t.trim().replace(/^#/, ''); }).filter(Boolean) };
+        var n = isNew
+          ? Object.assign({ id: 'n' + st.entries.length + f.title.length, used: [], hist: [['jan', 'Created the entry', 'just now']] }, f)
+          : Object.assign({}, e, f, { hist: [['jan', 'Edited the entry', 'just now']].concat(e.hist) });
+        set({ entries: isNew ? [n].concat(st.entries) : st.entries.map(function (x) { return x.id === e.id ? n : x; }), id: n.id, mode: 'read', confirm: false, query: isNew ? '' : st.query, filter: isNew ? 'all' : st.filter, saved: 'Saved. Bots use this from their next turn.' });
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -312,6 +312,8 @@ export interface RadioCardGroupProps<T extends string> {
   onChange: (value: T) => void;
   options: Array<RadioCardOption<T>>;
   disabled?: boolean;
+  /** Keeps the cards in one column, for narrow asides. */
+  stacked?: boolean;
 }
 
 /**
@@ -324,11 +326,12 @@ export function RadioCardGroup<T extends string>({
   onChange,
   options,
   disabled = false,
+  stacked = false,
 }: RadioCardGroupProps<T>) {
   return (
     <fieldset className="flex flex-col gap-2" disabled={disabled}>
       <legend className="text-[14px] font-bold text-ink">{legend}</legend>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className={`grid gap-3 ${stacked ? '' : 'sm:grid-cols-2'}`.trim()}>
         {options.map((opt) => {
           const selected = value === opt.value;
           const isDisabled = disabled || opt.disabled === true;

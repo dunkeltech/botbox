@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dunkeltech/botbox/backend/internal/compute"
+	"github.com/dunkeltech/botbox/backend/internal/computermcp"
 	"github.com/dunkeltech/botbox/backend/internal/egresslink"
 	"github.com/dunkeltech/botbox/backend/internal/sandboxaccess"
 	"github.com/google/uuid"
@@ -83,16 +84,18 @@ func (d *Driver) ensureProxyPair(ctx context.Context, workspace, bot, namespace,
 	}
 	serviceEnv := d.workerServiceEnv(workspace, bot)
 	if nativeACP {
-		serviceEnv = append(serviceEnv, "EGRESS_PROXY_AGY_ACP=true", "EGRESS_PROXY_AGY_ACP_TOOLS=v1")
+		serviceEnv = append(serviceEnv, "EGRESS_PROXY_AGY_ACP=true", "EGRESS_PROXY_AGY_ACP_TOOLS="+computermcp.ToolsVersion)
 	}
 	workerNetwork := d.proxy.WorkerNetwork
+	image, err := d.proxyIngressImage(ctx, nativeACP)
 	if matchingProxyPair(relay, worker) && workerSettingsMatch(worker.Config.Env, serviceEnv) {
-		if _, attached := worker.NetworkSettings.Networks[workerNetwork]; attached {
+		// A rebuilt image brings new tools and fixes, so it replaces the pair.
+		// Without a usable image the bot keeps the pair that already works.
+		current := err != nil || (relay.Image == image && worker.Image == image)
+		if _, attached := worker.NetworkSettings.Networks[workerNetwork]; attached && current {
 			return d.startExistingProxyPair(ctx, relay, worker)
 		}
 	}
-
-	image, err := d.proxyIngressImage(ctx, nativeACP)
 	if err != nil {
 		return err
 	}
@@ -299,7 +302,7 @@ func (d *Driver) proxyIngressImage(ctx context.Context, nativeACP bool) (string,
 	if image.ID == "" || image.Config.Labels[proxyIngressLabel] != proxyIngressVersion {
 		return "", errors.New("egress proxy image requires a secure-ingress rebuild")
 	}
-	if nativeACP && image.Config.Labels["botbox.agy_acp_tools"] != "v1" {
+	if nativeACP && image.Config.Labels["botbox.agy_acp_tools"] != computermcp.ToolsVersion {
 		return "", errors.New("egress proxy image requires an ACP rebuild")
 	}
 	// Pin the inspected image so deployment cannot switch tags between the
