@@ -40,6 +40,7 @@ type usageCollector struct {
 	streaming              bool
 	invalid                bool
 	terminal               bool
+	finishSeen             bool
 	responsesUsageComplete bool
 	seen                   bool
 	hasInput               bool
@@ -110,8 +111,11 @@ func (c *usageCollector) parse(data []byte) {
 		Response struct {
 			Usage json.RawMessage `json:"usage"`
 		} `json:"response"`
-		UsageMetadata  json.RawMessage   `json:"usageMetadata"`
-		Candidates     []geminiCandidate `json:"candidates"`
+		UsageMetadata json.RawMessage   `json:"usageMetadata"`
+		Candidates    []geminiCandidate `json:"candidates"`
+		Choices       []struct {
+			FinishReason string `json:"finish_reason"`
+		} `json:"choices"`
 		PromptFeedback struct {
 			BlockReason string `json:"blockReason"`
 		} `json:"promptFeedback"`
@@ -123,6 +127,12 @@ func (c *usageCollector) parse(data []byte) {
 	if len(env.UsageMetadata) > 0 || len(env.Candidates) > 0 || env.PromptFeedback.BlockReason != "" {
 		c.parseGemini(env.UsageMetadata, geminiFinished(env.Candidates) || env.PromptFeedback.BlockReason != "")
 		return
+	}
+	for _, choice := range env.Choices {
+		if choice.FinishReason != "" {
+			c.finishSeen = true
+			break
+		}
 	}
 	if env.Type == "message_stop" || env.Type == "response.completed" {
 		c.terminal = true
@@ -216,11 +226,15 @@ func (c *usageCollector) parse(data []byte) {
 	}
 }
 
+func (c *usageCollector) hasCompleteUsage() bool {
+	return !c.invalid && c.seen && c.hasInput && c.hasOutput && (!c.streaming || c.terminal || c.finishSeen)
+}
+
 func (c *usageCollector) finish(complete bool) Usage {
 	if !c.streaming && !c.invalid {
 		c.parse(c.buffer)
 	}
-	c.Known = complete && !c.invalid && c.seen && c.hasInput && c.hasOutput && (!c.streaming || c.terminal)
+	c.Known = complete && c.hasCompleteUsage()
 	c.buffer = nil
 	return c.Usage
 }

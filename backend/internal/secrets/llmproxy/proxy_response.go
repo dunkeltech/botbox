@@ -163,9 +163,10 @@ func (h *proxyHandler) forwardBody(
 	if copyErr == nil && route.path == "/v1/messages/count_tokens" && resp.StatusCode == http.StatusOK {
 		return Usage{Known: true}
 	}
-	// Codex may close the request after decoding the terminal event. A verified
-	// provider usage report remains authoritative when only the connection fails.
-	complete := copyErr == nil || (plan && collector.responsesUsageComplete)
+	// CLIs such as Codex and Pi may close the connection right after decoding
+	// the terminal event. A verified provider usage report remains authoritative
+	// when only the trailing connection read fails.
+	complete := copyErr == nil || (plan && collector.responsesUsageComplete) || collector.hasCompleteUsage()
 	var usage Usage
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		usage = collector.result(complete)

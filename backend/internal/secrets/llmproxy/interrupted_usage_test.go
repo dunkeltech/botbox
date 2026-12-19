@@ -30,6 +30,10 @@ func TestUsageCollectorResultMarksInterruptedResponses(t *testing.T) {
 		{"json without output count", `{"usage":{"prompt_tokens":12}}`, "application/json", false, false, false, false, 0, 0, 0, 0},
 		{"complete json, client left", `{"usage":{"prompt_tokens":12,"completion_tokens":3}}`, "application/json", false, false, true, true, 12, 3, 0, 0},
 		{"complete stream", geminiFrame + "data: {\"candidates\":[{\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":100,\"candidatesTokenCount\":9}}\n\n", "text/event-stream", true, true, false, true, 100, 9, 0, 0},
+		// A client disconnect right after [DONE] or finish_reason+usage must keep
+		// provider counts instead of downgrading to an estimate.
+		{"openai stream with usage and DONE", "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: {\"usage\":{\"prompt_tokens\":42,\"completion_tokens\":7}}\n\ndata: [DONE]\n\n", "text/event-stream", true, true, false, true, 42, 7, 0, 0},
+		{"openai stream with finish_reason and usage before DONE", "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: {\"usage\":{\"prompt_tokens\":42,\"completion_tokens\":7}}\n\n", "text/event-stream", true, true, false, true, 42, 7, 0, 0},
 		// A normal end without usage points at a provider or configuration
 		// problem, so it is not estimated.
 		{"ended without usage", "data: [DONE]\n\n", "text/event-stream", true, false, false, false, 0, 0, 0, 0},
