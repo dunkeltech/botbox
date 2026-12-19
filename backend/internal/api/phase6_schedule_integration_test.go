@@ -93,8 +93,91 @@ func TestPhase6GroupHandoffTurnLimitAndLoop(t *testing.T) {
 	postGroup(t, h, base, owner.AccessToken, looped.Id, "@Atlas start")
 	drainInputRounds(t, worker, queue)
 	got := getGroup(t, h, base, owner.AccessToken, looped.Id)
-	if !got.Paused || got.PauseReason != "loop" || len(queue.jobs) != 0 {
+	if !got.Paused || got.PauseReason != "loop" || got.HandoffLimit != 3 || len(queue.jobs) != 0 {
 		t.Fatalf("loop pause=%s jobs=%d", mustJSON(got), len(queue.jobs))
+	}
+}
+
+func TestPhase6GroupConfigurableHandoffLimit(t *testing.T) {
+	queue := &fakeTurnQueue{}
+	h := newTestHarness(t, nil, harnessOpts{turnQueue: queue, chatLimit: 100})
+	owner, _ := h.completeSetup("owner@example.com", "CorrectHorse123!", "Owner", "Workspace", "workspace")
+	base := "/api/workspaces/" + owner.ActiveWorkspace.Id.String()
+	viewer, _ := h.inviteAndAcceptNewUser(owner.AccessToken, owner.ActiveWorkspace.Id, "viewer@example.com", "viewer", "Viewer", "CorrectHorse123!")
+	other := h.request(http.MethodPost, "/api/workspaces", map[string]any{"name": "Other", "slug": "other"}, owner.AccessToken, nil, true)
+	var otherWS apigen.WorkspaceSummary
+	other.decode(t, &otherWS)
+	atlas := createPiBot(t, h, base, owner.AccessToken, "Atlas", "atlas-seed")
+	nova := createPiBot(t, h, base, owner.AccessToken, "Nova", "nova-seed")
+	members := []any{groupBot(atlas.Id, "lead"), groupBot(nova.Id, "reviewer"), groupUser(viewer.User.Id, "")}
+
+	one := 1
+	group := createGroup(t, h, base, owner.AccessToken, groupSettings{
+		name: "Tight", lead: atlas.Id, botTalk: true, turnLimit: 5, handoffLimit: &one, members: members,
+	})
+	if group.HandoffLimit != 1 {
+		t.Fatalf("handoffLimit=%d want=1", group.HandoffLimit)
+	}
+	worker := &engine.Worker{Pool: h.pool, Now: h.clock.Now, Enqueue: queue.Enqueue, Execute: func(_ context.Context, s engine.Session, emit func(engine.Event) error) error {
+		otherBot := "Atlas"
+		if s.BotID == atlas.Id {
+			otherBot = "Nova"
+		}
+		return emit(engine.Event{Kind: engine.EventKindTextDelta, Text: "Pass to " + otherBot + "\nRequest input: [\"" + otherBot + "\"]"})
+	}}
+	// With handoffLimit=1: human -> Atlas (1) -> Nova reply (2) -> Atlas continuation (3) -> loop pause when Atlas tries to hand back to Nova.
+	postGroup(t, h, base, owner.AccessToken, group.Id, "@Atlas start")
+	drainInputRounds(t, worker, queue)
+	paused := getGroup(t, h, base, owner.AccessToken, group.Id)
+	if !paused.Paused || paused.PauseReason != "loop" || paused.TurnsSinceHuman != 3 {
+		t.Fatalf("expected loop pause at handoffLimit=1 after 3 turns, got %s (turns=%d)", mustJSON(paused), paused.TurnsSinceHuman)
+	}
+
+	// A human message resets both turn counter and the ping-pong speaker window.
+	postGroup(t, h, base, owner.AccessToken, group.Id, "@Atlas try again")
+	drainInputRounds(t, worker, queue)
+	rePaused := getGroup(t, h, base, owner.AccessToken, group.Id)
+	if !rePaused.Paused || rePaused.PauseReason != "loop" || rePaused.TurnsSinceHuman != 3 {
+		t.Fatalf("expected reset after human message, got %s (turns=%d)", mustJSON(rePaused), rePaused.TurnsSinceHuman)
+	}
+
+	// RBAC, cross-workspace, and validation checks on PATCH /groups/{id}.
+	updateBody := map[string]any{
+		"name": "Tight", "goal": "", "leadBotId": atlas.Id, "botTalk": true, "turnLimit": 5, "handoffLimit": 0,
+		"answerPolicy": "mentioned_else_lead", "askBefore": []any{}, "budgetLimitMicros": nil, "members": members,
+	}
+	if r := h.request(http.MethodPatch, base+"/groups/"+group.Id.String(), updateBody, viewer.AccessToken, nil, true); r.status != http.StatusForbidden {
+		t.Fatalf("viewer patch=%d", r.status)
+	}
+	otherBase := "/api/workspaces/" + otherWS.Id.String()
+	if r := h.request(http.MethodPatch, otherBase+"/groups/"+group.Id.String(), updateBody, owner.AccessToken, nil, true); r.status != http.StatusNotFound {
+		t.Fatalf("cross-workspace patch=%d", r.status)
+	}
+	for _, invalid := range []int{-1, 101} {
+		bad := map[string]any{
+			"name": "Tight", "goal": "", "leadBotId": atlas.Id, "botTalk": true, "turnLimit": 5, "handoffLimit": invalid,
+			"answerPolicy": "mentioned_else_lead", "askBefore": []any{}, "budgetLimitMicros": nil, "members": members,
+		}
+		if r := h.request(http.MethodPatch, base+"/groups/"+group.Id.String(), bad, owner.AccessToken, nil, true); r.status != http.StatusBadRequest {
+			t.Fatalf("invalid handoffLimit=%d status=%d", invalid, r.status)
+		}
+	}
+	r := h.request(http.MethodPatch, base+"/groups/"+group.Id.String(), updateBody, owner.AccessToken, nil, true)
+	if r.status != http.StatusOK {
+		t.Fatalf("patch handoffLimit=0 status=%d body=%s", r.status, r.body)
+	}
+	var updated apigen.Group
+	r.decode(t, &updated)
+	if updated.HandoffLimit != 0 {
+		t.Fatalf("updated handoffLimit=%d want=0", updated.HandoffLimit)
+	}
+
+	// With handoffLimit=0, ping-pong continues until turnLimit=5 stops it.
+	postGroup(t, h, base, owner.AccessToken, group.Id, "@Atlas run free")
+	drainInputRounds(t, worker, queue)
+	turnPaused := getGroup(t, h, base, owner.AccessToken, group.Id)
+	if !turnPaused.Paused || turnPaused.PauseReason != "turn_limit" || turnPaused.TurnsSinceHuman != 5 {
+		t.Fatalf("expected turn_limit pause when handoffLimit=0, got %s", mustJSON(turnPaused))
 	}
 }
 
@@ -286,14 +369,15 @@ func TestPhase6GroupBudgetAndQueueGuards(t *testing.T) {
 }
 
 type groupSettings struct {
-	name      string
-	goal      string
-	lead      uuid.UUID
-	botTalk   bool
-	turnLimit int
-	budget    int64
-	ask       []any
-	members   []any
+	name         string
+	goal         string
+	lead         uuid.UUID
+	botTalk      bool
+	turnLimit    int
+	handoffLimit *int
+	budget       int64
+	ask          []any
+	members      []any
 }
 
 func createGroup(t *testing.T, h *testHarness, base, token string, in groupSettings) apigen.Group {
@@ -301,6 +385,9 @@ func createGroup(t *testing.T, h *testHarness, base, token string, in groupSetti
 	body := newGroupBody(uuid.New(), in.name, in.lead, in.members)
 	body["botTalk"] = in.botTalk
 	body["turnLimit"] = in.turnLimit
+	if in.handoffLimit != nil {
+		body["handoffLimit"] = *in.handoffLimit
+	}
 	if in.goal != "" {
 		body["goal"] = in.goal
 	}

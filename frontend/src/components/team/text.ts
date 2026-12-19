@@ -93,6 +93,7 @@ export function groupSettingsBody(
     leadBotId: string;
     botTalk: boolean;
     turnLimit: number;
+    handoffLimit: number;
     answerPolicy: Group['answerPolicy'];
     askBefore: Group['askBefore'];
     members: Member[];
@@ -104,6 +105,7 @@ export function groupSettingsBody(
     leadBotId: patch.leadBotId ?? group.leadBotId,
     botTalk: patch.botTalk ?? group.botTalk,
     turnLimit: patch.turnLimit ?? group.turnLimit,
+    handoffLimit: patch.handoffLimit ?? group.handoffLimit,
     answerPolicy: patch.answerPolicy ?? group.answerPolicy,
     askBefore: patch.askBefore ?? group.askBefore,
     budgetLimitMicros: group.budgetLimitMicros ?? null,

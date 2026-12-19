@@ -452,6 +452,7 @@ describe('human roles in group details and @mention composer', () => {
       leadBotId: 'bot-1',
       botTalk: true,
       turnLimit: 20,
+      handoffLimit: 3,
       answerPolicy: 'mentioned_else_lead',
       askBefore: [],
       paused: false,

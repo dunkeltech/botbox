@@ -73,9 +73,12 @@ func plan(ctx context.Context, q *db.Queries, workspaceID, conversationID pgtype
 		return nil, err
 	}
 	roster := rosterFrom(members)
-	speakers, err := recentSpeakers(ctx, q, workspaceID, conversationID)
-	if err != nil {
-		return nil, err
+	var speakers []uuid.UUID
+	if group.HandoffLimit > 0 {
+		speakers, err = recentSpeakers(ctx, q, workspaceID, conversationID, group.HandoffLimit+1)
+		if err != nil {
+			return nil, err
+		}
 	}
 	decision := orchestrator.Route(orchestrator.Request{
 		SenderKind:        senderKind,
@@ -85,6 +88,7 @@ func plan(ctx context.Context, q *db.Queries, workspaceID, conversationID pgtype
 		Policy:            orchestrator.AnswerPolicy(group.AnswerPolicy),
 		LeadBotID:         uuid.UUID(group.LeadBotID.Bytes),
 		TurnLimit:         int(group.TurnLimit),
+		HandoffLimit:      int(group.HandoffLimit),
 		TurnsSinceHuman:   int(group.TurnsSinceHuman),
 		RoundIndex:        int(group.RrIndex),
 		Paused:            group.Paused,
@@ -333,6 +337,7 @@ func Preface(ctx context.Context, q *db.Queries, req BriefRequest) (Brief, error
 		Members:       roster,
 		BotTalk:       group.BotTalk,
 		TurnLimit:     int(group.TurnLimit),
+		HandoffLimit:  int(group.HandoffLimit),
 		Policy:        orchestrator.AnswerPolicy(group.AnswerPolicy),
 		AskBefore:     ask,
 		Summary:       group.Summary,
@@ -562,8 +567,10 @@ func rosterFrom(rows []db.ListGroupMemberRowsRow) []orchestrator.Member {
 	return out
 }
 
-func recentSpeakers(ctx context.Context, q *db.Queries, workspaceID, conversationID pgtype.UUID) ([]uuid.UUID, error) {
-	rows, err := q.ListRecentGroupBotSpeakers(ctx, db.ListRecentGroupBotSpeakersParams{WorkspaceID: workspaceID, ConversationID: conversationID})
+func recentSpeakers(ctx context.Context, q *db.Queries, workspaceID, conversationID pgtype.UUID, limit int32) ([]uuid.UUID, error) {
+	rows, err := q.ListRecentGroupBotSpeakers(ctx, db.ListRecentGroupBotSpeakersParams{
+		WorkspaceID: workspaceID, ConversationID: conversationID, SpeakerLimit: limit,
+	})
 	if err != nil {
 		return nil, err
 	}

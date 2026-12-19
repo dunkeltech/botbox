@@ -4440,7 +4440,7 @@ components:
         name: {type: string}
     Group:
       type: object
-      required: [id, name, goal, leadBotId, botTalk, turnLimit, answerPolicy, askBefore, paused, pauseReason, turnsSinceHuman, unread, members]
+      required: [id, name, goal, leadBotId, botTalk, turnLimit, handoffLimit, answerPolicy, askBefore, paused, pauseReason, turnsSinceHuman, unread, members]
       properties:
         id: {type: string, format: uuid}
         name: {type: string}
@@ -4448,6 +4448,7 @@ components:
         leadBotId: {type: string, format: uuid, nullable: true, description: Null when the lead bot has been deleted.}
         botTalk: {type: boolean}
         turnLimit: {type: integer}
+        handoffLimit: {type: integer, description: Maximum consecutive back-and-forth handoffs between the same pair of bots before pausing; 0 disables loop detection.}
         answerPolicy: {type: string, enum: [mentioned_else_lead, lead_first, round_robin]}
         askBefore: {type: array, items: {$ref: '#/components/schemas/AskBeforeRule'}}
         budgetLimitMicros: {type: integer, format: int64, nullable: true}
@@ -4466,6 +4467,7 @@ components:
         leadBotId: {type: string, format: uuid}
         botTalk: {type: boolean}
         turnLimit: {type: integer, minimum: 1, maximum: 100}
+        handoffLimit: {type: integer, minimum: 0, maximum: 100}
         answerPolicy: {type: string, enum: [mentioned_else_lead, lead_first, round_robin]}
         askBefore: {type: array, items: {$ref: '#/components/schemas/AskBeforeRule'}}
         budgetLimitMicros: {type: integer, format: int64, nullable: true, minimum: 1, maximum: 1000000000000}
@@ -4479,6 +4481,7 @@ components:
         leadBotId: {type: string, format: uuid, nullable: true, description: Required when the group already has a lead.}
         botTalk: {type: boolean}
         turnLimit: {type: integer, minimum: 1, maximum: 100}
+        handoffLimit: {type: integer, minimum: 0, maximum: 100}
         answerPolicy: {type: string, enum: [mentioned_else_lead, lead_first, round_robin]}
         askBefore: {type: array, items: {$ref: '#/components/schemas/AskBeforeRule'}}
         budgetLimitMicros: {type: integer, format: int64, nullable: true, minimum: 1, maximum: 1000000000000}

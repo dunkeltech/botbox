@@ -47,6 +47,7 @@ const group: Group = {
   leadBotId: 'bot-1',
   botTalk: false,
   turnLimit: 20,
+  handoffLimit: 3,
   answerPolicy: 'mentioned_else_lead',
   askBefore: [{ kind: 'custom', label: 'ship the release' }],
   budgetLimitMicros: 100,
@@ -1210,6 +1211,7 @@ describe('Phase 6 team chat', () => {
       leadBotId: 'bot-1',
       botTalk: true,
       turnLimit: 20,
+      handoffLimit: 3,
       answerPolicy: 'mentioned_else_lead',
       askBefore: [],
       members: [
@@ -1233,6 +1235,7 @@ describe('Phase 6 team chat', () => {
       leadBotId: 'bot-1',
       botTalk: true,
       turnLimit: 20,
+      handoffLimit: 3,
       answerPolicy: 'mentioned_else_lead',
       askBefore: [{ kind: 'custom', label: 'ship the release' }],
       budgetLimitMicros: 100,
@@ -1570,5 +1573,77 @@ describe('Phase 6 team chat', () => {
       screen.getByRole('complementary', { name: messages.team.details }),
     ).toBeInTheDocument();
     expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('configures bot-to-bot handoff limit in GroupDetails and NewGroupDialog', async () => {
+    const patchCalls: Record<string, unknown>[] = [];
+    const createCalls: Record<string, unknown>[] = [];
+    request.mockImplementation(
+      (path: string, options?: { method?: string; body?: unknown }) => {
+        if (path.endsWith('/groups/group-1') && options?.method === 'PATCH') {
+          const body = options.body as Record<string, unknown>;
+          patchCalls.push(body);
+          return Promise.resolve({
+            ...group,
+            handoffLimit: body.handoffLimit as number,
+          });
+        }
+        if (path.endsWith('/groups') && options?.method === 'POST') {
+          const body = options.body as Record<string, unknown>;
+          createCalls.push(body);
+          return Promise.resolve({
+            ...group,
+            id: String(body.id),
+            name: String(body.name),
+            handoffLimit: body.handoffLimit as number,
+          });
+        }
+        if (path.endsWith('/groups')) return Promise.resolve([group]);
+        if (path.endsWith('/bots')) return Promise.resolve({ bots });
+        if (path.endsWith('/members'))
+          return Promise.resolve({ members: humans });
+        if (path.endsWith('/approvals'))
+          return Promise.resolve({ approvals: [] });
+        if (path.endsWith('/notifications')) {
+          return Promise.resolve({ notifications: [] });
+        }
+        if (path.includes('/messages')) {
+          return Promise.resolve({ messages: history, turns: [] });
+        }
+        return Promise.resolve([]);
+      },
+    );
+
+    show();
+    const select = await screen.findByLabelText<HTMLSelectElement>(
+      messages.team.handoffLimit,
+    );
+    expect(select.value).toBe('3');
+
+    fireEvent.change(select, { target: { value: '0' } });
+    await waitFor(() => expect(patchCalls).toHaveLength(1));
+    expect(patchCalls[0]?.handoffLimit).toBe(0);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: messages.team.newGroup }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(messages.team.name), {
+      target: { value: 'Handoff Test' },
+    });
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: 'Atlas Idle · Writes the fix',
+      }),
+    );
+    fireEvent.change(
+      within(dialog).getByLabelText(messages.team.handoffCheckIn),
+      { target: { value: '10' } },
+    );
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: messages.team.create }),
+    );
+    await waitFor(() => expect(createCalls).toHaveLength(1));
+    expect(createCalls[0]?.handoffLimit).toBe(10);
   });
 });

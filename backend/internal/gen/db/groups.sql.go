@@ -131,7 +131,7 @@ func (q *Queries) GetConversationType(ctx context.Context, arg GetConversationTy
 }
 
 const getGroup = `-- name: GetGroup :one
-SELECT id, workspace_id, type, user_id, bot_id, created_at, name, goal, lead_bot_id, bot_talk, turn_limit, answer_policy, ask_before, budget_limit_micros, turns_since_human, paused, pause_reason, summary, rr_index, is_default_dm, chat_instructions FROM conversations WHERE workspace_id = $1 AND id = $2 AND type = 'group'
+SELECT id, workspace_id, type, user_id, bot_id, created_at, name, goal, lead_bot_id, bot_talk, turn_limit, answer_policy, ask_before, budget_limit_micros, turns_since_human, paused, pause_reason, summary, rr_index, is_default_dm, chat_instructions, handoff_limit FROM conversations WHERE workspace_id = $1 AND id = $2 AND type = 'group'
 `
 
 type GetGroupParams struct {
@@ -164,12 +164,13 @@ func (q *Queries) GetGroup(ctx context.Context, arg GetGroupParams) (Conversatio
 		&i.RrIndex,
 		&i.IsDefaultDm,
 		&i.ChatInstructions,
+		&i.HandoffLimit,
 	)
 	return i, err
 }
 
 const getGroupForMember = `-- name: GetGroupForMember :one
-SELECT c.id, c.workspace_id, c.name, c.goal, c.lead_bot_id, c.bot_talk, c.turn_limit,
+SELECT c.id, c.workspace_id, c.name, c.goal, c.lead_bot_id, c.bot_talk, c.turn_limit, c.handoff_limit,
        c.answer_policy, c.ask_before, c.budget_limit_micros, c.turns_since_human,
        c.paused, c.pause_reason, c.summary, c.rr_index, m.last_read_position,
        (SELECT count(*) FROM messages msg
@@ -197,6 +198,7 @@ type GetGroupForMemberRow struct {
 	LeadBotID         pgtype.UUID `json:"lead_bot_id"`
 	BotTalk           bool        `json:"bot_talk"`
 	TurnLimit         int32       `json:"turn_limit"`
+	HandoffLimit      int32       `json:"handoff_limit"`
 	AnswerPolicy      string      `json:"answer_policy"`
 	AskBefore         []byte      `json:"ask_before"`
 	BudgetLimitMicros pgtype.Int8 `json:"budget_limit_micros"`
@@ -220,6 +222,7 @@ func (q *Queries) GetGroupForMember(ctx context.Context, arg GetGroupForMemberPa
 		&i.LeadBotID,
 		&i.BotTalk,
 		&i.TurnLimit,
+		&i.HandoffLimit,
 		&i.AnswerPolicy,
 		&i.AskBefore,
 		&i.BudgetLimitMicros,
@@ -235,7 +238,7 @@ func (q *Queries) GetGroupForMember(ctx context.Context, arg GetGroupForMemberPa
 }
 
 const getGroupForUpdate = `-- name: GetGroupForUpdate :one
-SELECT id, workspace_id, type, user_id, bot_id, created_at, name, goal, lead_bot_id, bot_talk, turn_limit, answer_policy, ask_before, budget_limit_micros, turns_since_human, paused, pause_reason, summary, rr_index, is_default_dm, chat_instructions FROM conversations WHERE workspace_id = $1 AND id = $2 AND type = 'group' FOR UPDATE
+SELECT id, workspace_id, type, user_id, bot_id, created_at, name, goal, lead_bot_id, bot_talk, turn_limit, answer_policy, ask_before, budget_limit_micros, turns_since_human, paused, pause_reason, summary, rr_index, is_default_dm, chat_instructions, handoff_limit FROM conversations WHERE workspace_id = $1 AND id = $2 AND type = 'group' FOR UPDATE
 `
 
 type GetGroupForUpdateParams struct {
@@ -268,6 +271,7 @@ func (q *Queries) GetGroupForUpdate(ctx context.Context, arg GetGroupForUpdatePa
 		&i.RrIndex,
 		&i.IsDefaultDm,
 		&i.ChatInstructions,
+		&i.HandoffLimit,
 	)
 	return i, err
 }
@@ -364,10 +368,10 @@ func (q *Queries) IncrementGroupTurnsSinceHuman(ctx context.Context, arg Increme
 
 const insertGroup = `-- name: InsertGroup :one
 INSERT INTO conversations(
-    id, workspace_id, type, name, goal, lead_bot_id, bot_talk, turn_limit,
+    id, workspace_id, type, name, goal, lead_bot_id, bot_talk, turn_limit, handoff_limit,
     answer_policy, ask_before, budget_limit_micros
-) VALUES ($1, $2, 'group', $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, workspace_id, type, user_id, bot_id, created_at, name, goal, lead_bot_id, bot_talk, turn_limit, answer_policy, ask_before, budget_limit_micros, turns_since_human, paused, pause_reason, summary, rr_index, is_default_dm, chat_instructions
+) VALUES ($1, $2, 'group', $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING id, workspace_id, type, user_id, bot_id, created_at, name, goal, lead_bot_id, bot_talk, turn_limit, answer_policy, ask_before, budget_limit_micros, turns_since_human, paused, pause_reason, summary, rr_index, is_default_dm, chat_instructions, handoff_limit
 `
 
 type InsertGroupParams struct {
@@ -378,6 +382,7 @@ type InsertGroupParams struct {
 	LeadBotID         pgtype.UUID `json:"lead_bot_id"`
 	BotTalk           bool        `json:"bot_talk"`
 	TurnLimit         int32       `json:"turn_limit"`
+	HandoffLimit      int32       `json:"handoff_limit"`
 	AnswerPolicy      string      `json:"answer_policy"`
 	AskBefore         []byte      `json:"ask_before"`
 	BudgetLimitMicros pgtype.Int8 `json:"budget_limit_micros"`
@@ -393,6 +398,7 @@ func (q *Queries) InsertGroup(ctx context.Context, arg InsertGroupParams) (Conve
 		arg.LeadBotID,
 		arg.BotTalk,
 		arg.TurnLimit,
+		arg.HandoffLimit,
 		arg.AnswerPolicy,
 		arg.AskBefore,
 		arg.BudgetLimitMicros,
@@ -420,6 +426,7 @@ func (q *Queries) InsertGroup(ctx context.Context, arg InsertGroupParams) (Conve
 		&i.RrIndex,
 		&i.IsDefaultDm,
 		&i.ChatInstructions,
+		&i.HandoffLimit,
 	)
 	return i, err
 }
@@ -529,7 +536,7 @@ func (q *Queries) ListGroupTranscript(ctx context.Context, arg ListGroupTranscri
 }
 
 const listGroupsForMember = `-- name: ListGroupsForMember :many
-SELECT c.id, c.workspace_id, c.name, c.goal, c.lead_bot_id, c.bot_talk, c.turn_limit,
+SELECT c.id, c.workspace_id, c.name, c.goal, c.lead_bot_id, c.bot_talk, c.turn_limit, c.handoff_limit,
        c.answer_policy, c.ask_before, c.budget_limit_micros, c.turns_since_human,
        c.paused, c.pause_reason, c.summary, c.rr_index, m.last_read_position,
        (SELECT count(*) FROM messages msg
@@ -557,6 +564,7 @@ type ListGroupsForMemberRow struct {
 	LeadBotID         pgtype.UUID `json:"lead_bot_id"`
 	BotTalk           bool        `json:"bot_talk"`
 	TurnLimit         int32       `json:"turn_limit"`
+	HandoffLimit      int32       `json:"handoff_limit"`
 	AnswerPolicy      string      `json:"answer_policy"`
 	AskBefore         []byte      `json:"ask_before"`
 	BudgetLimitMicros pgtype.Int8 `json:"budget_limit_micros"`
@@ -586,6 +594,7 @@ func (q *Queries) ListGroupsForMember(ctx context.Context, arg ListGroupsForMemb
 			&i.LeadBotID,
 			&i.BotTalk,
 			&i.TurnLimit,
+			&i.HandoffLimit,
 			&i.AnswerPolicy,
 			&i.AskBefore,
 			&i.BudgetLimitMicros,
@@ -608,20 +617,26 @@ func (q *Queries) ListGroupsForMember(ctx context.Context, arg ListGroupsForMemb
 }
 
 const listRecentGroupBotSpeakers = `-- name: ListRecentGroupBotSpeakers :many
-SELECT sender_bot_id FROM messages
-WHERE workspace_id = $1 AND conversation_id = $2
-  AND sender_type = 'bot' AND kind = 'text' AND sender_bot_id IS NOT NULL AND thread_root_id IS NULL
-ORDER BY position DESC
-LIMIT 4
+SELECT m.sender_bot_id FROM messages m
+WHERE m.workspace_id = $1 AND m.conversation_id = $2
+  AND m.sender_type = 'bot' AND m.kind = 'text' AND m.sender_bot_id IS NOT NULL AND m.thread_root_id IS NULL
+  AND m.position > COALESCE((
+      SELECT max(h.position) FROM messages h
+      WHERE h.workspace_id = $1 AND h.conversation_id = $2
+        AND h.sender_type = 'user' AND h.kind = 'text' AND h.thread_root_id IS NULL
+  ), 0)
+ORDER BY m.position DESC
+LIMIT $3::int
 `
 
 type ListRecentGroupBotSpeakersParams struct {
 	WorkspaceID    pgtype.UUID `json:"workspace_id"`
 	ConversationID pgtype.UUID `json:"conversation_id"`
+	SpeakerLimit   int32       `json:"speaker_limit"`
 }
 
 func (q *Queries) ListRecentGroupBotSpeakers(ctx context.Context, arg ListRecentGroupBotSpeakersParams) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, listRecentGroupBotSpeakers, arg.WorkspaceID, arg.ConversationID)
+	rows, err := q.db.Query(ctx, listRecentGroupBotSpeakers, arg.WorkspaceID, arg.ConversationID, arg.SpeakerLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -707,8 +722,8 @@ func (q *Queries) MarkGroupRead(ctx context.Context, arg MarkGroupReadParams) (i
 
 const updateGroupSettings = `-- name: UpdateGroupSettings :execrows
 UPDATE conversations
-SET name = $3, goal = $4, lead_bot_id = $5, bot_talk = $6, turn_limit = $7,
-    answer_policy = $8, ask_before = $9, budget_limit_micros = $10
+SET name = $3, goal = $4, lead_bot_id = $5, bot_talk = $6, turn_limit = $7, handoff_limit = $8,
+    answer_policy = $9, ask_before = $10, budget_limit_micros = $11
 WHERE workspace_id = $1 AND id = $2 AND type = 'group'
 `
 
@@ -720,6 +735,7 @@ type UpdateGroupSettingsParams struct {
 	LeadBotID         pgtype.UUID `json:"lead_bot_id"`
 	BotTalk           bool        `json:"bot_talk"`
 	TurnLimit         int32       `json:"turn_limit"`
+	HandoffLimit      int32       `json:"handoff_limit"`
 	AnswerPolicy      string      `json:"answer_policy"`
 	AskBefore         []byte      `json:"ask_before"`
 	BudgetLimitMicros pgtype.Int8 `json:"budget_limit_micros"`
@@ -734,6 +750,7 @@ func (q *Queries) UpdateGroupSettings(ctx context.Context, arg UpdateGroupSettin
 		arg.LeadBotID,
 		arg.BotTalk,
 		arg.TurnLimit,
+		arg.HandoffLimit,
 		arg.AnswerPolicy,
 		arg.AskBefore,
 		arg.BudgetLimitMicros,

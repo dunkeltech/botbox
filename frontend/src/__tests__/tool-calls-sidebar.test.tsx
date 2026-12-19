@@ -114,6 +114,7 @@ const group: Group = {
   leadBotId: 'bot-1',
   botTalk: false,
   turnLimit: 20,
+  handoffLimit: 3,
   answerPolicy: 'mentioned_else_lead',
   askBefore: [],
   budgetLimitMicros: 100,

@@ -71,6 +71,7 @@ export function NewGroupDialog({
   const [leadId, setLeadId] = useState(initialBotId ?? '');
   const [botTalk, setBotTalk] = useState(true);
   const [turnLimit, setTurnLimit] = useState(20);
+  const [handoffLimit, setHandoffLimit] = useState(3);
   const [askBefore, setAskBefore] = useState<AskBeforeRule[]>([]);
   const people = humans.some((human) => human.userId === userId)
     ? humans
@@ -119,6 +120,7 @@ export function NewGroupDialog({
       leadBotId: leadId,
       botTalk,
       turnLimit,
+      handoffLimit,
       answerPolicy: 'mentioned_else_lead',
       askBefore,
       budgetLimitMicros: null,
@@ -304,6 +306,20 @@ export function NewGroupDialog({
               {[10, 20, 50].map((count) => (
                 <option key={count} value={count}>
                   {t('turns', { count })}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-wrap items-center gap-2 text-[14px] font-bold">
+            {t('handoffCheckIn')}
+            <select
+              value={String(handoffLimit)}
+              onChange={(event) => setHandoffLimit(Number(event.target.value))}
+              className="min-h-11 rounded-sm border-[1.5px] border-line-strong bg-paper px-2 text-[14px] font-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green"
+            >
+              {[3, 6, 10, 20, 0].map((count) => (
+                <option key={count} value={count}>
+                  {count === 0 ? t('handoffsOff') : t('handoffs', { count })}
                 </option>
               ))}
             </select>

@@ -2614,6 +2614,8 @@ export interface components {
       leadBotId: string | null;
       botTalk: boolean;
       turnLimit: number;
+      /** @description Maximum consecutive back-and-forth handoffs between the same pair of bots before pausing; 0 disables loop detection. */
+      handoffLimit: number;
       /** @enum {string} */
       answerPolicy: 'mentioned_else_lead' | 'lead_first' | 'round_robin';
       askBefore: components['schemas']['AskBeforeRule'][];
@@ -2638,6 +2640,7 @@ export interface components {
       leadBotId: string;
       botTalk: boolean;
       turnLimit: number;
+      handoffLimit?: number;
       /** @enum {string} */
       answerPolicy: 'mentioned_else_lead' | 'lead_first' | 'round_robin';
       askBefore: components['schemas']['AskBeforeRule'][];
@@ -2655,6 +2658,7 @@ export interface components {
       leadBotId?: string | null;
       botTalk: boolean;
       turnLimit: number;
+      handoffLimit?: number;
       /** @enum {string} */
       answerPolicy: 'mentioned_else_lead' | 'lead_first' | 'round_robin';
       askBefore: components['schemas']['AskBeforeRule'][];
@@ -3282,6 +3286,7 @@ export interface components {
       workspaceId: string;
       slug: string;
       name: string;
+      /** @description Canonical MCP server endpoint URL. Public hosts require https on port 443; local and private hosts allow http/https and custom ports. */
       endpointUrl: string;
       authScheme: components['schemas']['MCPAuthScheme'];
       authHeaderName: string;
@@ -3303,6 +3308,7 @@ export interface components {
     CreateMCPServerRequest: {
       name: string;
       slug: string;
+      /** @description Canonical MCP server endpoint URL. Public hosts require https on port 443; local and private hosts allow http/https and custom ports. */
       endpointUrl: string;
       authScheme: components['schemas']['MCPAuthScheme'];
       authHeaderName?: string;
@@ -3312,6 +3318,7 @@ export interface components {
     };
     UpdateMCPServerRequest: {
       name?: string;
+      /** @description Canonical MCP server endpoint URL. Public hosts require https on port 443; local and private hosts allow http/https and custom ports. */
       endpointUrl?: string;
       authScheme?: components['schemas']['MCPAuthScheme'];
       authHeaderName?: string;
@@ -3324,6 +3331,7 @@ export interface components {
       serverId: string;
       serverSlug: string;
       serverName: string;
+      /** @description Canonical MCP server endpoint URL. Public hosts require https on port 443; local and private hosts allow http/https and custom ports. */
       endpointUrl: string;
       authScheme: components['schemas']['MCPAuthScheme'];
       /** @description The workspace MCP server has a credential. */

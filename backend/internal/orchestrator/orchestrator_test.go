@@ -27,7 +27,7 @@ func TestBroadcastMentions(t *testing.T) {
 	}
 	for _, policy := range []AnswerPolicy{PolicyMentionedElseLead, PolicyLeadFirst, PolicyRoundRobin} {
 		t.Run(string(policy), func(t *testing.T) {
-			req := Request{SenderKind: MemberUser, SenderID: human, Content: "@all", BotTalk: true, Policy: policy, LeadBotID: a, TurnLimit: 20, Members: members}
+			req := Request{SenderKind: MemberUser, SenderID: human, Content: "@all", BotTalk: true, Policy: policy, LeadBotID: a, TurnLimit: 20, HandoffLimit: 3, Members: members}
 			if plan := Route(req); !slices.Equal(plan.Bots, []uuid.UUID{a, b}) {
 				t.Fatalf("human broadcast=%+v", plan)
 			}
@@ -429,7 +429,7 @@ func TestRoute(t *testing.T) {
 		{Kind: MemberUser, ID: human, Name: "Ada"},
 		{Kind: MemberUser, ID: otherHuman, Name: "Bea"},
 	}
-	base := Request{BotTalk: true, Policy: PolicyMentionedElseLead, LeadBotID: lead, TurnLimit: 20, Members: members}
+	base := Request{BotTalk: true, Policy: PolicyMentionedElseLead, LeadBotID: lead, TurnLimit: 20, HandoffLimit: 3, Members: members}
 
 	t.Run("human resets and routes mentions", func(t *testing.T) {
 		req := base
@@ -585,6 +585,74 @@ func TestRoute(t *testing.T) {
 		plan := Route(req)
 		if len(plan.Bots) != 0 || plan.Pause {
 			t.Fatalf("plan=%+v", plan)
+		}
+	})
+
+	t.Run("ping pong pauses at configurable limit or stays off at zero", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			limit     int
+			sender    uuid.UUID
+			target    string
+			recent    []uuid.UUID
+			wantPause bool
+		}{
+			{
+				name: "disabled at zero even on long alternation", limit: 0,
+				sender: other, target: "Lead",
+				recent: []uuid.UUID{lead, other, lead, other, lead, other}, wantPause: false,
+			},
+			{
+				name: "limit 1 allows first handoff A to B", limit: 1,
+				sender: lead, target: "Other",
+				recent: []uuid.UUID{lead}, wantPause: false,
+			},
+			{
+				name: "limit 1 pauses on B handing back to A", limit: 1,
+				sender: other, target: "Lead",
+				recent: []uuid.UUID{lead, other}, wantPause: true,
+			},
+			{
+				name: "limit 2 allows B back to A", limit: 2,
+				sender: other, target: "Lead",
+				recent: []uuid.UUID{lead, other}, wantPause: false,
+			},
+			{
+				name: "limit 2 pauses on A back to B", limit: 2,
+				sender: lead, target: "Other",
+				recent: []uuid.UUID{lead, other, lead}, wantPause: true,
+			},
+			{
+				name: "limit 5 allows 4th handoff and pauses on 5th", limit: 5,
+				sender: lead, target: "Other",
+				recent: []uuid.UUID{lead, other, lead, other, lead}, wantPause: false,
+			},
+			{
+				name: "limit 5 pauses on 5th handoff", limit: 5,
+				sender: other, target: "Lead",
+				recent: []uuid.UUID{lead, other, lead, other, lead, other}, wantPause: true,
+			},
+			{
+				name: "three bot rotation does not trigger pair ping pong", limit: 1,
+				sender: third, target: "Lead",
+				recent: []uuid.UUID{lead, other, third}, wantPause: false,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				req := base
+				req.SenderKind = MemberBot
+				req.SenderID = tc.sender
+				req.HandoffLimit = tc.limit
+				req.Content = "Thoughts?\nRequest input: [\"" + tc.target + "\"]"
+				req.RecentBotSpeakers = tc.recent
+				plan := Route(req)
+				if plan.Pause != tc.wantPause {
+					t.Fatalf("pause=%v want=%v plan=%+v", plan.Pause, tc.wantPause, plan)
+				}
+				if tc.wantPause && (plan.Reason != PauseLoop || len(plan.Bots) != 0) {
+					t.Fatalf("expected loop pause, got %+v", plan)
+				}
+			})
 		}
 	})
 
