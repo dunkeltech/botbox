@@ -8,6 +8,7 @@ import {
   Bot as BotIcon,
   Check,
   ChevronDown,
+  GitMerge,
   Menu,
   Plus,
   Settings,
@@ -272,6 +273,13 @@ export function AppShell({ children, variant = 'default' }: AppShellProps) {
       label: t('navTeam'),
       icon: Users,
       active: pathname.startsWith('/team'),
+      visible: true,
+    },
+    {
+      href: '/builds',
+      label: t('navBuilds'),
+      icon: GitMerge,
+      active: pathname.startsWith('/builds'),
       visible: true,
     },
     {

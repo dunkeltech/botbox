@@ -650,7 +650,7 @@ func TestInChatSandboxHTTPApprovalGroupAndDM(t *testing.T) {
 		t.Fatalf("StartBotTurn group: %v", err)
 	}
 
-	teamMCP := mcpproxy.TeamHandler(groups.TeamTools{Pool: h.pool}, ws, botA.Id)
+	teamMCP := mcpproxy.TeamHandler(groups.TeamTools{Pool: h.pool}, nil, ws, botA.Id)
 	callTeamTool := func(handler http.Handler, name, arguments string) string {
 		t.Helper()
 		rpcBody := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, name, arguments)
@@ -887,7 +887,7 @@ func TestInChatSandboxHTTPApprovalGroupAndDM(t *testing.T) {
 	if !strings.Contains(emptyPage, `\"bots\":[]`) {
 		t.Fatalf("expected empty page after last bot ID: %s", emptyPage)
 	}
-	wrongBot := mcpproxy.TeamHandler(groups.TeamTools{Pool: h.pool}, ws, botB.Id)
+	wrongBot := mcpproxy.TeamHandler(groups.TeamTools{Pool: h.pool}, nil, ws, botB.Id)
 	for _, denied := range []string{
 		callTeamTool(wrongBot, "list_sandbox_destination_bots", lookupArgs),
 		callTeamTool(teamMCP, "list_sandbox_destination_bots", fmt.Sprintf(`{"turn_id":%q}`, groupTurnID.String())),

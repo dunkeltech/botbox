@@ -3403,6 +3403,255 @@ paths:
         '403': {description: Bot manager required, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
         '404': {description: Workspace, bot, or memory entry not found, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
 
+  /api/workspaces/{workspaceID}/build-lines:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+    get:
+      operationId: listBuildLines
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Build lines of the workspace
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BuildLineList'}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+    post:
+      operationId: createBuildLine
+      description: Creates a build line and its group chat. The caller must be allowed to manage every named bot and joins the chat.
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateBuildLineRequest'}
+      responses:
+        '201':
+          description: Build line created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BuildLine'}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Insufficient permissions, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '409': {description: 'Name already used, version conflict or limit reached', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
+  /api/workspaces/{workspaceID}/build-lines/{lineID}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+      - {name: lineID, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: getBuildLine
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Build line
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BuildLine'}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+    put:
+      operationId: updateBuildLine
+      description: Replaces the settings. New bots join the group chat. People are managed in the chat settings.
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateBuildLineRequest'}
+      responses:
+        '200':
+          description: Build line updated
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BuildLine'}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Insufficient permissions, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '409': {description: 'Name already used, version conflict or limit reached', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+    delete:
+      operationId: deleteBuildLine
+      description: Deletes the build line and its finished runs. Its group chat and its bots stay.
+      security: [{bearerAuth: []}]
+      responses:
+        '204': {description: Build line deleted}
+        '409': {description: The line has unfinished runs, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Insufficient permissions, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
+  /api/workspaces/{workspaceID}/build-lines/{lineID}/issues:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+      - {name: lineID, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: listBuildLineIssues
+      description: Open issues of the repository, read with the access token of the line. Needs the right to change the line.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: q, in: query, required: false, schema: {type: string, maxLength: 200}}
+      responses:
+        '200':
+          description: Open issues
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GitIssueList'}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Insufficient permissions, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '409': {description: 'The line has no access token or the token was rejected', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '502': {description: The Git host did not answer, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
+  /api/workspaces/{workspaceID}/build-lines/{lineID}/runs:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+      - {name: lineID, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: startBuildRun
+      description: Queues a run for an open issue. It starts when the line has room.
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StartBuildRunRequest'}
+      responses:
+        '202':
+          description: Run queued
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BuildRun'}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Insufficient permissions, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '409': {description: 'The line is not ready, the issue is closed, or it already has an unfinished run', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '502': {description: The Git host did not answer, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
+  /api/workspaces/{workspaceID}/build-runs:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+    get:
+      operationId: listBuildRuns
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: lineId, in: query, required: false, schema: {type: string, format: uuid}}
+        - {name: active, in: query, required: false, schema: {type: boolean}}
+      responses:
+        '200':
+          description: Runs, newest first, at most 200
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BuildRunList'}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
+  /api/workspaces/{workspaceID}/build-runs/{runID}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+      - {name: runID, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: getBuildRun
+      description: Questions, answers and approval comments are included only for people in the chat of the line and for owners and admins.
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Run
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BuildRun'}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
+  /api/workspaces/{workspaceID}/build-runs/{runID}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+      - {name: runID, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: cancelBuildRun
+      security: [{bearerAuth: []}]
+      responses:
+        '204': {description: Run cancelled}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Insufficient permissions, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '409': {description: 'The run is already finished', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
+  /api/workspaces/{workspaceID}/build-runs/{runID}/resume:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+      - {name: runID, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: resumeBuildRun
+      description: Lets a waiting run continue. A run that waits for its budget needs a new budget or removeBudget.
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ResumeBuildRunRequest'}
+      responses:
+        '204': {description: Run continues}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Insufficient permissions, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '409': {description: 'The run does not wait for a person, or waits for an answer or approval', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
+  /api/workspaces/{workspaceID}/build-runs/{runID}/questions/{questionID}/answer:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+      - {name: runID, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: questionID, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: answerBuildRunQuestion
+      description: People of the chat with write access and workspace owners and admins answer. The first answer counts.
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AnswerBuildRunQuestionRequest'}
+      responses:
+        '204': {description: Answer saved}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Insufficient permissions, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '409': {description: 'The question is answered already or belongs to an earlier step', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
+  /api/workspaces/{workspaceID}/build-runs/{runID}/decisions/{decisionID}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceID'
+      - {name: runID, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: decisionID, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: decideBuildRun
+      description: Approves or rejects the current commit of a step. An approval holds for that commit only.
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DecideBuildRunRequest'}
+      responses:
+        '204': {description: Decision saved}
+        '400': {description: Validation error or secret detected, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: Unauthenticated, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: Insufficient permissions, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: Not found or not visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '409': {description: 'The request is decided already or the merge request has a new commit', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+
   /api/workspaces/{workspaceID}/role-templates:
     parameters:
       - $ref: '#/components/parameters/WorkspaceID'
@@ -4449,8 +4698,10 @@ components:
           description: Up to three people or bots who replied most recently, oldest first.
           items: {$ref: '#/components/schemas/ThreadReplySender'}
         threadActivity: {$ref: '#/components/schemas/ThreadActivity'}
-        kind: {type: string, enum: [text, tool, system, card, approval, secret_request, progress, team_status, memory, guardrail, git_changes, knowledge_suggestion]}
+        kind: {type: string, enum: [text, tool, system, card, approval, secret_request, progress, team_status, memory, guardrail, git_changes, knowledge_suggestion, build_card]}
         content: {type: string}
+        buildCard: {$ref: '#/components/schemas/ChatMessageBuildCard'}
+        buildRunId: {type: string, format: uuid, description: The build run that a system line belongs to.}
         attachments:
           type: array
           maxItems: 4
@@ -6486,6 +6737,294 @@ components:
         name: {type: string}
         avatarSeed: {type: string}
         roleAddition: {type: string, description: Text that only this bot adds to the template.}
+    ChatMessageBuildCard:
+      type: object
+      description: A question of a bot or an approval request in a build run. The run page has its current state.
+      required: [runId, type]
+      properties:
+        runId: {type: string, format: uuid}
+        type: {type: string, enum: [question, approval]}
+        questionId: {type: string, format: uuid}
+        decisionId: {type: string, format: uuid}
+    BuildLineGateType:
+      type: string
+      enum: [criteria_complete, merge_request_open, ci_jobs, coverage, diff_size, protected_paths, bot_review, criteria_evidence, human_approval]
+    BuildLineGate:
+      type: object
+      description: A check that bot.Box evaluates. ci_jobs needs jobs, coverage needs minPercent, diff_size needs maxLines, protected_paths needs paths. The other types have no settings.
+      required: [type]
+      properties:
+        type: {$ref: '#/components/schemas/BuildLineGateType'}
+        jobs: {type: array, maxItems: 20, items: {type: string, maxLength: 200}}
+        paths: {type: array, maxItems: 20, items: {type: string, maxLength: 200}}
+        minPercent: {type: integer, minimum: 1, maximum: 100}
+        maxLines: {type: integer, minimum: 1, maximum: 100000}
+    BuildLineStep:
+      type: object
+      required: [key, name, kind, instructions, gates, onFail, maxAttempts]
+      properties:
+        key: {type: string, pattern: '^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$'}
+        name: {type: string, minLength: 1, maxLength: 80}
+        kind: {type: string, enum: [bot, merge], description: 'A merge is the last step, is done by bot.Box and always needs human_approval.'}
+        role: {type: string, description: Key of the role whose next free bot does the step. Absent for a merge.}
+        instructions: {type: string, maxLength: 4000}
+        gates: {type: array, items: {$ref: '#/components/schemas/BuildLineGate'}}
+        onFail: {type: string, description: Key of this or an earlier bot step that gets the reason when a gate fails.}
+        maxAttempts: {type: integer, minimum: 1, maximum: 10}
+        split: {type: boolean, description: 'The lead bot splits the step into parts that bots of the role build in parallel, then merges them. Not for review or merge steps.'}
+    BuildLineRoleInput:
+      type: object
+      required: [key, name, botIds]
+      properties:
+        key: {type: string, pattern: '^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$'}
+        name: {type: string, minLength: 1, maxLength: 80}
+        botIds: {type: array, minItems: 1, maxItems: 30, items: {type: string, format: uuid}}
+    BuildLineBot:
+      type: object
+      required: [id, name, avatarSeed]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        avatarSeed: {type: string}
+    BuildLineRole:
+      type: object
+      required: [key, name, bots]
+      properties:
+        key: {type: string}
+        name: {type: string}
+        bots: {type: array, description: Empty after the last bot of the role was deleted., items: {$ref: '#/components/schemas/BuildLineBot'}}
+    BuildLine:
+      type: object
+      required: [id, name, gitProvider, gitOrigin, projectPath, conversationId, runTimeLimitMinutes, maxParallelRuns, version, ready, roles, steps, updatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        gitProvider: {type: string, enum: [gitlab, github, gitea]}
+        gitOrigin: {type: string}
+        gitTokenSecretId: {type: string, format: uuid, description: Absent until an owner or admin connects a token.}
+        projectPath: {type: string}
+        conversationId: {type: string, format: uuid, description: Group chat of the line. Only its members can read it.}
+        leadBotId: {type: string, format: uuid, description: Absent after the lead was deleted.}
+        createdByUserId: {type: string, format: uuid, description: Absent after the account was deleted.}
+        runBudgetMicros: {type: integer, format: int64}
+        runTimeLimitMinutes: {type: integer, format: int32}
+        maxParallelRuns: {type: integer, format: int32}
+        autoLabel: {type: string, description: Label that starts runs by itself.}
+        version: {type: integer, format: int32}
+        ready: {type: boolean, description: False when a role has no bot, the line has no lead, or no access token is connected.}
+        roles: {type: array, items: {$ref: '#/components/schemas/BuildLineRole'}}
+        steps: {type: array, items: {$ref: '#/components/schemas/BuildLineStep'}}
+        updatedAt: {type: string, format: date-time}
+    BuildLineList:
+      type: object
+      required: [lines]
+      properties:
+        lines: {type: array, items: {$ref: '#/components/schemas/BuildLine'}}
+    CreateBuildLineRequest:
+      type: object
+      required: [name, gitProvider, gitOrigin, projectPath, leadBotId, runTimeLimitMinutes, maxParallelRuns, roles, steps]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 80}
+        gitProvider: {type: string, enum: [gitlab, github, gitea]}
+        gitOrigin: {type: string, description: 'https://gitlab.com:443 or a registered GitLab origin, https://github.com:443, or a registered Gitea origin.'}
+        gitTokenSecretId: {type: string, format: uuid, description: 'Workspace secret for the API host that bot.Box uses to read checks and to merge. Only owners and admins can set or change it.'}
+        projectPath: {type: string, maxLength: 255, example: odoo/addons}
+        leadBotId: {type: string, format: uuid, description: A bot of the line that answers in the chat when nobody is mentioned.}
+        runBudgetMicros: {type: integer, format: int64, minimum: 1, maximum: 1000000000000, description: Spend limit of one run in microdollars. Absent means no limit.}
+        runTimeLimitMinutes: {type: integer, format: int32, minimum: 10, maximum: 10080}
+        maxParallelRuns: {type: integer, format: int32, minimum: 1, maximum: 20}
+        autoLabel: {type: string, minLength: 1, maxLength: 100, description: Open issues with this label start runs by themselves. Absent turns it off.}
+        roles: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/BuildLineRoleInput'}}
+        steps: {type: array, minItems: 1, maxItems: 12, items: {$ref: '#/components/schemas/BuildLineStep'}}
+        memberUserIds: {type: array, maxItems: 19, description: People who join the chat besides the caller., items: {type: string, format: uuid}}
+    UpdateBuildLineRequest:
+      type: object
+      required: [version, name, gitProvider, gitOrigin, projectPath, leadBotId, runTimeLimitMinutes, maxParallelRuns, roles, steps]
+      properties:
+        version: {type: integer, format: int32, minimum: 1, description: Version that the caller edited.}
+        name: {type: string, minLength: 1, maxLength: 80}
+        gitProvider: {type: string, enum: [gitlab, github, gitea]}
+        gitOrigin: {type: string, description: 'https://gitlab.com:443 or a registered GitLab origin, https://github.com:443, or a registered Gitea origin.'}
+        gitTokenSecretId: {type: string, format: uuid, description: 'Workspace secret for the API host that bot.Box uses to read checks and to merge. Only owners and admins can set or change it.'}
+        projectPath: {type: string, maxLength: 255, example: odoo/addons}
+        leadBotId: {type: string, format: uuid, description: A bot of the line that answers in the chat when nobody is mentioned.}
+        runBudgetMicros: {type: integer, format: int64, minimum: 1, maximum: 1000000000000, description: Spend limit of one run in microdollars. Absent means no limit.}
+        runTimeLimitMinutes: {type: integer, format: int32, minimum: 10, maximum: 10080}
+        maxParallelRuns: {type: integer, format: int32, minimum: 1, maximum: 20}
+        autoLabel: {type: string, minLength: 1, maxLength: 100, description: Open issues with this label start runs by themselves. Absent turns it off.}
+        roles: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/BuildLineRoleInput'}}
+        steps: {type: array, minItems: 1, maxItems: 12, items: {$ref: '#/components/schemas/BuildLineStep'}}
+    GitIssue:
+      type: object
+      required: [number, title, url, labels]
+      properties:
+        number: {type: integer}
+        title: {type: string}
+        url: {type: string}
+        labels: {type: array, items: {type: string}}
+    GitIssueList:
+      type: object
+      required: [issues]
+      properties:
+        issues: {type: array, items: {$ref: '#/components/schemas/GitIssue'}}
+    StartBuildRunRequest:
+      type: object
+      required: [issueNumber]
+      properties:
+        issueNumber: {type: integer, minimum: 1}
+    ResumeBuildRunRequest:
+      type: object
+      properties:
+        budgetMicros: {type: integer, format: int64, minimum: 1, maximum: 1000000000000, description: New run budget. Must be above the spend.}
+        removeBudget: {type: boolean}
+    AnswerBuildRunQuestionRequest:
+      type: object
+      required: [answer]
+      properties:
+        answer: {type: string, minLength: 1, maxLength: 2000}
+    DecideBuildRunRequest:
+      type: object
+      required: [approve]
+      properties:
+        approve: {type: boolean}
+        comment: {type: string, maxLength: 2000}
+    BuildRunStatus:
+      type: string
+      enum: [queued, running, waiting, succeeded, failed, cancelled]
+    BuildRunWaitReason:
+      type: string
+      enum: [question, approval, attempts, budget, time, turn_failed, no_bot, git_host]
+    BuildRunSummary:
+      type: object
+      required: [id, lineId, lineName, issueNumber, issueTitle, issueUrl, status, stepKey, stepName, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        lineId: {type: string, format: uuid}
+        lineName: {type: string}
+        issueNumber: {type: integer}
+        issueTitle: {type: string}
+        issueUrl: {type: string}
+        status: {$ref: '#/components/schemas/BuildRunStatus'}
+        waitReason: {$ref: '#/components/schemas/BuildRunWaitReason'}
+        stepKey: {type: string, description: Empty while queued.}
+        stepName: {type: string}
+        createdAt: {type: string, format: date-time}
+        finishedAt: {type: string, format: date-time}
+    BuildRunList:
+      type: object
+      required: [runs]
+      properties:
+        runs: {type: array, items: {$ref: '#/components/schemas/BuildRunSummary'}}
+    BuildRunStepView:
+      type: object
+      required: [key, name, kind, state, failures, maxAttempts]
+      properties:
+        key: {type: string}
+        name: {type: string}
+        kind: {type: string, enum: [bot, merge]}
+        roleName: {type: string}
+        state: {type: string, enum: [done, current, pending]}
+        failures: {type: integer, description: Failed checks of this step in the run.}
+        maxAttempts: {type: integer}
+    BuildRunGateView:
+      type: object
+      required: [step, type, status, detail, checkedAt]
+      properties:
+        step: {type: string}
+        type: {$ref: '#/components/schemas/BuildLineGateType'}
+        status: {type: string, enum: [pending, passed, failed, error]}
+        detail: {type: string}
+        sha: {type: string}
+        checkedAt: {type: string, format: date-time}
+    BuildRunQuestion:
+      type: object
+      required: [id, botId, botName, open, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        botId: {type: string, format: uuid}
+        botName: {type: string}
+        open: {type: boolean}
+        question: {type: string, description: Absent for people outside the chat.}
+        options: {type: array, items: {type: string}}
+        answer: {type: string}
+        answeredByName: {type: string}
+        createdAt: {type: string, format: date-time}
+    BuildRunDecision:
+      type: object
+      required: [id, status, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        status: {type: string, enum: [pending, approved, rejected, expired]}
+        sha: {type: string}
+        comment: {type: string, description: Absent for people outside the chat.}
+        decidedByName: {type: string}
+        createdAt: {type: string, format: date-time}
+    BuildRunEvent:
+      type: object
+      required: [actor, text, createdAt]
+      properties:
+        actor: {type: string}
+        text: {type: string}
+        createdAt: {type: string, format: date-time}
+    BuildRunBot:
+      type: object
+      required: [id, name, avatarSeed, role, working]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        avatarSeed: {type: string}
+        role: {type: string}
+        working: {type: boolean}
+    BuildRunPart:
+      type: object
+      required: [title, branch, state]
+      properties:
+        title: {type: string}
+        branch: {type: string}
+        botName: {type: string}
+        state: {type: string, enum: [done, working, waiting]}
+    BuildRunResult:
+      type: object
+      required: [botId, kind, summary, createdAt]
+      properties:
+        step: {type: string}
+        botId: {type: string, format: uuid}
+        kind: {type: string, description: 'result or review'}
+        summary: {type: string}
+        mergeRequest: {type: integer}
+        acceptanceCriteria: {type: array, items: {type: string}}
+        testPlan: {type: string}
+        verdict: {type: string}
+        commitSha: {type: string}
+        createdAt: {type: string, format: date-time}
+    BuildRun:
+      allOf:
+        - $ref: '#/components/schemas/BuildRunSummary'
+        - type: object
+          required: [conversationId, steps, gates, questions, decisions, events, bots, results, parts, spentMicros, canManage, canDecide]
+          properties:
+            conversationId: {type: string, format: uuid}
+            mergeRequest: {type: integer}
+            mergeRequestUrl: {type: string}
+            branch: {type: string}
+            headSha: {type: string}
+            feedback: {type: string, description: Reason of the last failed check.}
+            errorCode: {type: string}
+            budgetMicros: {type: integer, format: int64}
+            spentMicros: {type: integer, format: int64}
+            timeLimitMinutes: {type: integer}
+            startedAt: {type: string, format: date-time}
+            deadlineAt: {type: string, format: date-time}
+            steps: {type: array, items: {$ref: '#/components/schemas/BuildRunStepView'}}
+            gates: {type: array, items: {$ref: '#/components/schemas/BuildRunGateView'}}
+            questions: {type: array, items: {$ref: '#/components/schemas/BuildRunQuestion'}}
+            decisions: {type: array, items: {$ref: '#/components/schemas/BuildRunDecision'}}
+            events: {type: array, items: {$ref: '#/components/schemas/BuildRunEvent'}}
+            bots: {type: array, items: {$ref: '#/components/schemas/BuildRunBot'}}
+            results: {type: array, items: {$ref: '#/components/schemas/BuildRunResult'}}
+            parts: {type: array, description: Parts of the current step when the lead split it., items: {$ref: '#/components/schemas/BuildRunPart'}}
+            canManage: {type: boolean, description: The caller may cancel and resume.}
+            canDecide: {type: boolean, description: The caller may answer and approve.}
     RoleTemplate:
       type: object
       required: [id, name, content, version, updatedAt, bots]

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/dunkeltech/botbox/backend/internal/buildruns"
 	"io"
 	"log/slog"
 	"net/http"
@@ -90,6 +91,7 @@ type harnessOpts struct {
 	decorateCompute           func(*compute.MemoryDriver) compute.Driver
 	llmEndpointClient         *http.Client
 	llmEndpointLoopbackAlias  string
+	buildHosts                buildruns.HostFactory
 }
 
 func newTestHarness(t *testing.T, existingPool *pgxpool.Pool, opts harnessOpts) *testHarness {
@@ -197,6 +199,7 @@ func newTestHarness(t *testing.T, existingPool *pgxpool.Pool, opts harnessOpts) 
 		Now:                       clock.Now,
 		LLMEndpointClient:         opts.llmEndpointClient,
 		LLMEndpointLoopbackAlias:  opts.llmEndpointLoopbackAlias,
+		BuildHosts:                opts.buildHosts,
 	})
 
 	return &testHarness{

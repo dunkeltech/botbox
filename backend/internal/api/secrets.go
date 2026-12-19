@@ -1387,6 +1387,9 @@ func NewBotEgressProxyHandler(deps BotEgressProxyDeps) (*mitmproxy.Handler, erro
 		GitPushGate: func(ctx context.Context, push mitmproxy.GitPush) (mitmproxy.GitPushDecision, error) {
 			return approvals.GatePush(ctx, deps.Pool, deps.WorkspaceID, deps.BotID, push, deps.Notify)
 		},
+		MergeGate: func(ctx context.Context) (bool, error) {
+			return queries.BotInBuildLine(ctx, db.BotInBuildLineParams{WorkspaceID: wsPG, BotID: botPG})
+		},
 		DynamicPolicy: func(ctx context.Context) (mitmproxy.PolicySnapshot, error) {
 			snap := mitmproxy.PolicySnapshot{
 				Policy: mitmproxy.PolicyAllowlist,

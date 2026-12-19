@@ -209,7 +209,7 @@ func statusThroughTeamMCP(tools groups.TeamTools, ws, bot, turn uuid.UUID, peer 
 	params := map[string]any{"name": groups.TeamStatusTool, "arguments": map[string]string{"turn_id": turn.String(), "bot": peer}}
 	request, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params})
 	recorder := httptest.NewRecorder()
-	mcpproxy.TeamHandler(tools, ws, bot).ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/team-mcp", strings.NewReader(string(request))))
+	mcpproxy.TeamHandler(tools, nil, ws, bot).ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/team-mcp", strings.NewReader(string(request))))
 	var response struct {
 		Result struct {
 			IsError bool

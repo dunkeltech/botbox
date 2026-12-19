@@ -137,6 +137,10 @@ func (r *FunctionRunner) Send(ctx context.Context, message db.Message) error {
 	return runCtx.Err()
 }
 
+// BuildRunSource marks the system message that starts a build run step
+// (ADR-0070).
+const BuildRunSource = "build_run"
+
 func canTriggerTurn(message db.Message) bool {
 	switch message.SenderType {
 	case "user", "bot":
@@ -146,7 +150,7 @@ func canTriggerTurn(message db.Message) bool {
 		var metadata struct {
 			Source string `json:"source"`
 		}
-		return message.Kind == "text" && json.Unmarshal(message.Metadata, &metadata) == nil && metadata.Source == handbackSource
+		return message.Kind == "text" && json.Unmarshal(message.Metadata, &metadata) == nil && (metadata.Source == handbackSource || metadata.Source == BuildRunSource)
 	default:
 		return false
 	}

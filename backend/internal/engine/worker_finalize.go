@@ -14,6 +14,7 @@ import (
 	"github.com/dunkeltech/botbox/backend/internal/compute"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/gitdiff"
+	"github.com/dunkeltech/botbox/backend/internal/notify"
 	"github.com/dunkeltech/botbox/backend/internal/orchestrator"
 	"github.com/dunkeltech/botbox/backend/internal/secretrequests"
 	"github.com/dunkeltech/botbox/backend/internal/secrets/llmproxy"
@@ -107,7 +108,11 @@ func (w *Worker) finalizeTurn(ctx context.Context, q *db.Queries, events *turnEv
 	if err := secretrequests.CancelForTurnWithBroker(finalCtx, w.Pool, w.AuthBroker, uuidID(turn.WorkspaceID), uuidID(turn.ID)); err != nil {
 		return err
 	}
-	if kind == "group" && events.session.ThreadRootID == uuid.Nil && reply.ID.Valid && outcome.status == "completed" {
+	if kind == "group" && events.session.RunID != uuid.Nil && reply.ID.Valid && outcome.status == "completed" {
+		if err := w.routeRunReply(finalCtx, turn, reply); err != nil {
+			return err
+		}
+	} else if kind == "group" && events.session.ThreadRootID == uuid.Nil && reply.ID.Valid && outcome.status == "completed" {
 		if err := w.routeGroupReply(finalCtx, turn, reply, events.text.String(), inputReply); err != nil {
 			return err
 		}
@@ -129,6 +134,37 @@ func (w *Worker) finalizeTurn(ctx context.Context, q *db.Queries, events *turnEv
 		AsOf:        pgtype.Timestamptz{Time: w.now(), Valid: true},
 	})
 	return events.publish(finalCtx, *events.session, Event{Kind: EventKindStatus, Status: "idle"})
+}
+
+// routeRunReply finishes a build run step. The run engine decides what comes
+// next, so mentions in the reply notify people but never queue another bot.
+func (w *Worker) routeRunReply(ctx context.Context, turn db.BotTurn, reply db.Message) error {
+	tx, err := w.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := db.New(tx)
+	if _, err = q.GetGroupForUpdate(ctx, db.GetGroupForUpdateParams{WorkspaceID: turn.WorkspaceID, ID: turn.ConversationID}); err != nil {
+		return err
+	}
+	if _, err = q.LockRunningBotTurnForFinalization(ctx, db.LockRunningBotTurnForFinalizationParams{WorkspaceID: turn.WorkspaceID, ID: turn.ID}); errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	ids, err := notify.HumanMentions(ctx, q, turn.WorkspaceID, turn.ConversationID, reply.ID, reply.Content)
+	if err != nil {
+		return err
+	}
+	if err = q.FinishRunningBotTurn(ctx, db.FinishRunningBotTurnParams{WorkspaceID: turn.WorkspaceID, ID: turn.ID, Status: "completed"}); err != nil {
+		return err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return err
+	}
+	w.Signal.Send(ctx, uuidID(turn.WorkspaceID), uuidID(turn.ConversationID), ids)
+	return nil
 }
 
 // visibleReply prepares stored chat text without exposing group routing instructions.

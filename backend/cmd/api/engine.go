@@ -119,7 +119,16 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 	external := ""
 	// A fresh CLI session keeps the main chat's opaque history out of the
 	// thread. A summary run never resumes a session (ADR-0062).
-	if s.ThreadRootID == uuid.Nil && summary == nil {
+	if s.RunID != uuid.Nil {
+		// A build run keeps one session per bot and run, apart from the chat's
+		// session, so two issues never share context (ADR-0070).
+		saved, err := q.GetBuildRunSession(ctx, db.GetBuildRunSessionParams{WorkspaceID: ws, RunID: pgtype.UUID{Bytes: s.RunID, Valid: true}, BotID: bot})
+		if err == nil && saved.Runner == cli {
+			external = saved.ExternalSessionID
+		} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+	} else if s.ThreadRootID == uuid.Nil && summary == nil {
 		saved, err := q.GetBotSession(ctx, db.GetBotSessionParams{WorkspaceID: ws, BotID: bot, ConversationID: conv})
 		if err == nil && saved.Runner == cli {
 			external = saved.ExternalSessionID
@@ -246,6 +255,14 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 		}
 	}
 	runErr := run(ctx, compute.EnvID(env.EnvID), cli, prompt, external, model, func(event engine.Event) error {
+		if event.SessionID != "" && s.RunID != uuid.Nil {
+			if err := q.UpsertBuildRunSession(ctx, db.UpsertBuildRunSessionParams{
+				WorkspaceID: ws, RunID: pgtype.UUID{Bytes: s.RunID, Valid: true}, BotID: bot, Runner: cli, ExternalSessionID: event.SessionID,
+			}); err != nil {
+				return err
+			}
+			return emit(event)
+		}
 		// A summary run keeps the saved session of the chat untouched.
 		if event.SessionID != "" && s.ThreadRootID == uuid.Nil && summary == nil {
 			if err := q.UpsertBotSession(ctx, db.UpsertBotSessionParams{

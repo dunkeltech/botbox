@@ -103,6 +103,9 @@ func chatMessage(m db.Message) apigen.ChatMessage {
 	if m.Kind == "tool" && len(m.Metadata) > 0 {
 		out.Tool = parseToolCallMeta(m.Metadata)
 	}
+	if (m.Kind == "build_card" || m.SenderType == "system") && len(m.Metadata) > 0 {
+		out.BuildCard, out.BuildRunId = parseBuildMeta(m.Kind, m.Metadata)
+	}
 	if m.Kind == "memory" && len(m.Metadata) > 0 {
 		var card memory.ChatMemoryMetadata
 		if json.Unmarshal(m.Metadata, &card) == nil && card.MemoryID != uuid.Nil && apigen.BotMemoryMode(card.Mode).Valid() {

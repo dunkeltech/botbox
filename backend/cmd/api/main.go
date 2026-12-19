@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dunkeltech/botbox/backend/internal/buildruns"
 	"log/slog"
 	"net/http"
 	"os"
@@ -279,7 +280,20 @@ func run(logger *slog.Logger) error {
 				}
 				return queue.PublishConversation(eventCtx, session.WorkspaceID, session.ConversationID, data)
 			}
+			runs := &buildruns.Engine{Pool: pool, Ring: keyRing, Queue: queue, Signal: worker.Signal, Logger: logger}
+			worker.BuildTools = buildruns.Tools{Pool: pool, Ring: keyRing, Signal: worker.Signal}
+			worker.RunTurnDone = func(_ context.Context, ws, run uuid.UUID) { runs.Kick(ws, run) }
+			cfg.BuildRuns = runs
 			close(ready)
+			runCtx, stopRuns := context.WithCancel(ctx)
+			runsDone := make(chan struct{})
+			defer func() { stopRuns(); <-runsDone }()
+			go func() {
+				defer close(runsDone)
+				// Gates poll the Git host. 15 seconds keeps a run responsive
+				// without many calls per run (ADR-0070).
+				runs.Loop(runCtx, 15*time.Second)
+			}()
 			inputCtx, stopInput := context.WithCancel(ctx)
 			inputDone := make(chan struct{})
 			defer func() { stopInput(); <-inputDone }()

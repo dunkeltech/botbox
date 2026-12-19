@@ -31,9 +31,13 @@ type knowledgeHarness struct {
 	group                                uuid.UUID
 }
 
-func newKnowledgeHarness(t *testing.T) *knowledgeHarness {
+func newKnowledgeHarness(t *testing.T, opts ...harnessOpts) *knowledgeHarness {
 	t.Helper()
-	h := newTestHarness(t, nil, harnessOpts{turnQueue: &fakeTurnQueue{}})
+	opt := harnessOpts{turnQueue: &fakeTurnQueue{}}
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
+	h := newTestHarness(t, nil, opt)
 	const pw = "CorrectHorse123!" // #nosec G101 -- synthetic fixture value
 	owner, _ := h.completeSetup("k-owner@example.com", pw, "Olga", "Knowledge", "knowledge")
 	k := &knowledgeHarness{testHarness: h, ws: owner.ActiveWorkspace.Id, owner: owner.AccessToken}

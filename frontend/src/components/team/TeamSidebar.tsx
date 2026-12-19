@@ -61,6 +61,8 @@ export interface TeamSidebarProps {
   onSelectDm?: (botId: string) => void;
   onSelectActivity?: () => void;
   onNewGroup?: () => void;
+  /** Chats that belong to a build line. They are listed apart. */
+  buildLineChatIds?: ReadonlySet<string>;
 }
 
 /**
@@ -85,6 +87,7 @@ export function TeamSidebar({
   onSelectDm,
   onSelectActivity,
   onNewGroup,
+  buildLineChatIds,
 }: TeamSidebarProps) {
   const t = useTranslations('team');
   const tFleet = useTranslations('fleet');
@@ -96,6 +99,55 @@ export function TeamSidebar({
         ? 'bg-green-600 font-black text-paper'
         : 'font-bold text-on-dark hover:bg-dark hover:text-paper'
     }`;
+
+  // The chats of build lines get their own section (ADR-0070).
+  const lineGroups = groups.filter((group) => buildLineChatIds?.has(group.id));
+  const chatGroups = groups.filter((group) => !buildLineChatIds?.has(group.id));
+  const groupRow = (group: Group) => {
+    const active = selection.type === 'group' && selection.id === group.id;
+    if (!onSelectGroup) {
+      return (
+        <Link
+          key={group.id}
+          href={`/team?group=${encodeURIComponent(group.id)}`}
+          onClick={() => onCloseMobile?.()}
+          className={sideButton(active)}
+        >
+          <span aria-hidden="true" className="w-4 text-center font-black">
+            #
+          </span>
+          <span className="min-w-0 flex-1 truncate">{group.name}</span>
+          {group.unread > 0 ? (
+            <span className="rounded-pill bg-green-light px-2 py-0.5 text-[12px] font-black text-terminal">
+              {t('unread', { count: Number(group.unread) })}
+            </span>
+          ) : null}
+        </Link>
+      );
+    }
+    return (
+      <button
+        key={group.id}
+        type="button"
+        aria-current={active ? 'true' : undefined}
+        onClick={() => {
+          onSelectGroup(group.id);
+          onCloseMobile?.();
+        }}
+        className={sideButton(active)}
+      >
+        <span aria-hidden="true" className="w-4 text-center font-black">
+          #
+        </span>
+        <span className="min-w-0 flex-1 truncate">{group.name}</span>
+        {group.unread > 0 ? (
+          <span className="rounded-pill bg-green-light px-2 py-0.5 text-[12px] font-black text-terminal">
+            {t('unread', { count: Number(group.unread) })}
+          </span>
+        ) : null}
+      </button>
+    );
+  };
 
   const content = (
     <nav
@@ -184,56 +236,20 @@ export function TeamSidebar({
         )}
       </div>
 
+      {lineGroups.length > 0 ? (
+        <section className="flex flex-col gap-1">
+          <h2 className="px-2.5 text-[12px] font-bold uppercase tracking-[0.08em] text-on-dark-muted">
+            {t('buildLines')}
+          </h2>
+          {lineGroups.map(groupRow)}
+        </section>
+      ) : null}
+
       <section className="flex flex-col gap-1">
         <h2 className="px-2.5 text-[12px] font-bold uppercase tracking-[0.08em] text-on-dark-muted">
           {t('groups')}
         </h2>
-        {groups.map((group) => {
-          const active =
-            selection.type === 'group' && selection.id === group.id;
-          if (!onSelectGroup) {
-            return (
-              <Link
-                key={group.id}
-                href={`/team?group=${encodeURIComponent(group.id)}`}
-                onClick={() => onCloseMobile?.()}
-                className={sideButton(active)}
-              >
-                <span aria-hidden="true" className="w-4 text-center font-black">
-                  #
-                </span>
-                <span className="min-w-0 flex-1 truncate">{group.name}</span>
-                {group.unread > 0 ? (
-                  <span className="rounded-pill bg-green-light px-2 py-0.5 text-[12px] font-black text-terminal">
-                    {t('unread', { count: Number(group.unread) })}
-                  </span>
-                ) : null}
-              </Link>
-            );
-          }
-          return (
-            <button
-              key={group.id}
-              type="button"
-              aria-current={active ? 'true' : undefined}
-              onClick={() => {
-                onSelectGroup(group.id);
-                onCloseMobile?.();
-              }}
-              className={sideButton(active)}
-            >
-              <span aria-hidden="true" className="w-4 text-center font-black">
-                #
-              </span>
-              <span className="min-w-0 flex-1 truncate">{group.name}</span>
-              {group.unread > 0 ? (
-                <span className="rounded-pill bg-green-light px-2 py-0.5 text-[12px] font-black text-terminal">
-                  {t('unread', { count: Number(group.unread) })}
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
+        {chatGroups.map(groupRow)}
         {canChange && onNewGroup ? (
           <button
             type="button"

@@ -52,6 +52,11 @@ Roles apply within a single workspace. This table covers common operations.
 | Manage workspace secrets, budgets, GitLab and Gitea instances, MCP servers, LLM endpoints and AI gateways, and guardrails | Yes | Yes | No | No |
 | Create, change, and delete role templates | Yes | Yes | No | No |
 | Assign a role template to a bot | Any bot | Any bot | Own bots | No |
+| Read build lines | Yes | Yes | Yes | Yes |
+| Create, change and delete build lines | Any line | Any line | Own lines, with own bots | No |
+| Connect the access token of a build line | Yes | Yes | No | No |
+| Start, cancel and resume build runs | Any line | Any line | Own lines | No |
+| Answer questions and approve gates of a build run | Yes | Yes | In the line's chat | No |
 | Manage inter-sandbox HTTP grants and decide sandbox access requests | Yes | Yes | No | No |
 | Read and search workspace knowledge | Yes | Yes | Yes | Yes |
 | Write workspace knowledge and decide suggestions from bots | Yes | Yes | `on_demand` entries | No |
@@ -89,6 +94,19 @@ Roles apply within a single workspace. This table covers common operations.
   templates**. Everyone in the workspace can read them. A bot with a template
   follows its changes from the next turn and can add its own text. See
   [ADR-0069](adr/0069-role-templates.md).
+- A build line describes how bots turn an issue into a merge request: the
+  repository on GitLab, GitHub or Gitea, the bots with their roles, the steps
+  and the quality gates. Every line has a group chat. Owners and admins change
+  all lines, members the ones they created, and only with bots they manage.
+  bot.Box reads checks and merges with a workspace secret that only owners and
+  admins connect; bots never get it, and the egress proxy refuses merge calls
+  of bots in a line. A run takes one issue through the line. bot.Box starts
+  each step, checks the gates for the current commit and merges after a person
+  approves. A chat message never passes a gate. The lead bot can split a step
+  into parts that several bots build in parallel. A line can pick up open issues
+  with a chosen label by itself. Questions and approvals of a run are visible to
+  the people of the chat and to owners and admins. See
+  [ADR-0070](adr/0070-build-lines.md).
 - People can describe their role and responsibilities under **Workspace
   settings → Members & access**. Bots in that person's group chats see the
   description and can hand a task to them with an `@mention`. See

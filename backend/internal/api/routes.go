@@ -3,6 +3,7 @@
 package api
 
 import (
+	"github.com/dunkeltech/botbox/backend/internal/buildruns"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -26,6 +27,7 @@ import (
 )
 
 type server struct {
+	buildRuns                 *buildruns.Engine
 	chatRL                    *auth.RateLimiter
 	chatEvents                ChatEvents
 	turnQueue                 TurnQueue
@@ -165,7 +167,7 @@ func newServer(cfg Config, logger *slog.Logger) *server {
 	if llmEndpointClient == nil {
 		llmEndpointClient = llmendpoints.NewHTTPClient(nil, nil, llmEndpointModelsTimeout, llmEndpointModelsTimeout)
 	}
-	return &server{
+	srv := &server{
 		chatRL:                    chatRL,
 		chatEvents:                cfg.ChatEvents,
 		turnQueue:                 cfg.TurnQueue,
@@ -203,6 +205,11 @@ func newServer(cfg Config, logger *slog.Logger) *server {
 		sandboxRevoker:            sandboxRevoker,
 		now:                       now,
 	}
+	srv.buildRuns = cfg.BuildRuns
+	if srv.buildRuns == nil {
+		srv.buildRuns = &buildruns.Engine{Pool: cfg.Pool, Ring: keyRing, Queue: cfg.TurnQueue, Hosts: cfg.BuildHosts, Signal: srv.signalConversation, Now: now, Logger: logger}
+	}
+	return srv
 }
 
 func (s *server) mountRoutes(r chi.Router) {
@@ -377,6 +384,20 @@ func (s *server) mountRoutes(r chi.Router) {
 			r.Get("/bots/{botID}/mcp", s.handleGetBotMCP)
 			r.Put("/bots/{botID}/mcp/{serverID}", s.handleUpdateBotMCPServer)
 			r.Get("/bots/{botID}/mcp/logs", s.handleListBotMCPLogs)
+
+			r.Get("/build-lines", s.handleListBuildLines)
+			r.Post("/build-lines", s.handleCreateBuildLine)
+			r.Get("/build-lines/{lineID}", s.handleGetBuildLine)
+			r.Get("/build-lines/{lineID}/issues", s.handleListBuildLineIssues)
+			r.Post("/build-lines/{lineID}/runs", s.handleStartBuildRun)
+			r.Get("/build-runs", s.handleListBuildRuns)
+			r.Get("/build-runs/{runID}", s.handleGetBuildRun)
+			r.Post("/build-runs/{runID}/cancel", s.handleCancelBuildRun)
+			r.Post("/build-runs/{runID}/resume", s.handleResumeBuildRun)
+			r.Post("/build-runs/{runID}/questions/{questionID}/answer", s.handleAnswerBuildRunQuestion)
+			r.Post("/build-runs/{runID}/decisions/{decisionID}", s.handleDecideBuildRun)
+			r.Put("/build-lines/{lineID}", s.handleUpdateBuildLine)
+			r.Delete("/build-lines/{lineID}", s.handleDeleteBuildLine)
 
 			r.Get("/role-templates", s.handleListRoleTemplates)
 			r.Post("/role-templates", s.handleCreateRoleTemplate)

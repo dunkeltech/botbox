@@ -79,6 +79,22 @@ export type ErrorTranslationKey =
   | 'knowledgeAlwaysBudgetExceeded'
   | 'knowledgeLimitReached'
   | 'roleTemplateNotFound'
+  | 'buildLineBusy'
+  | 'buildLineLimitReached'
+  | 'buildLineNameTaken'
+  | 'buildLineNotFound'
+  | 'buildLineNotReady'
+  | 'buildLineVersionConflict'
+  | 'buildRunIssueBusy'
+  | 'buildRunIssueClosed'
+  | 'buildRunNotFound'
+  | 'buildRunState'
+  | 'buildSecretRejected'
+  | 'gitHostNotFound'
+  | 'gitHostUnauthorized'
+  | 'gitHostUnavailable'
+  | 'groupBuildLine'
+  | 'groupBuildLineBots'
   | 'roleTemplateSecretRejected'
   | 'roleTemplateNameTaken'
   | 'roleTemplateVersionConflict'
@@ -168,6 +184,23 @@ const ERROR_CODE_TO_KEY: Record<string, ErrorTranslationKey> = {
   'knowledge.always_budget_exceeded': 'knowledgeAlwaysBudgetExceeded',
   'knowledge.limit_reached': 'knowledgeLimitReached',
   'role_template.not_found': 'roleTemplateNotFound',
+  'build_line.not_found': 'buildLineNotFound',
+  'build_line.secret_rejected': 'buildSecretRejected',
+  'build_line.name_taken': 'buildLineNameTaken',
+  'build_line.version_conflict': 'buildLineVersionConflict',
+  'build_line.limit_reached': 'buildLineLimitReached',
+  'build_line.busy': 'buildLineBusy',
+  'build_line.not_ready': 'buildLineNotReady',
+  'build_run.not_found': 'buildRunNotFound',
+  'build_run.secret_rejected': 'buildSecretRejected',
+  'build_run.issue_busy': 'buildRunIssueBusy',
+  'build_run.issue_closed': 'buildRunIssueClosed',
+  'build_run.state': 'buildRunState',
+  'git_host.unauthorized': 'gitHostUnauthorized',
+  'git_host.not_found': 'gitHostNotFound',
+  'git_host.unavailable': 'gitHostUnavailable',
+  'group.build_line': 'groupBuildLine',
+  'group.build_line_bots': 'groupBuildLineBots',
   'role_template.secret_rejected': 'roleTemplateSecretRejected',
   'role_template.name_taken': 'roleTemplateNameTaken',
   'role_template.version_conflict': 'roleTemplateVersionConflict',

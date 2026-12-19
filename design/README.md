@@ -254,6 +254,18 @@ The screens below show the app, which uses the standard select for the template.
 
 ![Bot settings, role from a template](screens/bot-settings-role-template.png)
 
+### Build lines
+
+A draft for lines of bots that turn an issue into a merge request (ADR-0070): the
+setup wizard, a running build, the group chat of a line and the overview. The app
+builds them under `/builds`, `/builds/new`, `/builds/<line>/edit` and
+`/builds/runs/<run>`; the question and approval cards appear in the line's chat.
+There are no PNG exports yet.
+
+The sources are in [`source/build-lines/`](source/build-lines/). The
+[build line canvas](https://claude.ai/artifact/QTTTyED6RoL8AuA3i4bDMS) is clickable
+and stays private until it is shared from the page's **Share** menu.
+
 ### Phone layouts (390 px)
 Mobile layouts at 390 px width for Bot Workspace (compact header, Desktop/Actions/Terminal/Files tabs, takeover banner, 16:10 XFCE viewport with 44 × 44 px `Tap / Pan` touch controls, 2×2 resource/budget grid and sticky composer) and Team Chat (top bar, open `dark-2` slide-over drawer over scrim with channels, Approvals badge, bots and humans, plus sticky composer).
 

@@ -20,6 +20,7 @@ import {
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
+import { useBuildLines } from '@/components/builds/useBuilds';
 import { ChatPanel } from '@/components/chat/ChatPanel';
 import { ContextUsageDrawer } from '@/components/chat/ContextUsageDrawer';
 import { ContextUsagePanel } from '@/components/chat/ContextUsagePanel';
@@ -241,6 +242,14 @@ export function TeamScreen({
     refetchInterval: 10000,
   });
   const groupList = useMemo(() => groups.data ?? [], [groups.data]);
+  const buildLines = useBuildLines(workspaceId);
+  const buildLineChatIds = useMemo(
+    () =>
+      new Set(
+        (buildLines.data?.lines ?? []).map((line) => line.conversationId),
+      ),
+    [buildLines.data],
+  );
   const botList = useMemo(() => bots.data?.bots ?? [], [bots.data?.bots]);
   const humanList = members.data?.members ?? [];
 
@@ -993,6 +1002,7 @@ export function TeamScreen({
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <TeamSidebar
+          buildLineChatIds={buildLineChatIds}
           workspaceName={workspaceName}
           role={role}
           groups={visibleGroups}

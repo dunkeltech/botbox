@@ -365,7 +365,7 @@ func TestPhase6BlockedHostApproval(t *testing.T) {
 		t.Helper()
 		body := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"explain_egress_request","arguments":{"host":%q,"reason":%q,"turn_id":%q}}}`, host, text, turnID)
 		rec := httptest.NewRecorder()
-		mcpproxy.TeamHandler(team, workspaceID, botID).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)))
+		mcpproxy.TeamHandler(team, nil, workspaceID, botID).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)))
 		var reply struct {
 			Result *struct {
 				IsError bool `json:"isError"`

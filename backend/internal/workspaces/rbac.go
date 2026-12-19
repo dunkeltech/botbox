@@ -50,6 +50,11 @@ const (
 	// templates. A change reaches every bot with the template, also bots of
 	// other people, and members manage only their own (ADR-0069).
 	ActionManageRoleTemplates Action = "manage_role_templates"
+	// ActionCreateBuildLine allows creating a build line. Each named bot needs
+	// ActionManageBot as well (ADR-0070).
+	ActionCreateBuildLine Action = "create_build_line"
+	// ActionManageBuildLine allows changing or deleting an existing build line.
+	ActionManageBuildLine Action = "manage_build_line"
 	// ActionViewAuditLog allows reading workspace security and operational audit logs.
 	ActionViewAuditLog Action = "view_audit_log"
 	// ActionManageMembers allows changing or removing workspace memberships.
@@ -87,7 +92,8 @@ func ParseRole(role string) (Role, bool) {
 }
 
 // Can evaluates whether a member with role may perform action on a resource.
-// For bot-scoped mutations, isBotOwner indicates whether the caller created the bot.
+// For mutations of a bot or a build line, isBotOwner indicates whether the caller
+// created it.
 func Can(role Role, action Action, isBotOwner bool) bool {
 	if !ValidRole(string(role)) {
 		return false
@@ -100,9 +106,9 @@ func Can(role Role, action Action, isBotOwner bool) bool {
 		return role == RoleOwner
 	case ActionManageMembers, ActionManageInvitations, ActionManageGitLabInstances, ActionManageGiteaInstances, ActionManageMCPServers, ActionManageLLMEndpoints, ActionManageGuardrails, ActionManageSandboxGrants, ActionManageKnowledge, ActionManageRoleTemplates, ActionViewAuditLog:
 		return role == RoleOwner || role == RoleAdmin
-	case ActionCreateBot, ActionFulfillSecretRequest, ActionWriteKnowledge:
+	case ActionCreateBot, ActionCreateBuildLine, ActionFulfillSecretRequest, ActionWriteKnowledge:
 		return role == RoleOwner || role == RoleAdmin || role == RoleMember
-	case ActionManageBot, ActionManageBotSecrets:
+	case ActionManageBot, ActionManageBotSecrets, ActionManageBuildLine:
 		if role == RoleOwner || role == RoleAdmin {
 			return true
 		}

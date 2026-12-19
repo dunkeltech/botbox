@@ -1694,6 +1694,205 @@ export interface paths {
     patch: operations['updateBotMemory'];
     trace?: never;
   };
+  '/api/workspaces/{workspaceID}/build-lines': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    get: operations['listBuildLines'];
+    put?: never;
+    /** @description Creates a build line and its group chat. The caller must be allowed to manage every named bot and joins the chat. */
+    post: operations['createBuildLine'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/build-lines/{lineID}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        lineID: string;
+      };
+      cookie?: never;
+    };
+    get: operations['getBuildLine'];
+    /** @description Replaces the settings. New bots join the group chat. People are managed in the chat settings. */
+    put: operations['updateBuildLine'];
+    post?: never;
+    /** @description Deletes the build line and its finished runs. Its group chat and its bots stay. */
+    delete: operations['deleteBuildLine'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/build-lines/{lineID}/issues': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        lineID: string;
+      };
+      cookie?: never;
+    };
+    /** @description Open issues of the repository, read with the access token of the line. Needs the right to change the line. */
+    get: operations['listBuildLineIssues'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/build-lines/{lineID}/runs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        lineID: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Queues a run for an open issue. It starts when the line has room. */
+    post: operations['startBuildRun'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/build-runs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    get: operations['listBuildRuns'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/build-runs/{runID}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        runID: string;
+      };
+      cookie?: never;
+    };
+    /** @description Questions, answers and approval comments are included only for people in the chat of the line and for owners and admins. */
+    get: operations['getBuildRun'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/build-runs/{runID}/cancel': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        runID: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['cancelBuildRun'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/build-runs/{runID}/resume': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        runID: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Lets a waiting run continue. A run that waits for its budget needs a new budget or removeBudget. */
+    post: operations['resumeBuildRun'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/build-runs/{runID}/questions/{questionID}/answer': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        runID: string;
+        questionID: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description People of the chat with write access and workspace owners and admins answer. The first answer counts. */
+    post: operations['answerBuildRunQuestion'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/workspaces/{workspaceID}/build-runs/{runID}/decisions/{decisionID}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        runID: string;
+        decisionID: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Approves or rejects the current commit of a step. An approval holds for that commit only. */
+    post: operations['decideBuildRun'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/workspaces/{workspaceID}/role-templates': {
     parameters: {
       query?: never;
@@ -2507,8 +2706,15 @@ export interface components {
         | 'memory'
         | 'guardrail'
         | 'git_changes'
-        | 'knowledge_suggestion';
+        | 'knowledge_suggestion'
+        | 'build_card';
       content: string;
+      buildCard?: components['schemas']['ChatMessageBuildCard'];
+      /**
+       * Format: uuid
+       * @description The build run that a system line belongs to.
+       */
+      buildRunId?: string;
       attachments?: components['schemas']['ChatAttachment'][];
       secretRequest?: components['schemas']['SecretRequestSummary'];
       tool?: components['schemas']['ToolCallMeta'];
@@ -3729,6 +3935,370 @@ export interface components {
       avatarSeed: string;
       /** @description Text that only this bot adds to the template. */
       roleAddition: string;
+    };
+    /** @description A question of a bot or an approval request in a build run. The run page has its current state. */
+    ChatMessageBuildCard: {
+      /** Format: uuid */
+      runId: string;
+      /** @enum {string} */
+      type: 'question' | 'approval';
+      /** Format: uuid */
+      questionId?: string;
+      /** Format: uuid */
+      decisionId?: string;
+    };
+    /** @enum {string} */
+    BuildLineGateType:
+      | 'criteria_complete'
+      | 'merge_request_open'
+      | 'ci_jobs'
+      | 'coverage'
+      | 'diff_size'
+      | 'protected_paths'
+      | 'bot_review'
+      | 'criteria_evidence'
+      | 'human_approval';
+    /** @description A check that bot.Box evaluates. ci_jobs needs jobs, coverage needs minPercent, diff_size needs maxLines, protected_paths needs paths. The other types have no settings. */
+    BuildLineGate: {
+      type: components['schemas']['BuildLineGateType'];
+      jobs?: string[];
+      paths?: string[];
+      minPercent?: number;
+      maxLines?: number;
+    };
+    BuildLineStep: {
+      key: string;
+      name: string;
+      /**
+       * @description A merge is the last step, is done by bot.Box and always needs human_approval.
+       * @enum {string}
+       */
+      kind: 'bot' | 'merge';
+      /** @description Key of the role whose next free bot does the step. Absent for a merge. */
+      role?: string;
+      instructions: string;
+      gates: components['schemas']['BuildLineGate'][];
+      /** @description Key of this or an earlier bot step that gets the reason when a gate fails. */
+      onFail: string;
+      maxAttempts: number;
+      /** @description The lead bot splits the step into parts that bots of the role build in parallel, then merges them. Not for review or merge steps. */
+      split?: boolean;
+    };
+    BuildLineRoleInput: {
+      key: string;
+      name: string;
+      botIds: string[];
+    };
+    BuildLineBot: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      avatarSeed: string;
+    };
+    BuildLineRole: {
+      key: string;
+      name: string;
+      /** @description Empty after the last bot of the role was deleted. */
+      bots: components['schemas']['BuildLineBot'][];
+    };
+    BuildLine: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      /** @enum {string} */
+      gitProvider: 'gitlab' | 'github' | 'gitea';
+      gitOrigin: string;
+      /**
+       * Format: uuid
+       * @description Absent until an owner or admin connects a token.
+       */
+      gitTokenSecretId?: string;
+      projectPath: string;
+      /**
+       * Format: uuid
+       * @description Group chat of the line. Only its members can read it.
+       */
+      conversationId: string;
+      /**
+       * Format: uuid
+       * @description Absent after the lead was deleted.
+       */
+      leadBotId?: string;
+      /**
+       * Format: uuid
+       * @description Absent after the account was deleted.
+       */
+      createdByUserId?: string;
+      /** Format: int64 */
+      runBudgetMicros?: number;
+      /** Format: int32 */
+      runTimeLimitMinutes: number;
+      /** Format: int32 */
+      maxParallelRuns: number;
+      /** @description Label that starts runs by itself. */
+      autoLabel?: string;
+      /** Format: int32 */
+      version: number;
+      /** @description False when a role has no bot */
+      ready: boolean;
+      roles: components['schemas']['BuildLineRole'][];
+      steps: components['schemas']['BuildLineStep'][];
+      /** Format: date-time */
+      updatedAt: string;
+    };
+    BuildLineList: {
+      lines: components['schemas']['BuildLine'][];
+    };
+    CreateBuildLineRequest: {
+      name: string;
+      /** @enum {string} */
+      gitProvider: 'gitlab' | 'github' | 'gitea';
+      /** @description https://gitlab.com:443 or a registered GitLab origin, https://github.com:443, or a registered Gitea origin. */
+      gitOrigin: string;
+      /**
+       * Format: uuid
+       * @description Workspace secret for the API host that bot.Box uses to read checks and to merge. Only owners and admins can set or change it.
+       */
+      gitTokenSecretId?: string;
+      /** @example odoo/addons */
+      projectPath: string;
+      /**
+       * Format: uuid
+       * @description A bot of the line that answers in the chat when nobody is mentioned.
+       */
+      leadBotId: string;
+      /**
+       * Format: int64
+       * @description Spend limit of one run in microdollars. Absent means no limit.
+       */
+      runBudgetMicros?: number;
+      /** Format: int32 */
+      runTimeLimitMinutes: number;
+      /** Format: int32 */
+      maxParallelRuns: number;
+      /** @description Open issues with this label start runs by themselves. Absent turns it off. */
+      autoLabel?: string;
+      roles: components['schemas']['BuildLineRoleInput'][];
+      steps: components['schemas']['BuildLineStep'][];
+      /** @description People who join the chat besides the caller. */
+      memberUserIds?: string[];
+    };
+    UpdateBuildLineRequest: {
+      /**
+       * Format: int32
+       * @description Version that the caller edited.
+       */
+      version: number;
+      name: string;
+      /** @enum {string} */
+      gitProvider: 'gitlab' | 'github' | 'gitea';
+      /** @description https://gitlab.com:443 or a registered GitLab origin, https://github.com:443, or a registered Gitea origin. */
+      gitOrigin: string;
+      /**
+       * Format: uuid
+       * @description Workspace secret for the API host that bot.Box uses to read checks and to merge. Only owners and admins can set or change it.
+       */
+      gitTokenSecretId?: string;
+      /** @example odoo/addons */
+      projectPath: string;
+      /**
+       * Format: uuid
+       * @description A bot of the line that answers in the chat when nobody is mentioned.
+       */
+      leadBotId: string;
+      /**
+       * Format: int64
+       * @description Spend limit of one run in microdollars. Absent means no limit.
+       */
+      runBudgetMicros?: number;
+      /** Format: int32 */
+      runTimeLimitMinutes: number;
+      /** Format: int32 */
+      maxParallelRuns: number;
+      /** @description Open issues with this label start runs by themselves. Absent turns it off. */
+      autoLabel?: string;
+      roles: components['schemas']['BuildLineRoleInput'][];
+      steps: components['schemas']['BuildLineStep'][];
+    };
+    GitIssue: {
+      number: number;
+      title: string;
+      url: string;
+      labels: string[];
+    };
+    GitIssueList: {
+      issues: components['schemas']['GitIssue'][];
+    };
+    StartBuildRunRequest: {
+      issueNumber: number;
+    };
+    ResumeBuildRunRequest: {
+      /**
+       * Format: int64
+       * @description New run budget. Must be above the spend.
+       */
+      budgetMicros?: number;
+      removeBudget?: boolean;
+    };
+    AnswerBuildRunQuestionRequest: {
+      answer: string;
+    };
+    DecideBuildRunRequest: {
+      approve: boolean;
+      comment?: string;
+    };
+    /** @enum {string} */
+    BuildRunStatus:
+      'queued' | 'running' | 'waiting' | 'succeeded' | 'failed' | 'cancelled';
+    /** @enum {string} */
+    BuildRunWaitReason:
+      | 'question'
+      | 'approval'
+      | 'attempts'
+      | 'budget'
+      | 'time'
+      | 'turn_failed'
+      | 'no_bot'
+      | 'git_host';
+    BuildRunSummary: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      lineId: string;
+      lineName: string;
+      issueNumber: number;
+      issueTitle: string;
+      issueUrl: string;
+      status: components['schemas']['BuildRunStatus'];
+      waitReason?: components['schemas']['BuildRunWaitReason'];
+      /** @description Empty while queued. */
+      stepKey: string;
+      stepName: string;
+      /** Format: date-time */
+      createdAt: string;
+      /** Format: date-time */
+      finishedAt?: string;
+    };
+    BuildRunList: {
+      runs: components['schemas']['BuildRunSummary'][];
+    };
+    BuildRunStepView: {
+      key: string;
+      name: string;
+      /** @enum {string} */
+      kind: 'bot' | 'merge';
+      roleName?: string;
+      /** @enum {string} */
+      state: 'done' | 'current' | 'pending';
+      /** @description Failed checks of this step in the run. */
+      failures: number;
+      maxAttempts: number;
+    };
+    BuildRunGateView: {
+      step: string;
+      type: components['schemas']['BuildLineGateType'];
+      /** @enum {string} */
+      status: 'pending' | 'passed' | 'failed' | 'error';
+      detail: string;
+      sha?: string;
+      /** Format: date-time */
+      checkedAt: string;
+    };
+    BuildRunQuestion: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      botId: string;
+      botName: string;
+      open: boolean;
+      /** @description Absent for people outside the chat. */
+      question?: string;
+      options?: string[];
+      answer?: string;
+      answeredByName?: string;
+      /** Format: date-time */
+      createdAt: string;
+    };
+    BuildRunDecision: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      status: 'pending' | 'approved' | 'rejected' | 'expired';
+      sha?: string;
+      /** @description Absent for people outside the chat. */
+      comment?: string;
+      decidedByName?: string;
+      /** Format: date-time */
+      createdAt: string;
+    };
+    BuildRunEvent: {
+      actor: string;
+      text: string;
+      /** Format: date-time */
+      createdAt: string;
+    };
+    BuildRunBot: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      avatarSeed: string;
+      role: string;
+      working: boolean;
+    };
+    BuildRunPart: {
+      title: string;
+      branch: string;
+      botName?: string;
+      /** @enum {string} */
+      state: 'done' | 'working' | 'waiting';
+    };
+    BuildRunResult: {
+      step?: string;
+      /** Format: uuid */
+      botId: string;
+      /** @description result or review */
+      kind: string;
+      summary: string;
+      mergeRequest?: number;
+      acceptanceCriteria?: string[];
+      testPlan?: string;
+      verdict?: string;
+      commitSha?: string;
+      /** Format: date-time */
+      createdAt: string;
+    };
+    BuildRun: components['schemas']['BuildRunSummary'] & {
+      /** Format: uuid */
+      conversationId: string;
+      mergeRequest?: number;
+      mergeRequestUrl?: string;
+      branch?: string;
+      headSha?: string;
+      /** @description Reason of the last failed check. */
+      feedback?: string;
+      errorCode?: string;
+      /** Format: int64 */
+      budgetMicros?: number;
+      /** Format: int64 */
+      spentMicros: number;
+      timeLimitMinutes?: number;
+      /** Format: date-time */
+      startedAt?: string;
+      /** Format: date-time */
+      deadlineAt?: string;
+      steps: components['schemas']['BuildRunStepView'][];
+      gates: components['schemas']['BuildRunGateView'][];
+      questions: components['schemas']['BuildRunQuestion'][];
+      decisions: components['schemas']['BuildRunDecision'][];
+      events: components['schemas']['BuildRunEvent'][];
+      bots: components['schemas']['BuildRunBot'][];
+      results: components['schemas']['BuildRunResult'][];
+      /** @description Parts of the current step when the lead split it. */
+      parts: components['schemas']['BuildRunPart'][];
+      /** @description The caller may cancel and resume. */
+      canManage: boolean;
+      /** @description The caller may answer and approve. */
+      canDecide: boolean;
     };
     RoleTemplate: {
       /** Format: uuid */
@@ -11543,6 +12113,845 @@ export interface operations {
         };
       };
       /** @description Always-in-context budget exceeded */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  listBuildLines: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Build lines of the workspace */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BuildLineList'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  createBuildLine: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CreateBuildLineRequest'];
+      };
+    };
+    responses: {
+      /** @description Build line created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BuildLine'];
+        };
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Name already used, version conflict or limit reached */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  getBuildLine: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        lineID: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Build line */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BuildLine'];
+        };
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  updateBuildLine: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        lineID: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UpdateBuildLineRequest'];
+      };
+    };
+    responses: {
+      /** @description Build line updated */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BuildLine'];
+        };
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Name already used, version conflict or limit reached */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  deleteBuildLine: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        lineID: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Build line deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description The line has unfinished runs */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  listBuildLineIssues: {
+    parameters: {
+      query?: {
+        q?: string;
+      };
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        lineID: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Open issues */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['GitIssueList'];
+        };
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description The line has no access token or the token was rejected */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description The Git host did not answer */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  startBuildRun: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        lineID: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StartBuildRunRequest'];
+      };
+    };
+    responses: {
+      /** @description Run queued */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BuildRun'];
+        };
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description The line is not ready, the issue is closed, or it already has an unfinished run */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description The Git host did not answer */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  listBuildRuns: {
+    parameters: {
+      query?: {
+        lineId?: string;
+        active?: boolean;
+      };
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Runs, newest first, at most 200 */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BuildRunList'];
+        };
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  getBuildRun: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        runID: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Run */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BuildRun'];
+        };
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  cancelBuildRun: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        runID: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Run cancelled */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description The run is already finished */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  resumeBuildRun: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        runID: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ResumeBuildRunRequest'];
+      };
+    };
+    responses: {
+      /** @description Run continues */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description The run does not wait for a person, or waits for an answer or approval */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  answerBuildRunQuestion: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        runID: string;
+        questionID: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AnswerBuildRunQuestionRequest'];
+      };
+    };
+    responses: {
+      /** @description Answer saved */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description The question is answered already or belongs to an earlier step */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+    };
+  };
+  decideBuildRun: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceID: components['parameters']['WorkspaceID'];
+        runID: string;
+        decisionID: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DecideBuildRunRequest'];
+      };
+    };
+    responses: {
+      /** @description Decision saved */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation error or secret detected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Insufficient permissions */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description Not found or not visible to the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorEnvelope'];
+        };
+      };
+      /** @description The request is decided already or the merge request has a new commit */
       409: {
         headers: {
           [name: string]: unknown;
