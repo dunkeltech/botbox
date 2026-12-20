@@ -21,6 +21,11 @@ type ExtraTools interface {
 	Result(text string, err error) string
 }
 
+// maxTeamBodyBytes fits the largest valid build tool call: a review with 50
+// findings is over 1 MiB when a client escapes every character. The team tools
+// limit their own arguments to less.
+const maxTeamBodyBytes = 2 << 20
+
 // TeamHandler exposes coordination tools on the bot's private egress proxy.
 // A turn ID selects work for the pinned identity and never changes that identity.
 func TeamHandler(tools groups.TeamTools, extra ExtraTools, workspaceID, botID uuid.UUID) http.Handler {
@@ -29,7 +34,7 @@ func TeamHandler(tools groups.TeamTools, extra ExtraTools, workspaceID, botID uu
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8192))
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxTeamBodyBytes))
 		if err != nil {
 			writeProxyRPCError(w, http.StatusBadRequest, nil, -32600, "invalid team request body")
 			return
