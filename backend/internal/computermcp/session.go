@@ -40,6 +40,7 @@ type Session struct {
 	check           func(context.Context) error
 	attachChatImage func(context.Context, string, []byte) (chatattachments.StagedAttachment, error)
 	knowledgeTool   func(context.Context, string, json.RawMessage) (string, error)
+	buildTool       func(context.Context, string, json.RawMessage) (string, error)
 	jobs            map[string]*terminalJob
 	order           []string
 }
@@ -57,6 +58,12 @@ func (s *Session) SetAttachChatImage(fn func(context.Context, string, []byte) (c
 // SetKnowledgeTool registers the workspace knowledge tools of this turn.
 func (s *Session) SetKnowledgeTool(fn func(context.Context, string, json.RawMessage) (string, error)) {
 	s.knowledgeTool = fn
+}
+
+// SetBuildTool registers the build run tools of this turn. The returned text
+// must be safe for the model, also when the call fails.
+func (s *Session) SetBuildTool(fn func(context.Context, string, json.RawMessage) (string, error)) {
+	s.buildTool = fn
 }
 
 // Close ends all commands owned by this MCP session.
@@ -97,6 +104,15 @@ func (s *Session) Call(ctx context.Context, name string, raw json.RawMessage) (a
 		// The model gets the reason of a refused call, so it can correct it.
 		text, err := s.knowledgeTool(ctx, name, json.RawMessage(value))
 		result := textResult(knowledge.ToolResult(text, err))
+		result.IsError = err != nil
+		return result, nil
+	case buildArguments:
+		if s.buildTool == nil {
+			return nil, errors.New("build run tools unavailable")
+		}
+		// The model gets the reason of a refused call, so it can correct it.
+		text, err := s.buildTool(ctx, name, json.RawMessage(value))
+		result := textResult(text)
 		result.IsError = err != nil
 		return result, nil
 	default:

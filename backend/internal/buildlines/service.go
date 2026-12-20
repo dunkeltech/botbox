@@ -11,7 +11,6 @@ import (
 	"strings"
 	"unicode"
 
-	botcli "github.com/dunkeltech/botbox/backend/internal/bots"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/githost"
 	"github.com/dunkeltech/botbox/backend/internal/memory"
@@ -444,11 +443,6 @@ func (s Service) check(ctx context.Context, q *db.Queries, workspaceID, userID u
 			}
 			if err != nil {
 				return fmt.Errorf("load bot of build line: %w", err)
-			}
-			// The native ACP runner cannot call the build tools, so such a bot
-			// could never report a result.
-			if bot.LlmProvider == botcli.AgyACPProvider {
-				return invalid("%s runs over ACP and cannot report build results", bot.Name)
 			}
 			// Bots of a line work and spend budget without a person, so a group
 			// membership is not enough.

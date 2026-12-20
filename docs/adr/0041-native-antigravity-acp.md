@@ -5,7 +5,8 @@
 - **Date:** 2026-11-20
 - **Status:** Accepted
 - **Amended by:** [ADR-0068](0068-workspace-knowledge-base.md), which adds the
-  workspace knowledge tools to the MCP bridge
+  workspace knowledge tools to the MCP bridge, and
+  [ADR-0070](0070-build-lines.md), which adds the build run tools
 
 ## Context
 
@@ -77,7 +78,7 @@ when the CLI authenticates directly.
   must be handled as credential-bearing data.
 - The work desktop retains its own process, filesystem, and network
   boundary. The MCP tool bridge grants access only to that work desktop and to
-  the workspace knowledge tools, which run in the API.
+  the workspace knowledge and build run tools, which run in the API.
   The desktop agent version must include the streaming terminal RPC.
 - The Cloud Code wire format is specific to the pinned CLI. Keep the
   allowlists and synthetic fixtures aligned when bumping the release.
