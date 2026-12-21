@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -439,6 +440,8 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 			baseCtx, baseCancel := context.WithTimeout(runCtx, gitdiff.TurnSnapshotTimeout)
 			if captured, capErr := gitdiff.CaptureBaseline(baseCtx, w.Compute, gitEnvID); capErr == nil {
 				gitBaseline = captured
+			} else {
+				slog.Debug("git turn baseline capture skipped", "bot_id", uuidID(turn.BotID).String(), "err", capErr)
 			}
 			baseCancel()
 		}

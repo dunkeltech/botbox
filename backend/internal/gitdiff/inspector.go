@@ -5,6 +5,7 @@ package gitdiff
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"path"
 	"sort"
 	"strings"
@@ -26,7 +27,7 @@ func DiscoverReposWithBranches(ctx context.Context, exec ExecRunner, envID compu
 	return discoverRepos(ctx, exec, envID, true)
 }
 
-func discoverRepos(ctx context.Context, exec ExecRunner, envID compute.EnvID, includeBranches bool) ([]RepoSummary, error) {
+func discoverRepoPaths(ctx context.Context, exec ExecRunner, envID compute.EnvID) ([]string, error) {
 	if exec == nil || envID == "" {
 		return nil, compute.ErrEnvironmentNotRunning
 	}
@@ -70,6 +71,14 @@ func discoverRepos(ctx context.Context, exec ExecRunner, envID compute.EnvID, in
 		}
 	}
 	sort.Strings(repoPaths)
+	return repoPaths, nil
+}
+
+func discoverRepos(ctx context.Context, exec ExecRunner, envID compute.EnvID, includeBranches bool) ([]RepoSummary, error) {
+	repoPaths, err := discoverRepoPaths(ctx, exec, envID)
+	if err != nil {
+		return nil, err
+	}
 
 	repos := make([]RepoSummary, 0, len(repoPaths))
 	for _, repoPath := range repoPaths {
@@ -155,42 +164,61 @@ func ListBranches(ctx context.Context, exec ExecRunner, envID compute.EnvID, rep
 	return out, nil
 }
 
-// CaptureBaseline records pre-turn repository heads and dirty/untracked object hashes.
+// CaptureBaseline records pre-turn repository heads and dirty/untracked object hashes
+// in a single pass per repository. Any failure fails closed with Captured=false so
+// post-turn capture never mistakes a pre-existing repository for a newly created one.
 func CaptureBaseline(ctx context.Context, exec ExecRunner, envID compute.EnvID) (Baseline, error) {
-	repos, err := DiscoverRepos(ctx, exec, envID)
+	repoPaths, err := discoverRepoPaths(ctx, exec, envID)
 	if err != nil {
 		return Baseline{}, err
 	}
-	out := Baseline{Repos: make(map[string]RepoBaseline, len(repos))}
-	for _, repo := range repos {
-		entries, statusErr := readStatusEntries(ctx, exec, envID, repo.Path)
+	out := Baseline{Repos: make(map[string]RepoBaseline, len(repoPaths))}
+	for _, repoPath := range repoPaths {
+		if err := ctx.Err(); err != nil {
+			return Baseline{}, err
+		}
+		branch, headSHA := readHeadInfo(ctx, exec, envID, repoPath)
+		if err := ctx.Err(); err != nil {
+			return Baseline{}, err
+		}
+		entries, statusErr := readStatusEntries(ctx, exec, envID, repoPath)
 		if statusErr != nil {
-			continue
+			return Baseline{}, statusErr
 		}
 		state := make(map[string]string, len(entries))
 		for i, entry := range entries {
 			if i >= MaxFilesPerSnapshot {
 				break
 			}
+			// git status -uall emits a trailing slash only for untracked nested
+			// git repositories, which discoverRepoPaths tracks independently.
+			if entry.Code == "??" && strings.HasSuffix(entry.Path, "/") {
+				continue
+			}
 			validPath, valErr := ValidateRelativeFilePath(entry.Path)
 			if valErr != nil {
 				continue
 			}
-			state[validPath] = hashEntryState(ctx, exec, envID, repo.Path, entry.Code, validPath)
+			state[validPath] = hashEntryState(ctx, exec, envID, repoPath, entry.Code, validPath)
 		}
-		out.Repos[repo.Path] = RepoBaseline{
-			RepoPath:   repo.Path,
-			HeadSHA:    repo.HeadSHA,
-			Branch:     repo.Branch,
+		out.Repos[repoPath] = RepoBaseline{
+			RepoPath:   repoPath,
+			HeadSHA:    headSHA,
+			Branch:     branch,
 			EntryState: state,
 		}
 	}
+	out.Captured = true
 	return out, nil
 }
 
 // CaptureTurnSnapshots compares the current sandbox repositories against baseline
 // and returns one bounded, secret-redacted snapshot per repository modified during the turn.
+// An uncaptured baseline returns no snapshots so pre-existing dirty repos are never emitted.
 func CaptureTurnSnapshots(ctx context.Context, exec ExecRunner, envID compute.EnvID, baseline Baseline, secretValues []string) ([]TurnSnapshot, error) {
+	if !baseline.Captured {
+		return nil, nil
+	}
 	repos, err := DiscoverRepos(ctx, exec, envID)
 	if err != nil {
 		return nil, err
@@ -313,6 +341,11 @@ func inspectIncrementalSinceBaseline(ctx context.Context, exec ExecRunner, envID
 	changedTracked := make([]string, 0)
 	changedUntracked := make([]string, 0)
 	for _, entry := range entries {
+		// git status -uall emits a trailing slash only for untracked nested
+		// git repositories, which discoverRepoPaths tracks independently.
+		if entry.Code == "??" && strings.HasSuffix(entry.Path, "/") {
+			continue
+		}
 		validPath, valErr := ValidateRelativeFilePath(entry.Path)
 		if valErr != nil {
 			continue
@@ -342,7 +375,7 @@ func inspectDiffAgainstRef(ctx context.Context, exec ExecRunner, envID compute.E
 	}
 	untracked := make([]string, 0)
 	for _, entry := range entries {
-		if entry.Code != "??" {
+		if entry.Code != "??" || strings.HasSuffix(entry.Path, "/") {
 			continue
 		}
 		validPath, valErr := ValidateRelativeFilePath(entry.Path)
@@ -726,6 +759,122 @@ func runExec(ctx context.Context, exec ExecRunner, envID compute.EnvID, workdir 
 		defer cancel()
 	}
 	return exec.ExecCommand(ctx, envID, workdir, cmd)
+}
+
+// RepoMatchesRemote reports whether repoPath has a Git remote matching the
+// given host origin and project path (for example a build line's repository).
+func RepoMatchesRemote(ctx context.Context, exec ExecRunner, envID compute.EnvID, repoPath, gitOrigin, projectPath string) bool {
+	validRepo, err := ValidateRepoPath(repoPath)
+	if err != nil {
+		return false
+	}
+	if res, err := runGit(ctx, exec, envID, validRepo, "remote", "get-url", "origin"); err == nil {
+		if RemoteURLMatchesRepo(strings.TrimSpace(res.Stdout), gitOrigin, projectPath) {
+			return true
+		}
+	}
+	res, err := runGit(ctx, exec, envID, validRepo, "remote", "-v")
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(res.Stdout, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 3 || fields[2] != "(fetch)" {
+			continue
+		}
+		if RemoteURLMatchesRepo(fields[1], gitOrigin, projectPath) {
+			return true
+		}
+	}
+	return false
+}
+
+// RemoteURLMatchesRepo compares a Git remote URL (HTTPS, HTTP, SSH, or SCP-style)
+// against a build line's origin and project path.
+func RemoteURLMatchesRepo(remoteURL, gitOrigin, projectPath string) bool {
+	wantScheme, wantHost, wantPort, ok := parseOriginHostPort(gitOrigin)
+	if !ok {
+		return false
+	}
+	wantPath := normalizeRepoPath(projectPath)
+	if wantPath == "" {
+		return false
+	}
+	gotScheme, gotHost, gotPort, gotPath, ok := parseRemoteURL(remoteURL)
+	if !ok || !strings.EqualFold(gotHost, wantHost) || !strings.EqualFold(gotPath, wantPath) {
+		return false
+	}
+	if isHTTPScheme(gotScheme) && isHTTPScheme(wantScheme) && gotPort != wantPort {
+		return false
+	}
+	return true
+}
+
+func isHTTPScheme(scheme string) bool {
+	return scheme == "http" || scheme == "https"
+}
+
+func parseOriginHostPort(raw string) (scheme, host, port string, ok bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Hostname() == "" {
+		return "", "", "", false
+	}
+	scheme = strings.ToLower(u.Scheme)
+	return scheme, u.Hostname(), normalizeDefaultPort(scheme, u.Port()), true
+}
+
+func parseRemoteURL(raw string) (scheme, host, port, repoPath string, ok bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", "", "", "", false
+	}
+	if strings.Contains(trimmed, "://") {
+		u, err := url.Parse(trimmed)
+		if err != nil || u.Hostname() == "" {
+			return "", "", "", "", false
+		}
+		scheme = strings.ToLower(u.Scheme)
+		return scheme, u.Hostname(), normalizeDefaultPort(scheme, u.Port()), normalizeRepoPath(u.Path), true
+	}
+	// SCP-style SSH remote: [user@]host:group/project[.git]
+	colon := strings.IndexByte(trimmed, ':')
+	if colon <= 0 || colon >= len(trimmed)-1 {
+		return "", "", "", "", false
+	}
+	hostPart := trimmed[:colon]
+	if at := strings.LastIndexByte(hostPart, '@'); at >= 0 {
+		hostPart = hostPart[at+1:]
+	}
+	if hostPart == "" || strings.ContainsAny(hostPart, "/ \t") {
+		return "", "", "", "", false
+	}
+	return "", hostPart, "", normalizeRepoPath(trimmed[colon+1:]), true
+}
+
+func normalizeDefaultPort(scheme, port string) string {
+	switch strings.ToLower(scheme) {
+	case "https":
+		if port == "443" {
+			return ""
+		}
+	case "http":
+		if port == "80" {
+			return ""
+		}
+	case "ssh":
+		if port == "22" {
+			return ""
+		}
+	}
+	return port
+}
+
+func normalizeRepoPath(raw string) string {
+	p := strings.TrimSpace(raw)
+	p = strings.Trim(p, "/")
+	p = strings.TrimSuffix(p, ".git")
+	p = strings.Trim(p, "/")
+	return p
 }
 
 func firstArg(args []string) string {

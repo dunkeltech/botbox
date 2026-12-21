@@ -44,7 +44,7 @@ func outcomeForTurn(err error, waitingSecret bool) turnOutcome {
 }
 
 func (w *Worker) finalizeTurn(ctx context.Context, q *db.Queries, events *turnEvents, outcome turnOutcome, inputReply bool, gitEnvID compute.EnvID, gitBaseline gitdiff.Baseline) error {
-	finalCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	finalCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
 	defer cancel()
 
 	turn := events.turn
@@ -92,7 +92,7 @@ func (w *Worker) finalizeTurn(ctx context.Context, q *db.Queries, events *turnEv
 		})
 	}
 
-	if w.Compute != nil && gitEnvID != "" && (outcome.status == "completed" || outcome.status == "interrupted" || outcome.status == "budget_exceeded") {
+	if w.Compute != nil && gitEnvID != "" && gitBaseline.Captured && (outcome.status == "completed" || outcome.status == "interrupted" || outcome.status == "budget_exceeded") {
 		w.recordTurnGitSnapshots(finalCtx, q, events, gitEnvID, gitBaseline)
 	}
 
@@ -223,6 +223,21 @@ func (w *Worker) recordTurnGitSnapshots(ctx context.Context, q *db.Queries, even
 		slog.Debug("git turn snapshot skipped", "bot_id", uuidID(turn.BotID).String(), "err", err)
 		return
 	}
+	if events.session.RunID != uuid.Nil && len(snapshots) > 0 {
+		// Scope build-run diff cards to the build line's repository so unrelated
+		// projects inside the same bot sandbox never leak into this run's chat.
+		runRow, runErr := q.GetBuildRun(snapCtx, db.GetBuildRunParams{WorkspaceID: turn.WorkspaceID, ID: pgID(events.session.RunID)})
+		if runErr != nil {
+			slog.Warn("git turn snapshot build run lookup failed", "run_id", events.session.RunID.String(), "err", runErr)
+			return
+		}
+		lineRow, lineErr := q.GetBuildLine(snapCtx, db.GetBuildLineParams{WorkspaceID: turn.WorkspaceID, ID: runRow.LineID})
+		if lineErr != nil {
+			slog.Warn("git turn snapshot build line lookup failed", "run_id", events.session.RunID.String(), "err", lineErr)
+			return
+		}
+		snapshots = filterSnapshotsForBuildLine(snapCtx, w.Compute, envID, snapshots, lineRow.BuildLine.GitOrigin, lineRow.BuildLine.ProjectPath)
+	}
 	for _, snap := range snapshots {
 		filesBytes, err := json.Marshal(snap.Files)
 		if err != nil {
@@ -290,6 +305,16 @@ func (w *Worker) recordTurnGitSnapshots(ctx context.Context, q *db.Queries, even
 		}
 		_ = events.publish(snapCtx, *events.session, Event{Kind: EventKindCard, Text: summaryText, Metadata: metaBytes})
 	}
+}
+
+func filterSnapshotsForBuildLine(ctx context.Context, exec gitdiff.ExecRunner, envID compute.EnvID, snapshots []gitdiff.TurnSnapshot, gitOrigin, projectPath string) []gitdiff.TurnSnapshot {
+	filtered := make([]gitdiff.TurnSnapshot, 0, len(snapshots))
+	for _, snap := range snapshots {
+		if gitdiff.RepoMatchesRemote(ctx, exec, envID, snap.RepoPath, gitOrigin, projectPath) {
+			filtered = append(filtered, snap)
+		}
+	}
+	return filtered
 }
 
 // replyMetadata links a reply to its turn, so the chat can show which knowledge
