@@ -183,6 +183,10 @@ See the [role rules](../backend/internal/workspaces/rbac.go), the
 - The [design guide](../design/STYLEGUIDE.md) defines UI and accessibility rules.
 - The [runtime and integrations guide](guides/runtime-and-integrations.md) covers
   provider setup, GitLab access, and runtime checks.
+- The [knowledge base guide](guides/knowledge-base.md) explains shared
+  workspace knowledge, human-reviewed bot suggestions, and private bot memory.
+- The [build lines guide](guides/build-lines.md) covers automated
+  issue-to-merge-request build pipelines, quality gates, and role templates.
 - [GitHub issues](https://github.com/dunkeltech/botbox/issues) track planned work.
   The [1.0 milestone](https://github.com/dunkeltech/botbox/milestone/1) collects
   what a production release needs, including

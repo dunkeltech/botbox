@@ -363,7 +363,9 @@ computers.
 ### Workspace knowledge
 
 All bots of a workspace share the entries under **Knowledge**
-([ADR-0068](../adr/0068-workspace-knowledge-base.md)). Bots reach them through the
+([ADR-0068](../adr/0068-workspace-knowledge-base.md)). For usage, review
+policies, and private bot memory, see the
+[knowledge base guide](knowledge-base.md). Bots reach shared entries through the
 tools `knowledge_search`, `knowledge_read` and `knowledge_suggest` on the
 `/memory-mcp` endpoint of their egress worker.
 
