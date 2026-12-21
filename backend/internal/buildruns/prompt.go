@@ -123,7 +123,7 @@ func (e *Engine) stepPrompt(r *run, line db.BuildLine, rows []db.BuildRunResult)
 	b.WriteString(e.runContext(r, line, rows, r.roleName(step.Role)))
 	if judges(step) {
 		b.WriteString("Review the merge request in your computer. You did not write it. Do not change the code yourself.\n")
-		fmt.Fprintf(&b, "When you are done, call submit_review with turn_id %q, the commit_sha you reviewed, verdict \"approve\" or \"changes_requested\", findings with file and line, and evidence for every acceptance criterion. Then end your turn.\n", turnIDPlaceholder)
+		fmt.Fprintf(&b, "When you are done, call submit_review with turn_id %q, the commit_sha you reviewed, verdict \"approve\" or \"changes_requested\", findings with file and line, and evidence for every numbered acceptance criterion from the plan (reference each by its number, e.g. \"1\", or its exact text). Then end your turn.\n", turnIDPlaceholder)
 	} else {
 		fmt.Fprintf(&b, "If the step changes code, work on the branch %s unless the run already uses another branch. Push it and open or update one merge request into the default branch that mentions #%d.\n", branchName(r.IssueNumber, r.IssueTitle), r.IssueNumber)
 		fmt.Fprintf(&b, "When you are done, call submit_step_result with turn_id %q, a short summary and the merge request number if there is one. Then end your turn.\n", turnIDPlaceholder)

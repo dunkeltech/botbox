@@ -319,8 +319,8 @@ func reviewGate(s *snapshot, g buildlines.Gate) (string, string, bool) {
 		return gateFailed, "No acceptance criteria were reported in this run.", false
 	}
 	var missing []string
-	for _, c := range criteria {
-		if !review.payload.hasEvidence(c) {
+	for i, c := range criteria {
+		if !review.payload.hasEvidence(i+1, c) {
 			missing = append(missing, c)
 		}
 	}
@@ -356,6 +356,15 @@ func decisionGate(s *snapshot) (string, string, bool) {
 		return gatePending, "Waiting for a person to approve.", false
 	}
 	return gatePending, "Waiting for a person to approve.", true
+}
+
+func hasGate(step buildlines.Step, typ buildlines.GateType) bool {
+	for _, g := range step.Gates {
+		if g.Type == typ {
+			return true
+		}
+	}
+	return false
 }
 
 func latest(results []result, visit int32, kind string) (result, bool) {
