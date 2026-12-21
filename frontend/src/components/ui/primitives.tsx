@@ -283,12 +283,12 @@ export function Alert({
       role={tone === 'warning' ? 'alert' : 'status'}
       className={`flex flex-col gap-2 rounded-sm border px-4 py-3 text-[14px] leading-[1.5] sm:flex-row sm:items-start sm:justify-between ${ALERT_STYLES[tone]} ${className}`.trim()}
     >
-      <div className="flex items-start gap-2.5">
+      <div className="flex min-w-0 flex-1 items-start gap-2.5">
         <Icon
           className={`mt-0.5 h-4 w-4 shrink-0 ${iconColor}`}
           aria-hidden="true"
         />
-        <div className="flex flex-col gap-0.5">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           {title ? <p className="font-bold text-ink">{title}</p> : null}
           <div className="text-ink-2">{children}</div>
         </div>

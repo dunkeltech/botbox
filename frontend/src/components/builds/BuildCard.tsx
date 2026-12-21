@@ -5,6 +5,8 @@
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 
+import { MarkdownMessage } from '@/components/chat/MarkdownMessage';
+
 import { AnswerForm, DecisionForm } from './BuildActions';
 import { type ChatMessageBuildCard, useBuildRun } from './useBuilds';
 
@@ -73,9 +75,10 @@ export function BuildCard({
               ? t('approvalOpen')
               : t('approvalDone')}
         </p>
-        <p className="mt-0.5 whitespace-pre-wrap text-[15px] font-bold leading-[1.45]">
-          {question?.question ?? content}
-        </p>
+        <MarkdownMessage
+          content={question?.question ?? content}
+          className="mt-0.5 text-[15px] font-bold leading-[1.45]"
+        />
       </div>
       {pending && canDecide && question && card.type === 'question' ? (
         <AnswerForm

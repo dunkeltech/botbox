@@ -6,6 +6,11 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/dunkeltech/botbox/backend/internal/buildlines"
+	"github.com/dunkeltech/botbox/backend/internal/gen/db"
+	"github.com/dunkeltech/botbox/backend/internal/githost"
+	"github.com/google/uuid"
 )
 
 func TestHasEvidence(t *testing.T) {
@@ -172,5 +177,52 @@ func TestToolsResultExposesSafeMessageAndMasksInternalErrors(t *testing.T) {
 	}
 	if got := tools.Result("", errors.New("pq: secret connection detail")); strings.Contains(got, "pq") || strings.Contains(got, "secret") {
 		t.Fatalf("internal error leaked to model: %q", got)
+	}
+}
+
+func TestFindingsTextFormatsMarkdownList(t *testing.T) {
+	p := resultPayload{
+		Summary: "Fallback summary",
+		Findings: []finding{
+			{File: "public/app.js", Line: 1371, Text: "loop on error"},
+			{File: "collector/split.py", Text: "duplicate helper"},
+			{Text: "general note"},
+		},
+	}
+	want := "- `public/app.js:1371` loop on error\n- `collector/split.py` duplicate helper\n- general note"
+	if got := p.findingsText(); got != want {
+		t.Fatalf("findingsText() = %q, want %q", got, want)
+	}
+	empty := resultPayload{Summary: "All good"}
+	if got := empty.findingsText(); got != "All good" {
+		t.Fatalf("findingsText() without findings = %q, want summary", got)
+	}
+}
+
+func TestReviewGateFormatsFailuresAsMarkdown(t *testing.T) {
+	botID := uuid.New()
+	sha := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	mr := &githost.MergeRequest{HeadSHA: sha}
+	s := &snapshot{
+		r:       &run{BuildRun: db.BuildRun{Visit: 2}},
+		mr:      mr,
+		authors: map[uuid.UUID]bool{},
+		results: []result{
+			{BuildRunResult: db.BuildRunResult{Visit: 1, Kind: "result", BotID: pgID(botID)}, payload: resultPayload{AcceptanceCriteria: []string{"First criterion", "Second criterion"}}},
+			{BuildRunResult: db.BuildRunResult{Visit: 2, Kind: "review", BotID: pgID(botID)}, payload: resultPayload{
+				CommitSHA: sha,
+				Verdict:   "changes_requested",
+				Findings:  []finding{{File: "a.go", Line: 10, Text: "fix bug"}},
+				Evidence:  []evidence{{Criterion: "1", Evidence: "ok"}},
+			}},
+		},
+	}
+	status, detail, _ := reviewGate(s, buildlines.Gate{Type: buildlines.GateBotReview})
+	if status != gateFailed || detail != "Changes requested:\n- `a.go:10` fix bug" {
+		t.Fatalf("bot_review = (%s, %q)", status, detail)
+	}
+	status, detail, _ = reviewGate(s, buildlines.Gate{Type: buildlines.GateCriteriaEvidence})
+	if status != gateFailed || detail != "No evidence for:\n- Second criterion" {
+		t.Fatalf("criteria_evidence = (%s, %q)", status, detail)
 	}
 }

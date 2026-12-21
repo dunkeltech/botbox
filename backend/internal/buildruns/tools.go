@@ -92,17 +92,17 @@ func (p resultPayload) findingsText() string {
 	for _, f := range p.Findings {
 		switch {
 		case f.File != "" && f.Line > 0:
-			parts = append(parts, fmt.Sprintf("%s:%d %s", f.File, f.Line, f.Text))
+			parts = append(parts, fmt.Sprintf("- `%s:%d` %s", f.File, f.Line, f.Text))
 		case f.File != "":
-			parts = append(parts, f.File+" "+f.Text)
+			parts = append(parts, fmt.Sprintf("- `%s` %s", f.File, f.Text))
 		default:
-			parts = append(parts, f.Text)
+			parts = append(parts, "- "+f.Text)
 		}
 	}
 	if len(parts) == 0 {
 		return p.Summary
 	}
-	return strings.Join(parts, "; ")
+	return strings.Join(parts, "\n")
 }
 
 // hasEvidence accepts either the criterion text (optionally prefixed with its

@@ -961,6 +961,78 @@ describe('build card in the chat', () => {
   });
 });
 
+describe('build run markdown rendering', () => {
+  it('renders markdown in feedback, gates, results, test plan and events safely', async () => {
+    routes['GET /build-runs/run-1'] = run({
+      status: 'running',
+      waitReason: undefined,
+      stepKey: 'build',
+      stepName: 'Build',
+      feedback:
+        '**Review:**\n- `public/app.js:1371` loop on error\n- [bad](javascript:alert(1)) <script>alert(2)</script>',
+      gates: [
+        {
+          step: 'build',
+          type: 'bot_review',
+          status: 'failed',
+          detail:
+            'Changes requested:\n- `collector/split.py:158` check severity',
+          checkedAt: '2026-12-18T09:05:00Z',
+        },
+      ],
+      results: [
+        {
+          step: 'build',
+          botId: 'b-atlas',
+          kind: 'result',
+          summary: '**Done:** updated `assess.py`.',
+          acceptanceCriteria: ['Runs `pytest` cleanly'],
+          testPlan: '1. Run `go test`\n2. Verify `check-decisions`',
+          createdAt: '2026-12-18T09:03:00Z',
+        },
+      ],
+      events: [
+        {
+          actor: 'bot.Box',
+          text: 'started the run',
+          createdAt: '2026-12-18T09:00:00Z',
+        },
+        {
+          actor: 'bot.Box',
+          text: 'Review failed its check:\n- `public/app.js:1371` blocker',
+          createdAt: '2026-12-18T09:06:00Z',
+        },
+      ],
+    });
+    const { container } = show(<BuildRunView workspaceId="ws" runId="run-1" />);
+
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText('Review:').tagName).toBe('STRONG');
+    expect(within(alert).getByText('public/app.js:1371').tagName).toBe('CODE');
+    expect(alert.querySelector('script')).toBeNull();
+    expect(alert.querySelector('a[href^="javascript:"]')).toBeNull();
+
+    expect(screen.getByText('collector/split.py:158').tagName).toBe('CODE');
+    expect(screen.getByText('Done:').tagName).toBe('STRONG');
+    expect(screen.getByText('assess.py').tagName).toBe('CODE');
+    expect(
+      screen.getByRole('heading', {
+        name: messages.builds.run.acceptanceCriteria,
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText('pytest').tagName).toBe('CODE');
+    expect(
+      screen.getByRole('heading', { name: messages.builds.run.testPlan }),
+    ).toBeTruthy();
+    expect(screen.getByText('go test').tagName).toBe('CODE');
+    expect(screen.getByText('check-decisions').tagName).toBe('CODE');
+    expect(screen.getByText('started the run')).toBeTruthy();
+    expect(
+      container.querySelectorAll('li > div > strong.block').length,
+    ).toBeGreaterThan(0);
+  });
+});
+
 describe('team sidebar', () => {
   it('lists the chats of build lines apart', () => {
     const group = (id: string, name: string) => ({
