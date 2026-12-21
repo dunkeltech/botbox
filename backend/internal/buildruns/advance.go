@@ -286,7 +286,11 @@ func (e *Engine) fail(ctx context.Context, q *db.Queries, r *run, reason string)
 	}
 	step := r.current()
 	r.attempts[step.Key]++
-	if err := e.event(ctx, q, r, "bot.Box", fmt.Sprintf("%s failed its check: %s", step.Name, reason)); err != nil {
+	eventText := fmt.Sprintf("%s failed its check: %s", step.Name, reason)
+	if strings.Contains(reason, "\n") {
+		eventText = fmt.Sprintf("%s failed its check:\n%s", step.Name, reason)
+	}
+	if err := e.event(ctx, q, r, "bot.Box", eventText); err != nil {
 		return false, nil, err
 	}
 	if r.attempts[step.Key] >= step.MaxAttempts {

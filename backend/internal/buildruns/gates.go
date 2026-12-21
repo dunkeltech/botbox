@@ -310,7 +310,7 @@ func reviewGate(s *snapshot, g buildlines.Gate) (string, string, bool) {
 	}
 	if g.Type == buildlines.GateBotReview {
 		if review.payload.Verdict != "approve" {
-			return gateFailed, "Changes requested: " + review.payload.findingsText(), false
+			return gateFailed, "Changes requested:\n" + review.payload.findingsText(), false
 		}
 		return gatePassed, "Approved at " + short(s.mr.HeadSHA), false
 	}
@@ -325,7 +325,7 @@ func reviewGate(s *snapshot, g buildlines.Gate) (string, string, bool) {
 		}
 	}
 	if len(missing) > 0 {
-		return gateFailed, "No evidence for: " + strings.Join(missing, "; "), false
+		return gateFailed, "No evidence for:\n- " + strings.Join(missing, "\n- "), false
 	}
 	return gatePassed, fmt.Sprintf("Evidence for all %d acceptance criteria", len(criteria)), false
 }
@@ -431,7 +431,11 @@ func (e *Engine) apply(ctx context.Context, q *db.Queries, r *run, s *snapshot, 
 	for _, res := range results {
 		switch res.status {
 		case gateFailed:
-			failed = append(failed, gateLabel(res.typ)+": "+res.detail)
+			if strings.Contains(res.detail, "\n") {
+				failed = append(failed, fmt.Sprintf("**%s:**\n%s", gateLabel(res.typ), res.detail))
+			} else {
+				failed = append(failed, fmt.Sprintf("**%s:** %s", gateLabel(res.typ), res.detail))
+			}
 		case gateError:
 			hostDown = hostDown || strings.Contains(res.detail, "access token")
 			pendingOther = true
@@ -444,7 +448,7 @@ func (e *Engine) apply(ctx context.Context, q *db.Queries, r *run, s *snapshot, 
 		}
 	}
 	if len(failed) > 0 {
-		_, notes, err := e.fail(ctx, q, r, strings.Join(failed, "\n"))
+		_, notes, err := e.fail(ctx, q, r, strings.Join(failed, "\n\n"))
 		return notes, err
 	}
 	if hostDown {

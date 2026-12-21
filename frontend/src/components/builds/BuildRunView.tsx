@@ -13,6 +13,7 @@ import { useFormatter, useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useState } from 'react';
 
+import { MarkdownMessage } from '@/components/chat/MarkdownMessage';
 import { Alert, BotAvatar, Card } from '@/components/ui';
 import { resolveErrorKey } from '@/lib/errors';
 
@@ -108,10 +109,17 @@ function WaitPanel({
       {reason === 'question'
         ? open.map((q) => (
             <div key={q.id} className="flex flex-col gap-2.5">
-              <p className="text-[15px]">
+              <div className="text-[15px]">
                 <strong>{q.botName}:</strong>{' '}
-                {q.question ?? t('questionHidden')}
-              </p>
+                {q.question ? (
+                  <MarkdownMessage
+                    content={q.question}
+                    className="mt-1 text-[15px] leading-[1.5]"
+                  />
+                ) : (
+                  t('questionHidden')
+                )}
+              </div>
               {run.canDecide ? (
                 <AnswerForm
                   workspaceId={workspaceId}
@@ -248,7 +256,10 @@ export function BuildRunView({
       <WaitPanel workspaceId={workspaceId} run={run} />
       {run.feedback && isActive(run) ? (
         <Alert title={t('lastCheck')}>
-          <span className="whitespace-pre-wrap">{run.feedback}</span>
+          <MarkdownMessage
+            content={run.feedback}
+            className="text-[14px] leading-[1.5]"
+          />
         </Alert>
       ) : null}
       <nav aria-label={t('stepsAria')} className="flex flex-wrap gap-3">
@@ -346,14 +357,15 @@ export function BuildRunView({
                     >
                       <Icon className="h-4 w-4" aria-hidden="true" />
                     </span>
-                    <span className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1">
                       <strong className="block text-[15px] leading-[1.6]">
                         {tGate(`${g.type}.label`)}
                       </strong>
-                      <span className="block text-[14px] leading-[1.45] text-muted">
-                        {g.detail}
-                      </span>
-                    </span>
+                      <MarkdownMessage
+                        content={g.detail}
+                        className="text-[14px] leading-[1.45] text-muted"
+                      />
+                    </div>
                     <span
                       className={`shrink-0 text-[14px] font-bold ${style.text}`}
                     >
@@ -383,13 +395,34 @@ export function BuildRunView({
                     })}
                     {r.verdict ? ` · ${t(`verdict.${r.verdict}`)}` : ''}
                   </p>
-                  <p className="whitespace-pre-wrap text-[15px]">{r.summary}</p>
+                  <MarkdownMessage
+                    content={r.summary}
+                    className="text-[15px] leading-[1.55]"
+                  />
                   {r.acceptanceCriteria && r.acceptanceCriteria.length > 0 ? (
-                    <ol className="ml-5 list-decimal text-[15px]">
-                      {r.acceptanceCriteria.map((c) => (
-                        <li key={c}>{c}</li>
-                      ))}
-                    </ol>
+                    <div className="mt-1 flex flex-col gap-1">
+                      <h3 className="text-[14px] font-bold text-ink">
+                        {t('acceptanceCriteria')}
+                      </h3>
+                      <ol className="ml-5 list-decimal space-y-1 text-[15px]">
+                        {r.acceptanceCriteria.map((c) => (
+                          <li key={c}>
+                            <MarkdownMessage content={c} />
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  ) : null}
+                  {r.testPlan ? (
+                    <div className="mt-1 flex flex-col gap-1">
+                      <h3 className="text-[14px] font-bold text-ink">
+                        {t('testPlan')}
+                      </h3>
+                      <MarkdownMessage
+                        content={r.testPlan}
+                        className="text-[15px] leading-[1.55]"
+                      />
+                    </div>
                   ) : null}
                 </article>
               ))}
@@ -409,9 +442,25 @@ export function BuildRunView({
                       minute: '2-digit',
                     })}
                   </span>
-                  <span className="min-w-0">
-                    <strong>{e.actor}</strong> {e.text}
-                  </span>
+                  <div className="min-w-0 flex-1">
+                    {e.text.includes('\n') ? (
+                      <>
+                        <strong className="block">{e.actor}</strong>
+                        <MarkdownMessage
+                          content={e.text}
+                          className="mt-1 text-[14px] leading-[1.5]"
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <strong>{e.actor}</strong>{' '}
+                        <MarkdownMessage
+                          content={e.text}
+                          className="inline [&>p]:my-0 [&>p]:inline"
+                        />
+                      </>
+                    )}
+                  </div>
                 </li>
               ))}
             </ol>

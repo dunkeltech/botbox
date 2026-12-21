@@ -3055,6 +3055,8 @@
         "pending": "Waiting"
       },
       "results": "Results",
+      "acceptanceCriteria": "Acceptance criteria",
+      "testPlan": "Test plan",
       "formerBot": "Deleted bot",
       "verdict": {
         "approve": "approved",
