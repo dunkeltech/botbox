@@ -178,6 +178,7 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 				return chatattachments.StageBotTurnAttachment(ctx, pool, s.WorkspaceID, s.BotID, s.TurnID, filename, data)
 			})
 			tools.SetKnowledgeTool(s.KnowledgeTool)
+			tools.SetBuildTool(s.BuildTool)
 			return acp.RunAgyACP(ctx, id, prompt, resume, model, tools, emit)
 		}
 	} else if googleCloud {

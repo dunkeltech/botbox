@@ -206,13 +206,29 @@ func text(value *string, limit int, required bool) (string, bool) {
 	return v, (n > 0 || !required) && n <= limit && !strings.ContainsRune(v, 0)
 }
 
-// Call runs one build tool for the turn named in the arguments. The bot and
-// workspace come from the trusted transport and never from the arguments.
-func (t Tools) Call(ctx context.Context, workspaceID, botID uuid.UUID, name string, raw json.RawMessage) (string, error) {
+func decodeArgs(raw json.RawMessage) (toolArgs, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	var args toolArgs
-	if err := dec.Decode(&args); err != nil || args.TurnID == uuid.Nil {
+	if err := dec.Decode(&args); err != nil {
+		return args, ErrToolArguments
+	}
+	return args, nil
+}
+
+// ValidateArguments checks the names and types of the arguments only. The ACP
+// proxy ends the whole turn when it refuses a call, so limits and missing
+// values are left to Call, whose answer the model can correct.
+func ValidateArguments(raw json.RawMessage) error {
+	_, err := decodeArgs(raw)
+	return err
+}
+
+// Call runs one build tool for the turn named in the arguments. The bot and
+// workspace come from the trusted transport and never from the arguments.
+func (t Tools) Call(ctx context.Context, workspaceID, botID uuid.UUID, name string, raw json.RawMessage) (string, error) {
+	args, err := decodeArgs(raw)
+	if err != nil || args.TurnID == uuid.Nil {
 		return "", ErrToolArguments
 	}
 	if t.Pool == nil {

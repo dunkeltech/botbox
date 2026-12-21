@@ -102,11 +102,13 @@ func TestAgyACPPreflightUsesNativeRunnerWithoutWorkspaceCredential(t *testing.T)
 // knowledgeComputer calls a knowledge tool like agy does during its turn.
 type knowledgeComputer struct {
 	acpPreflightComputer
-	callErr error
+	callErr  error
+	buildErr error
 }
 
 func (d *knowledgeComputer) RunAgyACP(ctx context.Context, _ compute.EnvID, _, _, _ string, tools *computermcp.Session, _ func(engine.Event) error) error {
 	_, d.callErr = tools.Call(ctx, "knowledge_search", json.RawMessage(`{"query":"mail"}`))
+	_, d.buildErr = tools.Call(ctx, "submit_step_result", json.RawMessage(`{"summary":"Done"}`))
 	return nil
 }
 
@@ -151,17 +153,33 @@ func TestACPComputerToolsRequireTheActiveUncontrolledTurn(t *testing.T) {
 			searched = append(searched, name+string(args))
 			return "{}", nil
 		}}
+	var buildErr error
 	search := func() error {
 		t.Helper()
 		computer := &knowledgeComputer{}
 		if err := runCLITurn(ctx, pool, q, nil, computer, session, func(engine.Event) error { return nil }); err != nil {
 			t.Fatal(err)
 		}
+		if session.BuildTool == nil && computer.buildErr == nil {
+			t.Fatal("a chat turn accepted a build tool call")
+		}
+		if session.BuildTool != nil {
+			buildErr = computer.buildErr
+		}
 		return computer.callErr
 	}
 	if err := search(); err != nil || len(searched) != 1 || searched[0] != `knowledge_search{"query":"mail"}` {
 		t.Fatalf("knowledge call = %v, %v", searched, err)
 	}
+	reported := 0
+	session.BuildTool = func(context.Context, string, json.RawMessage) (string, error) {
+		reported++
+		return "Saved.", nil
+	}
+	if err := search(); err != nil || buildErr != nil || reported != 1 {
+		t.Fatalf("build call = %d, %v, %v", reported, buildErr, err)
+	}
+	searched = searched[:1]
 
 	check(db.CanRunACPComputerToolParams{WorkspaceID: id(), BotID: bot, TurnID: turn, EnvID: "work-id"}, false)
 	check(db.CanRunACPComputerToolParams{WorkspaceID: workspace, BotID: bot, TurnID: id(), EnvID: "work-id"}, false)
@@ -176,6 +194,9 @@ func TestACPComputerToolsRequireTheActiveUncontrolledTurn(t *testing.T) {
 	check(approved, false)
 	if err := search(); err == nil || len(searched) != 1 {
 		t.Fatalf("a stopped turn reached the knowledge base: %v, %v", searched, err)
+	}
+	if buildErr == nil || reported != 1 {
+		t.Fatalf("a stopped turn reported a build result: %d, %v", reported, buildErr)
 	}
 }
 

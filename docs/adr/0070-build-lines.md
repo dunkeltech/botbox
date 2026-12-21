@@ -112,6 +112,16 @@ must be allowed to manage every bot that they add.
 API first. This keeps provider, model and endpoint checks in one place. If the last
 request fails, the new bots stay and can be used again.
 
+**Providers.** Bots of every provider can work in a line. Most command line tools
+reach the build tools through the egress worker. Native ACP bots (`google-acp`)
+have no route to it, so their session with the work computer carries the same
+tools (ADR-0041). The session accepts a build tool call only for its own turn. The
+wizard offers every existing bot, but creates new bots only for providers that need
+no more settings.
+
+The API and the egress image must know the same tools. An ACP turn fails while the
+image is older than the API, so both are deployed together.
+
 ## Delivery
 
 1. Build lines: definition, validation, chat, permissions and API.

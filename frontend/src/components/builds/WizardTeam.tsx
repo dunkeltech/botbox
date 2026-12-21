@@ -12,9 +12,9 @@ import type { Bot, ModelPrice, WorkspaceMember } from '@/types/api';
 import type { Draft, TeamRole } from './BuildLineWizard';
 import { randomName, seedFor } from './useBuilds';
 
-// These providers need settings that the wizard does not ask for, and ACP
-// bots cannot report build results (ADR-0070).
-const UNSUITED_PROVIDERS = new Set([
+// New bots of these providers need settings or a sign-in that the wizard does
+// not ask for. Existing bots have them already, so they are all offered.
+const EXTRA_SETUP_PROVIDERS = new Set([
   'openai-compatible',
   'google-cloud',
   'google-acp',
@@ -45,10 +45,8 @@ export function WizardTeam({
   const taken = new Set(
     draft.roles.flatMap((r) => r.bots.map((b) => b.id).filter(Boolean)),
   );
-  const free = bots.filter(
-    (b) => !taken.has(b.id) && !UNSUITED_PROVIDERS.has(b.llmProvider),
-  );
-  const models = prices.filter((p) => !UNSUITED_PROVIDERS.has(p.provider));
+  const free = bots.filter((b) => !taken.has(b.id));
+  const models = prices.filter((p) => !EXTRA_SETUP_PROVIDERS.has(p.provider));
   const setRole = (key: string, change: (role: TeamRole) => TeamRole) =>
     setDraft((d) => ({
       ...d,

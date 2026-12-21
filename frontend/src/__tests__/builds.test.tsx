@@ -532,6 +532,38 @@ describe('build line wizard', () => {
     });
   });
 
+  it('offers existing bots of every provider, but each only once', async () => {
+    const providers = [
+      'anthropic',
+      'openai-compatible',
+      'google-cloud',
+      'google-acp',
+    ];
+    routes['GET /bots'] = {
+      bots: providers.map((llmProvider) => ({
+        id: `b-${llmProvider}`,
+        name: `Bot ${llmProvider}`,
+        avatarSeed: llmProvider,
+        llmProvider,
+      })),
+    };
+    show(<BuildLineWizard workspaceId="ws" role="owner" userId="me" />);
+    await fillBasics();
+    fireEvent.click(tab(copy.tab.team));
+    const pickers = await screen.findAllByLabelText(copy.team.addExisting);
+    const picker = pickers[0]!;
+    for (const provider of providers)
+      expect(
+        within(picker).getByRole('option', { name: `Bot ${provider}` }),
+      ).toBeTruthy();
+    fireEvent.change(picker, { target: { value: 'b-google-cloud' } });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('option', { name: 'Bot google-cloud' }),
+      ).toBeNull(),
+    );
+  });
+
   it('keeps created bots when the line is rejected', async () => {
     failures['POST /build-lines'] = {
       status: 409,

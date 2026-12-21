@@ -83,6 +83,9 @@ type Session struct {
 	ChatInstructions *string
 	// TeamTool is bound to the active turn. Group coordination requires a group.
 	TeamTool func(context.Context, string, json.RawMessage) (string, error)
+	// BuildTool is bound to the active turn and set only in a build run step.
+	// Its text is safe for the model, also when the call fails (ADR-0070).
+	BuildTool func(context.Context, string, json.RawMessage) (string, error)
 	// MemoryTool is bound to the active turn across both DMs and groups.
 	MemoryTool func(context.Context, string, json.RawMessage) (string, error)
 	// KnowledgeTool runs a workspace knowledge tool for the active turn. Runners
@@ -385,11 +388,10 @@ func (w *Worker) executeClaimed(runCtx context.Context, cancel context.CancelFun
 	tools := groups.TeamTools{Pool: w.Pool, Now: w.now, Signal: w.Signal}
 	scope := groups.TeamToolScope{WorkspaceID: session.WorkspaceID, BotID: session.BotID, TurnID: session.TurnID}
 	session.TeamTool = func(ctx context.Context, name string, args json.RawMessage) (string, error) {
-		if w.BuildTools != nil && w.BuildTools.Handles(name) {
-			out, err := w.BuildTools.Call(ctx, session.WorkspaceID, session.BotID, name, args)
-			return w.BuildTools.Result(out, err), err
-		}
 		return tools.Call(ctx, scope, name, args)
+	}
+	if w.BuildTools != nil && runID != uuid.Nil {
+		session.BuildTool = w.buildTool(session.WorkspaceID, session.BotID, session.TurnID)
 	}
 	memSvc := memory.Service{Pool: w.Pool, Ring: w.KeyRing, Signal: w.Signal, Now: w.now}
 	if memPrompt, memErr := memSvc.FormatPromptContext(runCtx, session.WorkspaceID, session.BotID, session.TurnID, true); memErr == nil {
@@ -606,6 +608,23 @@ func loadTurnAttachments(
 		}
 	}
 	return out, nil
+}
+
+var errForeignTurn = errors.New("this call names another turn; use the turn_id from your build step instructions")
+
+// buildTool binds the build run tools to one turn. The tools accept any running
+// turn of the bot, but a bot can work in several chats at the same time.
+func (w *Worker) buildTool(workspaceID, botID, turnID uuid.UUID) func(context.Context, string, json.RawMessage) (string, error) {
+	return func(ctx context.Context, name string, args json.RawMessage) (string, error) {
+		var call struct {
+			TurnID string `json:"turn_id"`
+		}
+		if json.Unmarshal(args, &call) != nil || !strings.EqualFold(call.TurnID, turnID.String()) {
+			return errForeignTurn.Error(), errForeignTurn
+		}
+		out, err := w.BuildTools.Call(ctx, workspaceID, botID, name, args)
+		return w.BuildTools.Result(out, err), err
+	}
 }
 
 func isTeamTool(name string) bool {

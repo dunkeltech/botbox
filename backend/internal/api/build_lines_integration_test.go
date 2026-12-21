@@ -255,14 +255,6 @@ func TestBuildLineRejections(t *testing.T) {
 			}
 		})
 	}
-	// An ACP bot cannot call the build tools.
-	if _, err := l.pool.Exec(context.Background(), `UPDATE bots SET llm_provider = 'google-acp' WHERE id = $1`, l.kobold.Id); err != nil {
-		t.Fatal(err)
-	}
-	l.wantCode(400, "validation_error", http.MethodPost, list, valid(), l.owner)
-	if _, err := l.pool.Exec(context.Background(), `UPDATE bots SET llm_provider = 'openrouter' WHERE id = $1`, l.kobold.Id); err != nil {
-		t.Fatal(err)
-	}
 	l.wantCode(400, "validation_error", http.MethodGet, list+"/nope", nil, l.owner)
 	l.wantCode(404, "build_line.not_found", http.MethodPut, list+"/"+uuid.NewString(), with("version", 1), l.owner)
 
@@ -272,6 +264,10 @@ func TestBuildLineRejections(t *testing.T) {
 		t.Errorf("chats of rejected lines = %d %v, want 0", chats, err)
 	}
 
+	// Native ACP bots get the build tools through their computer session.
+	if _, err := l.pool.Exec(context.Background(), `UPDATE bots SET llm_provider = 'google-acp' WHERE id = $1`, l.kobold.Id); err != nil {
+		t.Fatal(err)
+	}
 	l.create(l.owner, valid())
 	l.wantCode(409, "build_line.name_taken", http.MethodPost, list, with("name", "LINE"), l.owner)
 	if _, err := l.pool.Exec(context.Background(), `WITH c AS (

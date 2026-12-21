@@ -276,12 +276,69 @@ func TestComputerSessionRunsKnowledgeToolsForItsTurn(t *testing.T) {
 	}
 }
 
+func TestComputerSessionRunsBuildToolsForItsTurn(t *testing.T) {
+	allowed, calls := true, 0
+	s := NewSession(&fixtureComputer{}, "work-sandbox", func(context.Context) error {
+		if !allowed {
+			return errors.New("turn has ended")
+		}
+		return nil
+	})
+	defer s.Close()
+	const result = `{"turn_id":"7b0c3c1e-6a53-4a52-9d0e-0d2f4f6f0a11","summary":"Done"}`
+	// A chat turn of the bot has no build tools.
+	if _, err := s.Call(t.Context(), "submit_step_result", json.RawMessage(result)); err == nil {
+		t.Fatal("a session outside a build run accepted a call")
+	}
+	var toolErr error
+	s.SetBuildTool(func(_ context.Context, name string, raw json.RawMessage) (string, error) {
+		calls++
+		return name + string(raw), toolErr
+	})
+	for _, tc := range [][2]string{
+		{"submit_step_result", result},
+		{"submit_review", `{"turn_id":"7b0c3c1e-6a53-4a52-9d0e-0d2f4f6f0a11","summary":"Good","commit_sha":"abcdef1","verdict":"approve","findings":[{"text":"x","line":1}]}`},
+		{"ask_people", `{"question":"Comma?","options":["Yes"]}`},
+		{"assign_subtasks", `{"parts":[{"title":"API","instructions":"Build it."}]}`},
+	} {
+		out, err := s.Call(t.Context(), tc[0], json.RawMessage(tc[1]))
+		if err != nil || Failed(out) {
+			t.Errorf("%s = %v %v", tc[0], out, err)
+		}
+	}
+	if calls != 4 {
+		t.Fatalf("calls = %d, want 4", calls)
+	}
+	toolErr = errors.New("refused")
+	if out, err := s.Call(t.Context(), "submit_step_result", json.RawMessage(result)); err != nil || !Failed(out) {
+		t.Fatalf("refused call = %v %v", out, err)
+	}
+
+	before := calls
+	for _, tc := range [][2]string{
+		{"approve_run", `{}`}, {"submit-step-result", result}, {"mcp__botbox_team__submit_step_result", result},
+		{"submit_step_result", `{"summary":"x","bot_id":"other"}`}, {"submit_step_result", `{"summary":"x","workspace_id":"other"}`},
+		{"submit_step_result", `[]`}, {"submit_step_result", `{"summary":1}`}, {"assign_subtasks", `{"parts":"all"}`},
+	} {
+		if _, err := s.Call(t.Context(), tc[0], json.RawMessage(tc[1])); err == nil {
+			t.Errorf("%s %s was accepted", tc[0], tc[1])
+		}
+	}
+	allowed = false
+	if _, err := s.Call(t.Context(), "submit_step_result", json.RawMessage(result)); err == nil {
+		t.Error("a call after the turn was accepted")
+	}
+	if calls != before {
+		t.Fatal("a refused call reached the build run")
+	}
+}
+
 func TestToolCatalogAndProxyImageShareOneVersion(t *testing.T) {
 	names := map[string]bool{}
 	for name := range ModelTools() {
 		names[name] = true
 	}
-	for _, name := range []string{"knowledge_search", "knowledge_read", "knowledge_suggest"} {
+	for _, name := range []string{"knowledge_search", "knowledge_read", "knowledge_suggest", "submit_step_result", "submit_review", "ask_people", "assign_subtasks"} {
 		if !names["mcp_"+ServerName+"_"+name] {
 			t.Errorf("%s is missing from the model tools", name)
 		}

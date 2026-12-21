@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/dunkeltech/botbox/backend/internal/buildruns"
+	"github.com/dunkeltech/botbox/backend/internal/computermcp"
 	"github.com/dunkeltech/botbox/backend/internal/engine"
 	apigen "github.com/dunkeltech/botbox/backend/internal/gen/api"
 	"github.com/dunkeltech/botbox/backend/internal/githost"
@@ -215,5 +216,83 @@ func TestRunTurnsBypassGroupRouting(t *testing.T) {
 	}
 	if n := r.countRows(`SELECT count(*) FROM notifications WHERE user_id = $1 AND kind = 'mention'`, r.memberID); n != 1 {
 		t.Errorf("mention notifications for Mara = %d, want 1", n)
+	}
+}
+
+// A native ACP bot has no route to the egress tools. Its computer session must
+// report the step, and only for its own running turn.
+func TestNativeACPBotReportsItsStep(t *testing.T) {
+	r := newRunHarness(t)
+	ctx := context.Background()
+	if _, err := r.pool.Exec(ctx, `UPDATE bots SET llm_provider = 'google-acp' WHERE id = $1`, r.atlas.Id); err != nil {
+		t.Fatal(err)
+	}
+	var run apigen.BuildRun
+	r.call(http.StatusAccepted, http.MethodPost, r.base+"/build-lines/"+r.line.Id.String()+"/runs", map[string]any{"issueNumber": 482}, r.owner, &run)
+	if err := r.engine.Advance(ctx, r.ws, run.Id); err != nil {
+		t.Fatal(err)
+	}
+	job := r.queue.jobs[len(r.queue.jobs)-1]
+	call := func(s engine.Session, args map[string]any) (string, bool) {
+		t.Helper()
+		computer := computermcp.NewSession(nativeComputer{}, "work-sandbox", func(context.Context) error { return nil })
+		computer.SetBuildTool(s.BuildTool)
+		raw, err := json.Marshal(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := computer.Call(ctx, buildruns.ToolSubmitResult, raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := json.Marshal(result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out), computermcp.Failed(result)
+	}
+	results := func() int {
+		return r.countRows(`SELECT count(*) FROM build_run_results WHERE run_id = $1 AND bot_id = $2`, run.Id, r.atlas.Id)
+	}
+	report := map[string]any{"turn_id": job.TurnID, "summary": "Planned.", "acceptance_criteria": []string{"The export has a header."}, "test_plan": "Unit test."}
+	var session engine.Session
+	worker := &engine.Worker{Pool: r.pool, Now: r.clock.Now, BuildTools: buildruns.Tools{Pool: r.pool, Ring: r.keyRing},
+		Execute: func(_ context.Context, s engine.Session, emit func(engine.Event) error) error {
+			session = s
+			for name, args := range map[string]map[string]any{
+				"another turn":    {"turn_id": uuid.New(), "summary": "Planned."},
+				"no turn":         {"summary": "Planned."},
+				"no summary":      {"turn_id": job.TurnID},
+				"secret in text":  {"turn_id": job.TurnID, "summary": "Use glpat-build-token"},
+				"review argument": {"turn_id": job.TurnID, "summary": "Planned.", "verdict": "approve"},
+			} {
+				if out, failed := call(s, args); !failed || strings.Contains(out, "glpat") {
+					t.Errorf("%s = %s", name, out)
+				}
+			}
+			if n := results(); n != 0 {
+				t.Errorf("refused calls saved %d results", n)
+			}
+			if out, failed := call(s, report); failed || !strings.Contains(out, "Saved") {
+				t.Errorf("report = %s", out)
+			}
+			return emit(engine.Event{Kind: engine.EventKindTextDelta, Text: "Planned."})
+		}}
+	if err := worker.Process(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	if n := results(); n != 1 {
+		t.Fatalf("results = %d, want 1", n)
+	}
+	if out, failed := call(session, report); !failed {
+		t.Errorf("call after the turn = %s", out)
+	}
+	if err := r.engine.Advance(ctx, r.ws, run.Id); err != nil {
+		t.Fatal(err)
+	}
+	var seen apigen.BuildRun
+	r.call(http.StatusOK, http.MethodGet, r.runs+"/"+run.Id.String(), nil, r.owner, &seen)
+	if seen.Status != apigen.BuildRunStatusWaiting || seen.WaitReason == nil || *seen.WaitReason != apigen.BuildRunWaitReasonApproval {
+		t.Errorf("run after the report = %+v", seen)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/dunkeltech/botbox/backend/internal/buildruns"
 	"github.com/dunkeltech/botbox/backend/internal/desk"
 	"github.com/dunkeltech/botbox/backend/internal/knowledge"
 )
@@ -20,8 +21,9 @@ const ServerName = "botbox-computer"
 // ToolsVersion names the tool list that the API and the egress worker must share.
 // The worker refuses model calls to tools it does not know, which ends the turn.
 // Raise it with every new tool, together with the botbox.agy_acp_tools label in
-// images/egress-proxy/Dockerfile. v2 added the workspace knowledge tools.
-const ToolsVersion = "v2"
+// images/egress-proxy/Dockerfile. v2 added the workspace knowledge tools,
+// v3 the build run tools.
+const ToolsVersion = "v3"
 
 const (
 	toolListFiles     = "list_files"
@@ -77,6 +79,9 @@ func Tools() []map[string]any {
 	for _, tool := range knowledge.ToolDefinitions(false) {
 		tools = append(tools, map[string]any{"name": tool.Name, "description": tool.Description, "inputSchema": tool.InputSchema})
 	}
+	for _, tool := range (buildruns.Tools{}).Definitions() {
+		tools = append(tools, map[string]any{"name": tool.Name, "description": tool.Description, "inputSchema": tool.InputSchema})
+	}
 	return tools
 }
 
@@ -92,6 +97,10 @@ func schema(name, description string, properties map[string]any, required ...str
 // may hold a turn_id: the instructions for other tools mention one, and the
 // callback compares it with the turn of the session.
 type knowledgeArguments json.RawMessage
+
+// buildArguments carries a checked call to a build run tool. The callback
+// compares its turn_id with the turn of the session.
+type buildArguments json.RawMessage
 
 type fileArguments struct {
 	Path     string  `json:"path"`
@@ -173,6 +182,12 @@ func parseArguments(name string, raw json.RawMessage) (any, error) {
 			return nil, errInvalid
 		}
 		return knowledgeArguments(raw), nil
+	}
+	if (buildruns.Tools{}).Handles(name) {
+		if buildruns.ValidateArguments(raw) != nil {
+			return nil, errInvalid
+		}
+		return buildArguments(raw), nil
 	}
 	switch name {
 	case toolListFiles, toolReadFile, toolWriteFile, toolReadImage, toolAttachChatImg:
