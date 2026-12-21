@@ -30,7 +30,8 @@ const (
 	// DefaultGitTimeout bounds each git command inside the sandbox.
 	DefaultGitTimeout = 10 * time.Second
 	// TurnSnapshotTimeout bounds baseline and final snapshot capture around a turn.
-	TurnSnapshotTimeout = 5 * time.Second
+	// Large repositories with cold filesystem caches can exceed 5s during `git status`.
+	TurnSnapshotTimeout = 15 * time.Second
 )
 
 // FileStatus classifies a changed path in Git.
@@ -111,8 +112,11 @@ type RepoBaseline struct {
 }
 
 // Baseline holds pre-turn state keyed by canonical repository path.
+// Captured is true only when CaptureBaseline finished across all discovered
+// repositories without error or cancellation.
 type Baseline struct {
-	Repos map[string]RepoBaseline
+	Captured bool
+	Repos    map[string]RepoBaseline
 }
 
 // TurnSnapshot represents a persisted per-turn Git change summary and diff.

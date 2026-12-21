@@ -468,3 +468,194 @@ func TestListBranchesAndCustomBaseBranchDiff(t *testing.T) {
 		t.Fatalf("expected ErrBaseRefNotFound, got %v", err)
 	}
 }
+
+func TestCaptureTurnSnapshotsSkipsUncapturedBaseline(t *testing.T) {
+	home := t.TempDir()
+	repo := initTestRepo(t, home, "work/odoo-dev-57")
+	writeTestFile(t, filepath.Join(repo, "untracked.txt"), []byte("pre-existing\n"))
+	runner := &localSandboxExec{homeDir: home}
+
+	snaps, err := CaptureTurnSnapshots(context.Background(), runner, "env-1", Baseline{}, nil)
+	if err != nil {
+		t.Fatalf("CaptureTurnSnapshots: %v", err)
+	}
+	if len(snaps) != 0 {
+		t.Fatalf("expected 0 snapshots for uncaptured baseline, got %+v", snaps)
+	}
+}
+
+func TestCaptureBaselineCancelledContextReturnsError(t *testing.T) {
+	home := t.TempDir()
+	_ = initTestRepo(t, home, "work/odoo-dev-57")
+	runner := &localSandboxExec{homeDir: home}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	baseline, err := CaptureBaseline(ctx, runner, "env-1")
+	if err == nil {
+		t.Fatalf("expected error for cancelled context, got nil")
+	}
+	if baseline.Captured {
+		t.Fatalf("expected Captured=false on error")
+	}
+}
+
+func TestCaptureTurnSnapshotsIgnoresUntrackedNestedGitRepo(t *testing.T) {
+	home := t.TempDir()
+	outer := initTestRepo(t, home, "work/odoo-dev-57")
+	runner := &localSandboxExec{homeDir: home}
+
+	baseline, err := CaptureBaseline(context.Background(), runner, "env-1")
+	if err != nil {
+		t.Fatalf("CaptureBaseline: %v", err)
+	}
+	if !baseline.Captured {
+		t.Fatalf("expected baseline.Captured=true")
+	}
+
+	// Add a clean nested git repository inside the outer repo.
+	nested := initTestRepo(t, home, "work/odoo-dev-57/odoo")
+	if _, err := os.Stat(filepath.Join(nested, ".git")); err != nil {
+		t.Fatalf("expected nested .git: %v", err)
+	}
+
+	snaps, err := CaptureTurnSnapshots(context.Background(), runner, "env-1", baseline, nil)
+	if err != nil {
+		t.Fatalf("CaptureTurnSnapshots: %v", err)
+	}
+	if len(snaps) != 0 {
+		t.Fatalf("expected 0 snapshots for untracked clean nested repo, got %+v", snaps)
+	}
+
+	// Touch outer repo as well: nested repo must still not appear as an empty file entry.
+	writeTestFile(t, filepath.Join(outer, "README.md"), []byte("# updated\n"))
+	snaps, err = CaptureTurnSnapshots(context.Background(), runner, "env-1", baseline, nil)
+	if err != nil {
+		t.Fatalf("CaptureTurnSnapshots after edit: %v", err)
+	}
+	if len(snaps) != 1 || snaps[0].FilesChanged != 1 || snaps[0].Files[0].Path != "README.md" {
+		t.Fatalf("expected only README.md in outer snapshot, got %+v", snaps)
+	}
+}
+
+func TestRemoteURLMatchesRepo(t *testing.T) {
+	cases := []struct {
+		name        string
+		remoteURL   string
+		gitOrigin   string
+		projectPath string
+		want        bool
+	}{
+		{
+			name:        "https matching with .git",
+			remoteURL:   "https://gitlab.inovex.de/jgehring/system-map.git",
+			gitOrigin:   "https://gitlab.inovex.de:443",
+			projectPath: "jgehring/system-map",
+			want:        true,
+		},
+		{
+			name:        "https matching with credentials stripped",
+			remoteURL:   "https://" + "oauth2:placeholder@" + "gitlab.inovex.de/jgehring/system-map",
+			gitOrigin:   "https://gitlab.inovex.de",
+			projectPath: "jgehring/system-map",
+			want:        true,
+		},
+		{
+			name:        "scp ssh matching",
+			remoteURL:   "git@gitlab.inovex.de:jgehring/system-map.git",
+			gitOrigin:   "https://gitlab.inovex.de:443",
+			projectPath: "jgehring/system-map",
+			want:        true,
+		},
+		{
+			name:        "ssh scheme matching",
+			remoteURL:   "ssh://git@gitlab.inovex.de:22/jgehring/system-map.git",
+			gitOrigin:   "https://gitlab.inovex.de:443",
+			projectPath: "jgehring/system-map",
+			want:        true,
+		},
+		{
+			name:        "case insensitive host and path",
+			remoteURL:   "https://GitLab.Inovex.de/JGehring/System-Map.git",
+			gitOrigin:   "https://gitlab.inovex.de",
+			projectPath: "jgehring/system-map",
+			want:        true,
+		},
+		{
+			name:        "different project path rejected",
+			remoteURL:   "https://gitlab.inovex.de/other/odoo-dev-57.git",
+			gitOrigin:   "https://gitlab.inovex.de:443",
+			projectPath: "jgehring/system-map",
+			want:        false,
+		},
+		{
+			name:        "different host rejected",
+			remoteURL:   "https://github.com/jgehring/system-map.git",
+			gitOrigin:   "https://gitlab.inovex.de:443",
+			projectPath: "jgehring/system-map",
+			want:        false,
+		},
+		{
+			name:        "https non-default port vs default 443 rejected",
+			remoteURL:   "https://gitlab.inovex.de:8443/jgehring/system-map.git",
+			gitOrigin:   "https://gitlab.inovex.de:443",
+			projectPath: "jgehring/system-map",
+			want:        false,
+		},
+		{
+			name:        "ssh custom port matches https origin",
+			remoteURL:   "ssh://git@gitlab.inovex.de:2222/jgehring/system-map.git",
+			gitOrigin:   "https://gitlab.inovex.de:443",
+			projectPath: "jgehring/system-map",
+			want:        true,
+		},
+		{
+			name:        "different non-default port rejected",
+			remoteURL:   "https://gitlab.inovex.de:8443/jgehring/system-map.git",
+			gitOrigin:   "https://gitlab.inovex.de:9443",
+			projectPath: "jgehring/system-map",
+			want:        false,
+		},
+		{
+			name:        "empty remote rejected",
+			remoteURL:   "",
+			gitOrigin:   "https://gitlab.inovex.de:443",
+			projectPath: "jgehring/system-map",
+			want:        false,
+		},
+		{
+			name:        "malformed remote rejected",
+			remoteURL:   "not a url",
+			gitOrigin:   "https://gitlab.inovex.de:443",
+			projectPath: "jgehring/system-map",
+			want:        false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := RemoteURLMatchesRepo(tc.remoteURL, tc.gitOrigin, tc.projectPath); got != tc.want {
+				t.Fatalf("RemoteURLMatchesRepo(%q, %q, %q) = %v, want %v", tc.remoteURL, tc.gitOrigin, tc.projectPath, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRepoMatchesRemote(t *testing.T) {
+	home := t.TempDir()
+	matching := initTestRepo(t, home, "work/system-map")
+	unrelated := initTestRepo(t, home, "work/odoo-dev-57")
+	runHostGit(t, matching, "remote", "add", "origin", "https://gitlab.inovex.de/jgehring/system-map.git")
+	runHostGit(t, unrelated, "remote", "add", "origin", "git@gitlab.inovex.de:inovex/odoo-dev-57.git")
+
+	runner := &localSandboxExec{homeDir: home}
+	if !RepoMatchesRemote(context.Background(), runner, "env-1", "/home/bot/work/system-map", "https://gitlab.inovex.de:443", "jgehring/system-map") {
+		t.Fatalf("expected system-map to match build line remote")
+	}
+	if RepoMatchesRemote(context.Background(), runner, "env-1", "/home/bot/work/odoo-dev-57", "https://gitlab.inovex.de:443", "jgehring/system-map") {
+		t.Fatalf("expected odoo-dev-57 not to match system-map build line remote")
+	}
+	if RepoMatchesRemote(context.Background(), runner, "env-1", "/home/bot/../etc", "https://gitlab.inovex.de:443", "jgehring/system-map") {
+		t.Fatalf("expected invalid repo path to return false")
+	}
+}
