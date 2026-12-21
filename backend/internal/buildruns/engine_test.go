@@ -1067,3 +1067,65 @@ func TestSplitWithoutPartsFails(t *testing.T) {
 		t.Errorf("restarted split prompt:\n%s", p)
 	}
 }
+
+func TestReviewApproveChecksEvidenceAndAcceptsNumberedReferences(t *testing.T) {
+	f := newFixture(t, nil)
+	f.host.mr = githost.MergeRequest{Number: 7, Open: true, SourceBranch: "botbox/482-export", HeadSHA: headA}
+	f.host.checks = githost.Checks{Found: true, Finished: true, Checks: []githost.Check{{Name: "test", State: githost.CheckSuccess}}}
+	run := f.start(482)
+	f.planned(run)
+	f.built(run, f.dev)
+	f.advance(run)
+	f.want(run, buildruns.StatusRunning, "", "review")
+
+	review := f.lastTurn(f.reviewer)
+	f.exec(`UPDATE bot_turns SET status = 'running' WHERE id = $1`, review)
+
+	// Approve without evidence for criterion 2 fails immediately with an actionable message
+	// and does not persist a review or send the run back to build.
+	_, err := f.call(f.reviewer, review, buildruns.ToolSubmitReview, map[string]any{
+		"summary":    "Looks good.",
+		"commit_sha": headA,
+		"verdict":    "approve",
+		"evidence":   []map[string]string{{"criterion": "1. CSV header", "evidence": "test_header"}},
+	})
+	if !errors.Is(err, buildruns.ErrToolArguments) {
+		t.Fatalf("approve with missing evidence err = %v, want ErrToolArguments", err)
+	}
+	msg := f.tools.Result("", err)
+	if !strings.Contains(msg, "2") || !strings.Contains(msg, "missing evidence") {
+		t.Fatalf("unexpected tool message: %q", msg)
+	}
+	f.exec(`UPDATE bot_turns SET status = 'running' WHERE id = $1`, review)
+	if d, getErr := f.engine.Get(f.ctx, f.ws, run); getErr != nil {
+		t.Fatal(getErr)
+	} else {
+		for _, r := range d.Results {
+			if r.Kind == "review" {
+				t.Fatalf("rejected approval should not have been saved: %+v", r)
+			}
+		}
+	}
+
+	// changes_requested may omit evidence so reviewers can reject early.
+	f.mustCall(f.reviewer, review, buildruns.ToolSubmitReview, map[string]any{
+		"summary":    "Needs a fix.",
+		"commit_sha": headA,
+		"verdict":    "changes_requested",
+		"findings":   []map[string]any{{"file": "export.py", "line": 12, "text": "missing header check"}},
+	})
+
+	// Reviewer retries approve in the same turn with numbered criteria references.
+	f.mustCall(f.reviewer, review, buildruns.ToolSubmitReview, map[string]any{
+		"summary":    "All fixed.",
+		"commit_sha": headA,
+		"verdict":    "approve",
+		"evidence": []map[string]string{
+			{"criterion": "1. CSV header", "evidence": "test_header"},
+			{"criterion": "2. Empty period", "evidence": "test_empty"},
+		},
+	})
+	f.exec(`UPDATE bot_turns SET status = 'completed' WHERE id = $1`, review)
+	f.advance(run)
+	f.want(run, buildruns.StatusWaiting, buildruns.WaitApproval, "merge")
+}

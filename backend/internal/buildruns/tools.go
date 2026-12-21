@@ -9,10 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/dunkeltech/botbox/backend/internal/buildlines"
 	"github.com/dunkeltech/botbox/backend/internal/gen/db"
 	"github.com/dunkeltech/botbox/backend/internal/groups"
 	"github.com/dunkeltech/botbox/backend/internal/memory"
@@ -44,7 +46,23 @@ var (
 	ErrToolSecret = errors.New("the text contains a credential or secret value; remove it")
 
 	shaPattern = regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)
+	// criterionNamedPrefix matches explicit plan references such as "#1",
+	// "Criterion 1", "Kriterium 2", or "AC 3" (optionally followed by a summary).
+	criterionNamedPrefix = regexp.MustCompile(`(?i)^(?:#|(?:criterion|kriterium|ac)\s*)(\d+)(?:$|[.):\s–—-]+)`)
+	// criterionBarePrefix matches a bare plan number ("1", "1.", "1)", "1:", "1 - ...")
+	// without matching prose sentences that start with a number (such as "100% coverage").
+	criterionBarePrefix = regexp.MustCompile(`^(\d+)(?:$|[.):](?:\s|$)|\s+[–—-]\s+)`)
 )
+
+// toolMessageError carries a safe, actionable message for the model while
+// preserving sentinel matching via errors.Is.
+type toolMessageError struct {
+	sentinel error
+	message  string
+}
+
+func (e toolMessageError) Error() string { return e.message }
+func (e toolMessageError) Unwrap() error { return e.sentinel }
 
 // resultPayload is what a bot reports. Review fields stay empty in a result.
 type resultPayload struct {
@@ -87,14 +105,55 @@ func (p resultPayload) findingsText() string {
 	return strings.Join(parts, "; ")
 }
 
-// hasEvidence accepts the criterion text or its number in the plan.
-func (p resultPayload) hasEvidence(criterion string) bool {
+// hasEvidence accepts either the criterion text (optionally prefixed with its
+// plan number) or a reference to its 1-based number in the plan.
+func (p resultPayload) hasEvidence(index int, criterion string) bool {
+	want := strings.TrimSpace(criterion)
+	wantNorm := stripCriterionPrefix(want)
 	for _, e := range p.Evidence {
-		if strings.TrimSpace(e.Evidence) != "" && strings.EqualFold(strings.TrimSpace(e.Criterion), strings.TrimSpace(criterion)) {
+		if strings.TrimSpace(e.Evidence) == "" {
+			continue
+		}
+		got := strings.TrimSpace(e.Criterion)
+		if strings.EqualFold(got, want) || (wantNorm != "" && strings.EqualFold(stripCriterionPrefix(got), wantNorm)) {
 			return true
+		}
+		if index >= 1 {
+			if n, ok := criterionIndex(got); ok && n == index {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+func criterionIndex(raw string) (int, bool) {
+	trimmed := strings.TrimSpace(raw)
+	for _, re := range []*regexp.Regexp{criterionNamedPrefix, criterionBarePrefix} {
+		m := re.FindStringSubmatch(trimmed)
+		if len(m) < 2 {
+			continue
+		}
+		n, err := strconv.Atoi(m[1])
+		if err != nil || n < 1 {
+			return 0, false
+		}
+		return n, true
+	}
+	return 0, false
+}
+
+func stripCriterionPrefix(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	for _, re := range []*regexp.Regexp{criterionNamedPrefix, criterionBarePrefix} {
+		if loc := re.FindStringIndex(trimmed); loc != nil && loc[1] < len(trimmed) {
+			rest := strings.TrimLeft(trimmed[loc[1]:], " \t:.-–—)")
+			if rest != "" {
+				return rest
+			}
+		}
+	}
+	return trimmed
 }
 
 // Tools serve the build run tools on the bot's egress worker and in the API.
@@ -141,7 +200,7 @@ func (Tools) Definitions() []groups.TeamToolDefinition {
 				}},
 				"evidence": map[string]any{"type": "array", "maxItems": 20, "items": map[string]any{
 					"type": "object", "required": []string{"criterion", "evidence"}, "additionalProperties": false,
-					"properties": map[string]any{"criterion": str(500, "The criterion as written in the plan."), "evidence": str(1000, "Test, screenshot or log that shows it holds.")},
+					"properties": map[string]any{"criterion": str(500, "The criterion number from the plan (e.g. \"1\") or its exact text."), "evidence": str(1000, "Test, screenshot or log that shows it holds.")},
 				}},
 			}),
 		},
@@ -168,6 +227,10 @@ func (Tools) Definitions() []groups.TeamToolDefinition {
 func (Tools) Result(text string, err error) string {
 	if err == nil {
 		return text
+	}
+	var msgErr toolMessageError
+	if errors.As(err, &msgErr) {
+		return msgErr.Error()
 	}
 	for _, safe := range []error{ErrToolUnavailable, ErrToolArguments, ErrToolLimit, ErrToolPartsNamed, ErrToolSecret} {
 		if errors.Is(err, safe) {
@@ -376,6 +439,33 @@ func (t Tools) report(ctx context.Context, q *db.Queries, r *run, rt db.GetBuild
 	}
 	if err := t.guard(ctx, q, uuid.UUID(r.WorkspaceID.Bytes), fields...); err != nil {
 		return "", err
+	}
+	// Reject an approval that omits required criteria evidence immediately so
+	// the reviewer can fix it in the same turn instead of bouncing the run back
+	// to the developer step.
+	if review && p.Verdict == "approve" && hasGate(r.current(), buildlines.GateCriteriaEvidence) {
+		rows, err := q.ListBuildRunResults(ctx, db.ListBuildRunResultsParams{WorkspaceID: r.WorkspaceID, RunID: r.ID})
+		if err != nil {
+			return "", fmt.Errorf("list results for evidence check: %w", err)
+		}
+		criteria := planCriteria(decodeResults(rows))
+		if len(criteria) > 0 {
+			var missing []string
+			for i, c := range criteria {
+				if !p.hasEvidence(i+1, c) {
+					missing = append(missing, strconv.Itoa(i+1))
+				}
+			}
+			if len(missing) > 0 {
+				return "", toolMessageError{
+					sentinel: ErrToolArguments,
+					message: fmt.Sprintf(
+						"missing evidence for acceptance criteria %s (of %d); include an evidence item for each criterion (reference by plan number such as \"1\" or the exact criterion text) and call submit_review again",
+						strings.Join(missing, ", "), len(criteria),
+					),
+				}
+			}
+		}
 	}
 	raw, err := json.Marshal(p)
 	if err != nil {
