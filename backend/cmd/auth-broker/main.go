@@ -54,13 +54,10 @@ func run(logger *slog.Logger) error {
 	// Database connectivity is service configuration; individual domains are managed live in the UI.
 	if !checkOnly && cdpURL == "" && strings.TrimSpace(os.Getenv("DATABASE_URL")) != "" {
 		connectCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		policyPool, err = pgxpool.New(connectCtx, os.Getenv("DATABASE_URL"))
-		if err == nil {
-			err = policyPool.Ping(connectCtx)
-		}
+		policyPool, err = openPolicyDatabase(connectCtx, os.Getenv("DATABASE_URL"))
 		cancel()
 		if err != nil {
-			return errors.New("GitLab policy database unavailable")
+			return err
 		}
 		defer policyPool.Close()
 	}
