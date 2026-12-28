@@ -3,6 +3,14 @@
 { pkgs, lib, config, inputs, ... }:
 
 let
+  isLinux = pkgs.stdenv.hostPlatform.isLinux;
+  # Docker Desktop forwards host.docker.internal to the host loopback. A native
+  # Linux engine only routes it to the default bridge gateway, so services that
+  # containers need must also listen there. Never use 0.0.0.0: that would expose
+  # the well-known development password to the local network. Change both values
+  # if the Docker daemon uses a custom "bip".
+  dockerBridgeGateway = "172.17.0.1";
+  dockerBridgeSubnet = "172.17.0.0/16";
   devBrokerToken = ''
     broker_token="$(
       set -eu
@@ -126,7 +134,20 @@ in
 
   services.postgres = {
     enable = true;
-    listen_addresses = "127.0.0.1";
+    # Postgres only warns when the bridge address is absent, for example with
+    # Docker Desktop for Linux, and keeps serving loopback.
+    listen_addresses = "127.0.0.1" + lib.optionalString isLinux ",${dockerBridgeGateway}";
+    # The first six rules are the initdb defaults. Containers can only use the
+    # application role and database, and must send the password.
+    hbaConf = lib.mkIf isLinux ''
+      local all         all                   trust
+      host  all         all    127.0.0.1/32   trust
+      host  all         all    ::1/128        trust
+      local replication all                   trust
+      host  replication all    127.0.0.1/32   trust
+      host  replication all    ::1/128        trust
+      host  botbox      botbox ${dockerBridgeSubnet}  scram-sha-256
+    '';
     # Leave 5432 free. devenv otherwise caches a fallback port and keeps
     # listening there after the default port is free again (cachix/devenv#2684).
     port = 15432;
@@ -147,14 +168,25 @@ in
       cd backend
       exec air -c .air.toml
     '';
+    # The broker exits when its policy database is not reachable at startup.
+    auth-broker.after = [ "devenv:processes:postgres" ];
     auth-broker.exec = ''
       set -eu
       ${devBrokerToken}
       export AUTH_BROKER_TOKEN="$broker_token"
       export DATABASE_URL="$BOTBOX_EGRESS_DATABASE_URL"
+      set --
+      ${lib.optionalString isLinux ''
+        # Egress workers reach the broker through the bridge gateway. Docker
+        # refuses to publish on an address that the host does not have.
+        if ${pkgs.iproute2}/bin/ip -4 -o addr show | grep -qF " ${dockerBridgeGateway}/"; then
+          set -- --publish ${dockerBridgeGateway}:8085:8085
+        fi
+      ''}
       exec docker run --rm --init --cap-drop ALL --security-opt no-new-privileges \
         --security-opt seccomp=backend/internal/compute/docker/chromium-seccomp.json \
-        --publish 127.0.0.1:8085:8085 --env AUTH_BROKER_ADDR=0.0.0.0:8085 --env AUTH_BROKER_TOKEN --env DATABASE_URL botbox/auth-broker:dev
+        --add-host host.docker.internal:host-gateway \
+        --publish 127.0.0.1:8085:8085 "$@" --env AUTH_BROKER_ADDR=0.0.0.0:8085 --env AUTH_BROKER_TOKEN --env DATABASE_URL botbox/auth-broker:dev
     '';
     # Clear the Turbopack dev cache on startup so transient Tailwind v3 ENOENT
     # errors from git checkouts or atomic saves cannot persist across restarts.

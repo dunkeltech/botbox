@@ -76,10 +76,10 @@ API requests, and WebSockets. Stop the Compose stack first if you use the same
 port.
 
 The devenv setup uses `host.docker.internal` for containers to reach host
-services. If your Docker Engine does not provide that address, use Docker
-Compose for local runs or see the
-[runtime guide](docs/guides/runtime-and-integrations.md#bot-runtime) for service
-endpoint settings.
+services. On Linux, Postgres and the auth broker also listen on the default Docker
+bridge (`172.17.0.1`). For a custom bridge address or a remote Docker Engine, see
+the [runtime guide](docs/guides/runtime-and-integrations.md#bot-runtime) or use
+Docker Compose.
 
 Run these commands inside the devenv shell.
 
