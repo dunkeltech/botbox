@@ -43,7 +43,17 @@ workspace and under `/team`.
 The proxy database URL defaults to `DATABASE_URL`, with loopback hosts translated
 to `host.docker.internal` for Docker Desktop. The devenv configuration sets this
 explicitly. Override `BOTBOX_EGRESS_DATABASE_URL` when the proxy needs a different
-Postgres endpoint, especially on Linux or remote Docker deployments.
+Postgres endpoint, especially on remote Docker deployments.
+
+On Linux, `host.docker.internal` resolves to the default bridge gateway, not to the
+host loopback. The devenv setup therefore also binds Postgres and the auth broker to
+`172.17.0.1`. Containers on the default bridge can log in only as the `botbox` role,
+with its password. If your Docker daemon uses a custom `bip`, change
+`dockerBridgeGateway` and `dockerBridgeSubnet` in `devenv.nix`. NATS and the sandbox
+relay stay on loopback, so on Linux with devenv the egress workers poll for policy
+changes instead of receiving events, and bot-to-bot sandbox access is unavailable.
+Use Docker Compose to test these.
+
 `BOTBOX_EGRESS_IMAGE` defaults to `botbox/egress-proxy:dev`. The API provisions the
 per-bot proxy with its encryption key configuration; do not put database or
 provider credentials in the sandbox environment. Existing unproxied sandboxes
