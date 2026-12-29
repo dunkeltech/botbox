@@ -239,6 +239,11 @@ func (s *server) handleCreateBot(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	llmEffort, effortErr := resolveBotEffort(provider, req.LlmEffort, pgtype.Text{})
+	if effortErr != "" {
+		writeError(w, s.logger, http.StatusBadRequest, "validation_error", effortErr)
+		return
+	}
 	summary, summaryErr := resolveBotSummarySettings(provider, req.SummaryModel, req.SummaryEffort, botSummarySettings{})
 	if summaryErr != "" {
 		writeError(w, s.logger, http.StatusBadRequest, "validation_error", summaryErr)
@@ -308,6 +313,7 @@ func (s *server) handleCreateBot(w http.ResponseWriter, r *http.Request) {
 		LlmImageInput:      endpoint.imageInput,
 		SummaryModel:       summary.model,
 		SummaryEffort:      summary.effort,
+		LlmEffort:          llmEffort,
 	})
 	if err != nil {
 		if isForeignKeyViolation(err) {
@@ -497,6 +503,7 @@ func (s *server) handleUpdateBot(w http.ResponseWriter, r *http.Request) {
 		LlmImageInput:      existing.LlmImageInput,
 		SummaryModel:       existing.SummaryModel,
 		SummaryEffort:      existing.SummaryEffort,
+		LlmEffort:          existing.LlmEffort,
 	}
 
 	if req.Name != nil {
@@ -568,6 +575,18 @@ func (s *server) handleUpdateBot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	params.LlmEndpointID, params.LlmContextWindow, params.LlmImageInput = endpoint.endpointID, endpoint.contextWindow, endpoint.imageInput
+	// Each provider's models support other levels, so an effort chosen for the
+	// old provider could make every turn of the new one fail.
+	currentEffort := existing.LlmEffort
+	if params.LlmProvider != existing.LlmProvider {
+		currentEffort = pgtype.Text{}
+	}
+	llmEffort, effortErr := resolveBotEffort(params.LlmProvider, req.LlmEffort, currentEffort)
+	if effortErr != "" {
+		writeError(w, s.logger, http.StatusBadRequest, "validation_error", effortErr)
+		return
+	}
+	params.LlmEffort = llmEffort
 	// A summary model belongs to the provider. Switching the provider without
 	// naming a new summary model turns summaries off instead of keeping a
 	// model ID the new provider does not know.
@@ -782,6 +801,26 @@ func validateNonEmptyMax(raw string, maxLen int) (string, bool) {
 		return "", false
 	}
 	return trimmed, true
+}
+
+// resolveBotEffort applies a requested turn effort on top of the current one
+// and validates it for provider (ADR-0072). default is stored as NULL. It
+// returns a validation message instead of an error, so handlers can answer 400.
+func resolveBotEffort(provider string, effort *api.LlmEffort, current pgtype.Text) (pgtype.Text, string) {
+	next := current
+	if effort != nil {
+		if !effort.Valid() {
+			return current, "llmEffort must be default, low, medium, high, xhigh or max"
+		}
+		next = pgtype.Text{}
+		if *effort != api.LlmEffort("default") {
+			next = pgtype.Text{String: string(*effort), Valid: true}
+		}
+	}
+	if next.Valid && !bots.EffortSupported(provider) {
+		return current, "llmEffort is not available for this llmProvider"
+	}
+	return next, ""
 }
 
 // botSummarySettings are the stored summary model and effort of a bot.

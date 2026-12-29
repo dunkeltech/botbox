@@ -60,6 +60,7 @@ type Bot struct {
 	SummaryEffort      pgtype.Text        `json:"summary_effort"`
 	RoleTemplateID     pgtype.UUID        `json:"role_template_id"`
 	RoleAddition       string             `json:"role_addition"`
+	LlmEffort          pgtype.Text        `json:"llm_effort"`
 }
 
 type BotConversationSummary struct {

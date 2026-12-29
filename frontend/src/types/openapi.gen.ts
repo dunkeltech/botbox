@@ -3346,6 +3346,7 @@ export interface components {
       /** @description Selects the sandbox CLI. OpenRouter uses Pi, openai-compatible uses Pi with a workspace LLM endpoint, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing. */
       llmProvider: string;
       llmModel: string;
+      llmEffort?: components['schemas']['LlmEffort'];
       /** @description Google Cloud project ID used when llmProvider is google-cloud. */
       googleCloudProject?: string;
       /**
@@ -3374,6 +3375,11 @@ export interface components {
       /** Format: date-time */
       updatedAt: string;
     };
+    /**
+     * @description Reasoning effort for the bot's turns. default sets no effort, so the CLI's default applies. Not every model supports every level. google-acp and openai-compatible accept only default. Changing llmProvider without llmEffort resets it to default.
+     * @enum {string}
+     */
+    LlmEffort: 'default' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
     /**
      * @description Reasoning effort for summary runs. default sets no effort, so the CLI's default applies. google-acp and openai-compatible accept only default.
      * @enum {string}
@@ -3486,6 +3492,7 @@ export interface components {
       /** @description Selects the sandbox CLI. OpenRouter uses Pi, openai-compatible uses Pi with a workspace LLM endpoint, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing. */
       llmProvider: string;
       llmModel: string;
+      llmEffort?: components['schemas']['LlmEffort'];
       /** @description Google Cloud project ID used when llmProvider is google-cloud. */
       googleCloudProject?: string;
       /**
@@ -3526,6 +3533,7 @@ export interface components {
       /** @description Selects the sandbox CLI. OpenRouter uses Pi, openai-compatible uses Pi with a workspace LLM endpoint, OpenAI uses Codex, Anthropic uses Claude Code, google uses agy with a Gemini API key, google-acp uses agy over ACP with Google sign-in, and google-cloud uses agy with a Google Cloud project and pay-per-use billing. */
       llmProvider?: string;
       llmModel?: string;
+      llmEffort?: components['schemas']['LlmEffort'];
       /** @description Google Cloud project ID used when llmProvider is google-cloud. */
       googleCloudProject?: string;
       /**

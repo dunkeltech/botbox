@@ -143,6 +143,10 @@ Roles apply within a single workspace. This table covers common operations.
   waiting for a secret there. A resumed group session receives only group
   messages it has not seen; after a reset the bot gets the full group brief
   again. See [ADR-0061](adr/0061-delta-group-briefs.md).
+- Bot managers choose the reasoning effort of a bot's turns next to its model.
+  Without a choice the CLI's default applies. Google sign-in and workspace LLM
+  endpoints offer no effort. See
+  [ADR-0072](adr/0072-effort-for-bot-turns.md).
 - Bot managers can set a summary model and effort for a bot. A fresh group
   session then gets a model summary of older messages instead of copied text.
   The bot's own CLI writes the summary in its computer, without tools where

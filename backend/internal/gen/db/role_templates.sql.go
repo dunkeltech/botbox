@@ -221,7 +221,7 @@ func (q *Queries) ListRoleTemplates(ctx context.Context, workspaceID pgtype.UUID
 }
 
 const lockBotsByIDs = `-- name: LockBotsByIDs :many
-SELECT id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project, llm_endpoint_id, llm_context_window, llm_image_input, summary_model, summary_effort, role_template_id, role_addition FROM bots
+SELECT id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project, llm_endpoint_id, llm_context_window, llm_image_input, summary_model, summary_effort, role_template_id, role_addition, llm_effort FROM bots
 WHERE workspace_id = $1 AND id = ANY ($2::uuid[])
 ORDER BY id
 FOR NO KEY UPDATE
@@ -266,6 +266,7 @@ func (q *Queries) LockBotsByIDs(ctx context.Context, arg LockBotsByIDsParams) ([
 			&i.SummaryEffort,
 			&i.RoleTemplateID,
 			&i.RoleAddition,
+			&i.LlmEffort,
 		); err != nil {
 			return nil, err
 		}
@@ -278,7 +279,7 @@ func (q *Queries) LockBotsByIDs(ctx context.Context, arg LockBotsByIDsParams) ([
 }
 
 const lockBotsByRoleTemplate = `-- name: LockBotsByRoleTemplate :many
-SELECT id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project, llm_endpoint_id, llm_context_window, llm_image_input, summary_model, summary_effort, role_template_id, role_addition FROM bots
+SELECT id, workspace_id, owner_user_id, name, description, avatar_seed, llm_mode, llm_provider, llm_model, driver_type, reply_language, created_at, updated_at, memory_auto_save, turn_timeout_minutes, ask_before, google_cloud_project, llm_endpoint_id, llm_context_window, llm_image_input, summary_model, summary_effort, role_template_id, role_addition, llm_effort FROM bots
 WHERE workspace_id = $1 AND role_template_id = $2::uuid
 ORDER BY id
 FOR NO KEY UPDATE
@@ -323,6 +324,7 @@ func (q *Queries) LockBotsByRoleTemplate(ctx context.Context, arg LockBotsByRole
 			&i.SummaryEffort,
 			&i.RoleTemplateID,
 			&i.RoleAddition,
+			&i.LlmEffort,
 		); err != nil {
 			return nil, err
 		}

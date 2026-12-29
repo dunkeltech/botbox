@@ -1432,6 +1432,36 @@ func (e LLMEndpointTokenStatus) Valid() bool {
 	}
 }
 
+// Defines values for LlmEffort.
+const (
+	LlmEffortDefault LlmEffort = "default"
+	LlmEffortHigh    LlmEffort = "high"
+	LlmEffortLow     LlmEffort = "low"
+	LlmEffortMax     LlmEffort = "max"
+	LlmEffortMedium  LlmEffort = "medium"
+	LlmEffortXhigh   LlmEffort = "xhigh"
+)
+
+// Valid indicates whether the value is a known member of the LlmEffort enum.
+func (e LlmEffort) Valid() bool {
+	switch e {
+	case LlmEffortDefault:
+		return true
+	case LlmEffortHigh:
+		return true
+	case LlmEffortLow:
+		return true
+	case LlmEffortMax:
+		return true
+	case LlmEffortMedium:
+		return true
+	case LlmEffortXhigh:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LlmMode.
 const (
 	Cli LlmMode = "cli"
@@ -1764,22 +1794,22 @@ func (e SubscriptionUsagePeriod) Valid() bool {
 
 // Defines values for SummaryEffort.
 const (
-	Default SummaryEffort = "default"
-	High    SummaryEffort = "high"
-	Low     SummaryEffort = "low"
-	Medium  SummaryEffort = "medium"
+	SummaryEffortDefault SummaryEffort = "default"
+	SummaryEffortHigh    SummaryEffort = "high"
+	SummaryEffortLow     SummaryEffort = "low"
+	SummaryEffortMedium  SummaryEffort = "medium"
 )
 
 // Valid indicates whether the value is a known member of the SummaryEffort enum.
 func (e SummaryEffort) Valid() bool {
 	switch e {
-	case Default:
+	case SummaryEffortDefault:
 		return true
-	case High:
+	case SummaryEffortHigh:
 		return true
-	case Low:
+	case SummaryEffortLow:
 		return true
-	case Medium:
+	case SummaryEffortMedium:
 		return true
 	default:
 		return false
@@ -2191,6 +2221,9 @@ type Bot struct {
 
 	// LlmContextWindow Context window in tokens that Pi assumes for an openai-compatible model. Defaults to 32768 when unset.
 	LlmContextWindow *int32 `json:"llmContextWindow,omitempty"`
+
+	// LlmEffort Reasoning effort for the bot's turns. default sets no effort, so the CLI's default applies. Not every model supports every level. google-acp and openai-compatible accept only default. Changing llmProvider without llmEffort resets it to default.
+	LlmEffort *LlmEffort `json:"llmEffort,omitempty"`
 
 	// LlmEndpointId Workspace LLM endpoint. Required when llmProvider is openai-compatible. Claude Code, Codex and agy (Gemini API key) bots may route through an AI gateway that serves their protocol (ADR-0064); other providers reject it.
 	LlmEndpointId *openapi_types.UUID `json:"llmEndpointId,omitempty"`
@@ -3041,6 +3074,9 @@ type CreateBotRequest struct {
 	// LlmContextWindow Context window in tokens that Pi assumes for an openai-compatible model. Defaults to 32768 when unset.
 	LlmContextWindow *int32 `json:"llmContextWindow,omitempty"`
 
+	// LlmEffort Reasoning effort for the bot's turns. default sets no effort, so the CLI's default applies. Not every model supports every level. google-acp and openai-compatible accept only default. Changing llmProvider without llmEffort resets it to default.
+	LlmEffort *LlmEffort `json:"llmEffort,omitempty"`
+
 	// LlmEndpointId Workspace LLM endpoint. Required when llmProvider is openai-compatible. Claude Code, Codex and agy (Gemini API key) bots may route through an AI gateway that serves their protocol (ADR-0064); other providers reject it.
 	LlmEndpointId *openapi_types.UUID `json:"llmEndpointId,omitempty"`
 
@@ -3871,6 +3907,9 @@ type LLMEndpointModelList struct {
 // LLMEndpointTokenStatus Lifetime of the stored token. none means no token, unknown means no expiry was entered, expiring means less than an hour is left.
 type LLMEndpointTokenStatus string
 
+// LlmEffort Reasoning effort for the bot's turns. default sets no effort, so the CLI's default applies. Not every model supports every level. google-acp and openai-compatible accept only default. Changing llmProvider without llmEffort resets it to default.
+type LlmEffort string
+
 // LlmMode defines model for LlmMode.
 type LlmMode string
 
@@ -4388,6 +4427,9 @@ type UpdateBotRequest struct {
 
 	// LlmContextWindow Context window in tokens that Pi assumes for an openai-compatible model. Defaults to 32768 when unset.
 	LlmContextWindow *int32 `json:"llmContextWindow,omitempty"`
+
+	// LlmEffort Reasoning effort for the bot's turns. default sets no effort, so the CLI's default applies. Not every model supports every level. google-acp and openai-compatible accept only default. Changing llmProvider without llmEffort resets it to default.
+	LlmEffort *LlmEffort `json:"llmEffort,omitempty"`
 
 	// LlmEndpointId Workspace LLM endpoint. Required when llmProvider is openai-compatible. Claude Code, Codex and agy (Gemini API key) bots may route through an AI gateway that serves their protocol (ADR-0064); other providers reject it.
 	LlmEndpointId *openapi_types.UUID `json:"llmEndpointId,omitempty"`

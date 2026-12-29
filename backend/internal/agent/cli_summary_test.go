@@ -149,17 +149,56 @@ func TestNormalRunsSendNoSummaryAcknowledgement(t *testing.T) {
 	}
 }
 
+// TestTurnsPassTheEffortToEveryCLI covers ADR-0072: a normal turn, new or
+// resumed, takes the effort and keeps the tools a summary run loses.
+func TestTurnsPassTheEffortToEveryCLI(t *testing.T) {
+	proxy := httptest.NewServer(http.NotFoundHandler())
+	defer proxy.Close()
+	const session = "0199c0de-0000-7000-8000-000000000001"
+	for _, tt := range []struct {
+		cli, model, flag, value, tools string
+	}{
+		{"claude", "claude-opus-5-5", "--effort", "max", "--dangerously-skip-permissions"},
+		{"codex", "gpt-5", "-c", `model_reasoning_effort="max"`, "--dangerously-bypass-approvals-and-sandbox"},
+		{"pi", "anthropic/claude-opus-5-5", "--thinking", "max", "builtin:mcp"},
+		{"agy", "gemini-flash", "--effort", "max", "--dangerously-skip-permissions"},
+	} {
+		for _, resume := range []string{"", session} {
+			t.Run(tt.cli+"/"+resume, func(t *testing.T) {
+				t.Setenv("HTTP_PROXY", "")
+				if tt.cli == "pi" {
+					t.Setenv("HTTP_PROXY", proxy.URL)
+				}
+				req := &agentv1.RunCLIRequest{Cli: tt.cli, Prompt: "hello", Model: tt.model, SessionId: resume, Effort: "max"}
+				run := runSummaryFixture(t, tt.cli, req)
+				if !hasPair(run.args, tt.flag, tt.value) || !slices.Contains(run.args, tt.tools) {
+					t.Errorf("arguments %q miss %s %s or %s", run.args, tt.flag, tt.value, tt.tools)
+				}
+				req.Effort = ""
+				run = runSummaryFixture(t, tt.cli, req)
+				for _, arg := range run.args {
+					if arg == "--effort" || arg == "--thinking" || strings.HasPrefix(arg, "model_reasoning_effort") {
+						t.Errorf("default effort passes %s: %q", arg, run.args)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestSummaryRunValidation(t *testing.T) {
 	t.Setenv("HTTP_PROXY", "")
 	server := agent.NewServerWithOptions(agent.ServerOptions{HomeDir: t.TempDir()})
 	for name, req := range map[string]*agentv1.RunCLIRequest{
-		"resumes a session":          {Cli: "claude", Prompt: "p", Summary: true, SessionId: "saved"},
-		"unknown effort":             {Cli: "claude", Prompt: "p", Summary: true, Effort: "max"},
-		"oversized rules":            {Cli: "claude", Prompt: "p", Summary: true, SystemPrompt: strings.Repeat("r", 16<<10+1)},
-		"null byte in rules":         {Cli: "claude", Prompt: "p", Summary: true, SystemPrompt: "a\x00b"},
-		"effort outside summary":     {Cli: "claude", Prompt: "p", Effort: "low"},
-		"rules outside summary":      {Cli: "claude", Prompt: "p", SystemPrompt: "rules"},
-		"effort for an LLM endpoint": {Cli: "pi", Prompt: "p", Model: "qwen2.5:7b", PiProvider: "openai-compatible", Summary: true, Effort: "low"},
+		"resumes a session":           {Cli: "claude", Prompt: "p", Summary: true, SessionId: "saved"},
+		"unknown effort":              {Cli: "claude", Prompt: "p", Summary: true, Effort: "max"},
+		"oversized rules":             {Cli: "claude", Prompt: "p", Summary: true, SystemPrompt: strings.Repeat("r", 16<<10+1)},
+		"null byte in rules":          {Cli: "claude", Prompt: "p", Summary: true, SystemPrompt: "a\x00b"},
+		"unknown turn effort":         {Cli: "claude", Prompt: "p", Effort: "minimal"},
+		"config in a turn effort":     {Cli: "codex", Prompt: "p", Effort: `low" -c x="y`},
+		"turn effort for an endpoint": {Cli: "pi", Prompt: "p", Model: "qwen2.5:7b", PiProvider: "openai-compatible", Effort: "low"},
+		"rules outside summary":       {Cli: "claude", Prompt: "p", SystemPrompt: "rules"},
+		"effort for an LLM endpoint":  {Cli: "pi", Prompt: "p", Model: "qwen2.5:7b", PiProvider: "openai-compatible", Summary: true, Effort: "low"},
 	} {
 		stream := &fakeCLIStream{ctx: t.Context()}
 		if err := server.RunCLI(req, stream); status.Code(err) != codes.InvalidArgument {

@@ -95,13 +95,13 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 			if req.SystemPrompt != "" {
 				args = append(args, "--system-prompt", req.SystemPrompt)
 			}
-			if req.Effort != "" {
-				args = append(args, "--effort", req.Effort)
-			}
 		} else {
 			// Built-in WebFetch/WebSearch phone home to claude.ai and fail in the sandbox
 			// before ever reaching the per-bot egress proxy; use curl or desktop browser tools.
 			args = append(args, "--dangerously-skip-permissions", "--disallowedTools", "WebFetch,WebSearch")
+		}
+		if req.Effort != "" {
+			args = append(args, "--effort", req.Effort)
 		}
 		if req.SessionId != "" {
 			args = append(args, "--resume", req.SessionId)
@@ -118,11 +118,11 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 			// sandbox, no MCP servers and an ephemeral session keep the
 			// summary run as close to text-only as Codex allows (ADR-0062).
 			args = append(args, "--ephemeral", "--skip-git-repo-check", "-s", "read-only", "-c", "mcp_servers={}")
-			if req.Effort != "" {
-				args = append(args, "-c", "model_reasoning_effort=\""+req.Effort+"\"")
-			}
 		} else {
 			args = append(args, "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check")
+		}
+		if req.Effort != "" {
+			args = append(args, "-c", "model_reasoning_effort=\""+req.Effort+"\"")
 		}
 		for _, img := range resolvedImages {
 			// Single-token flag form guarantees stdin "-" is never consumed as an image path.
@@ -148,13 +148,13 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 			if req.SystemPrompt != "" {
 				args = append(args, "--system-prompt", req.SystemPrompt)
 			}
-			if req.Effort != "" {
-				args = append(args, "--thinking", req.Effort)
-			}
 		} else {
 			args = append(args, "--no-extensions", "--extension", "builtin:mcp",
 				"--no-skills", "--no-prompt-templates", "--provider", piProviderID(piEndpoint), "--api-key", "botbox-placeholder",
 				"--session-dir", filepath.Join(s.homeDir, ".botbox", "pi-sessions"))
+		}
+		if req.Effort != "" {
+			args = append(args, "--thinking", req.Effort)
 		}
 		if req.SessionId != "" {
 			args = append(args, "--session-id", req.SessionId)
@@ -173,13 +173,13 @@ func (s *Server) RunCLI(req *agentv1.RunCLIRequest, stream grpc.ServerStreamingS
 			// any tool call, so the summary stays text-only (ADR-0062).
 			// Chat content must not expand into slash commands either.
 			args = append(args, "--disable-slash-commands")
-			if req.Effort != "" {
-				args = append(args, "--effort", req.Effort)
-			}
 		} else {
 			// Headless agy cannot ask for permission and would deny every tool, so
 			// the sandbox is the boundary here, as for claude and codex.
 			args = append(args, "--dangerously-skip-permissions")
+		}
+		if req.Effort != "" {
+			args = append(args, "--effort", req.Effort)
 		}
 		if !req.AgyGoogleCloud {
 			// modelProvider "gemini" selects the Gemini API with GEMINI_API_KEY
@@ -404,12 +404,16 @@ func appendNoProxyHost(existing, proxyURL string) string {
 // travels as a process argument for Claude Code and Pi.
 const maxSummarySystemPrompt = 16 << 10
 
-// validSummaryRequest keeps the summary fields to summary runs. A summary
+// validSummaryRequest keeps the summary fields to summary runs and checks the
+// effort, which reaches a command line, against the levels of the run. A summary
 // never resumes a session, so it cannot read or extend a turn's history.
 func validSummaryRequest(req *agentv1.RunCLIRequest) error {
 	if !req.Summary {
-		if req.SystemPrompt != "" || req.Effort != "" {
-			return status.Error(codes.InvalidArgument, "system prompt and effort require summary mode")
+		if req.SystemPrompt != "" {
+			return status.Error(codes.InvalidArgument, "system prompt requires summary mode")
+		}
+		if req.Effort != "" && !bots.ValidTurnEffort(req.Effort) {
+			return status.Error(codes.InvalidArgument, "invalid effort")
 		}
 		return nil
 	}

@@ -19,6 +19,14 @@ import (
 // sandbox image must be rebuilt before the bot can summarize in its computer.
 var ErrSummaryUnsupported = errors.New("sandbox agent does not support summary runs")
 
+// ErrEffortUnsupported means the sandbox agent predates an effort for normal
+// turns (ADR-0072). The sandbox image must be rebuilt first.
+var ErrEffortUnsupported = errors.New("sandbox agent does not support an effort for turns")
+
+// staleEffortRefusal is how an agent older than ADR-0072 refuses an effort
+// outside summary mode. Current agents never send it.
+const staleEffortRefusal = "system prompt and effort require summary mode"
+
 // RunCLI streams a sandbox CLI turn through the authenticated agent connection.
 func (d *Driver) RunCLI(ctx context.Context, id compute.EnvID, cli, prompt, session, model string, emit func(engine.Event) error) error {
 	return d.runCLIRequest(ctx, id, &agentv1.RunCLIRequest{Cli: cli, Prompt: prompt, SessionId: session, Model: model}, emit)
@@ -61,8 +69,9 @@ func (d *Driver) RunCLIOpenAICompatible(ctx context.Context, id compute.EnvID, p
 func (d *Driver) runCLIRequest(ctx context.Context, id compute.EnvID, req *agentv1.RunCLIRequest, emit func(engine.Event) error) error {
 	opts := compute.CLIRunOptionsFrom(ctx)
 	if opts.Summary {
-		req.Summary, req.SystemPrompt, req.Effort = true, opts.SystemPrompt, opts.Effort
+		req.Summary, req.SystemPrompt = true, opts.SystemPrompt
 	}
+	req.Effort = opts.Effort
 	req.PinHelperModels = opts.PinHelperModels
 	if len(opts.Images) > 0 {
 		req.Images = make([]*agentv1.CLIImage, 0, len(opts.Images))
@@ -110,6 +119,8 @@ func (d *Driver) runCLIRequest(ctx context.Context, id compute.EnvID, req *agent
 			}
 			if recvErr != nil {
 				switch {
+				case status.Code(recvErr) == codes.InvalidArgument && status.Convert(recvErr).Message() == staleEffortRefusal:
+					finalErr = engine.WithFailureCode(engine.FailureSandboxOutdated, ErrEffortUnsupported)
 				case status.Code(recvErr) == codes.ResourceExhausted:
 					// The agent stopped the CLI at its output limit.
 					finalErr = engine.WithFailureCode(engine.FailureOutputLimit, recvErr)

@@ -687,6 +687,7 @@ describe('turn failure recovery', () => {
     ['engine.cli_unavailable', 'isolated Docker computer'],
     ['engine.computer_not_running', 'Start the bot computer'],
     ['engine.computer_restart_required', 'replace its simulated computer'],
+    ['engine.sandbox_outdated', 'does not support the effort'],
     ['engine.proxy_unavailable', 'egress proxy'],
     ['engine.credentials_missing', 'provider credential'],
     ['engine.agy_login_required', 'Sign in to Antigravity'],
