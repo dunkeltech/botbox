@@ -238,8 +238,13 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 				return engine.WithFailureCode(engine.FailureComputerNotRunning, stageErr)
 			}
 		}
-		if pinHelperModels || len(stagedImages) > 0 {
+		effort := ""
+		if bots.EffortSupported(s.Bot.LlmProvider) {
+			effort = s.Bot.LlmEffort.String
+		}
+		if pinHelperModels || len(stagedImages) > 0 || effort != "" {
 			ctx = compute.WithCLIRunOptions(ctx, compute.CLIRunOptions{
+				Effort:          effort,
 				PinHelperModels: pinHelperModels,
 				Images:          stagedImages,
 			})
@@ -292,7 +297,7 @@ func runCLITurnWithBroker(ctx context.Context, pool *pgxpool.Pool, q *db.Queries
 		}
 		slog.Warn("cli turn failed", "bot_id", s.BotID.String(), "err", cause)
 		switch engine.TurnFailureCode(runErr) {
-		case engine.FailureStreamFormat, engine.FailureOutputLimit, engine.FailureAgyLoginRequired, engine.FailureCLIUnavailable:
+		case engine.FailureStreamFormat, engine.FailureOutputLimit, engine.FailureAgyLoginRequired, engine.FailureCLIUnavailable, engine.FailureSandboxOutdated:
 			return runErr
 		}
 		return engine.WithFailureCode(engine.FailureProvider, runErr)

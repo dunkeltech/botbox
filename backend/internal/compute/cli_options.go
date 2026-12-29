@@ -23,7 +23,8 @@ type CLIRunOptions struct {
 	Summary bool
 	// SystemPrompt replaces the CLI's system prompt in a summary run.
 	SystemPrompt string
-	// Effort is low, medium, high or empty for the CLI's default.
+	// Effort is the reasoning effort of the run or empty for the CLI's
+	// default. Bot turns also accept xhigh and max (ADR-0072).
 	Effort string
 	// PinHelperModels makes Claude Code use the bot's model for its
 	// background and subagent requests too. Behind an AI gateway, its default

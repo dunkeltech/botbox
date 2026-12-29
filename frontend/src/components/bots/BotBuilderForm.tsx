@@ -46,6 +46,7 @@ import type {
   Bot,
   DriverType,
   LLMEndpoint,
+  LlmEffort,
   SummaryEffort,
   WorkspaceSummary,
 } from '@/types/api';
@@ -88,6 +89,14 @@ const GATEWAY_AGENTS = new Set(['anthropic', 'openai', 'google']);
 const MIN_CONTEXT_WINDOW = 2048;
 const MAX_CONTEXT_WINDOW = 2000000;
 const STANDARD_LANGUAGES = ['en', 'de', 'fr'] as const;
+const EFFORTS: LlmEffort[] = [
+  'default',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+];
 const SUMMARY_EFFORTS: SummaryEffort[] = ['default', 'low', 'medium', 'high'];
 
 const DEFAULT_TURN_TIMEOUT_MINUTES = 10;
@@ -138,6 +147,10 @@ export function BotBuilderForm({
   });
   const [llmProvider, setLlmProvider] = useState(savedModel.provider);
   const [llmModel, setLlmModel] = useState(savedModel.model);
+  const [savedEffort, setSavedEffort] = useState<LlmEffort>(
+    bot?.llmEffort ?? 'default',
+  );
+  const [llmEffort, setLlmEffort] = useState(savedEffort);
   const [savedGoogleCloudProject, setSavedGoogleCloudProject] = useState(
     bot?.googleCloudProject ?? '',
   );
@@ -291,8 +304,8 @@ export function BotBuilderForm({
             : t('endpointModelNeedsPrice')
           : modelHelp;
   // agy over ACP has no effort setting, and endpoints do not advertise
-  // reasoning support (ADR-0062).
-  const summaryEffortAvailable = !endpointBot && !nativeACP;
+  // reasoning support (ADR-0062, ADR-0072).
+  const effortAvailable = !endpointBot && !nativeACP;
   // Summary models come from the same priced list as the bot's own model,
   // because the bot's CLI runs the summary with the bot's credential.
   const summaryModels = usesEndpointModels
@@ -303,10 +316,13 @@ export function BotBuilderForm({
     summaryModel !== '' &&
     summaryModel === savedSummary.model;
   const trimmedSummaryModel = summaryModel.trim();
+  const effortFields = {
+    llmEffort: effortAvailable ? llmEffort : ('default' as LlmEffort),
+  };
   const summaryFields = {
     summaryModel: trimmedSummaryModel,
     summaryEffort:
-      trimmedSummaryModel !== '' && summaryEffortAvailable
+      trimmedSummaryModel !== '' && effortAvailable
         ? summaryEffort
         : ('default' as SummaryEffort),
   };
@@ -360,6 +376,7 @@ export function BotBuilderForm({
             ? { googleCloudProject: trimmedGoogleCloudProject }
             : {}),
           ...endpointFields,
+          ...effortFields,
           ...summaryFields,
           driverType,
           replyLanguage,
@@ -390,6 +407,7 @@ export function BotBuilderForm({
                 ...clearGateway,
               }
             : {}),
+          ...effortFields,
           ...summaryFields,
           driverType,
           replyLanguage,
@@ -420,6 +438,9 @@ export function BotBuilderForm({
         setLlmEndpointId(nextEndpoint.endpointId);
         setContextWindow(nextEndpoint.contextWindow);
         setImageInput(nextEndpoint.imageInput);
+        const nextEffort = updated.llmEffort ?? 'default';
+        setSavedEffort(nextEffort);
+        setLlmEffort(nextEffort);
         const nextSummary = {
           model: updated.summaryModel ?? '',
           effort: updated.summaryEffort ?? 'default',
@@ -635,6 +656,8 @@ export function BotBuilderForm({
                 restoreEndpoint ? savedEndpoint.contextWindow : '',
               );
               setImageInput(restoreEndpoint && savedEndpoint.imageInput);
+              // Each provider's models support other effort levels.
+              setLlmEffort(restoreEndpoint ? savedEffort : 'default');
               // A summary model belongs to its provider.
               setSummaryModel(restoreEndpoint ? savedSummary.model : '');
               setSummaryEffort(
@@ -785,6 +808,24 @@ export function BotBuilderForm({
               ))}
             </Select>
           )}
+
+          {effortAvailable ? (
+            <Select
+              label={t('effortLabel')}
+              helperText={t('effortHelp')}
+              value={llmEffort}
+              disabled={!canEdit}
+              onChange={(event) =>
+                setLlmEffort(event.target.value as LlmEffort)
+              }
+            >
+              {EFFORTS.map((effort) => (
+                <option key={effort} value={effort}>
+                  {t(`efforts.${effort}`)}
+                </option>
+              ))}
+            </Select>
+          ) : null}
         </div>
         {nativeACP ? (
           <div className="rounded-card border border-amber-line bg-amber-tint p-3 text-[14px] text-ink">
@@ -931,7 +972,7 @@ export function BotBuilderForm({
                 ))}
               </Select>
             )}
-            {summaryEffortAvailable ? (
+            {effortAvailable ? (
               <Select
                 label={t('summaryEffortLabel')}
                 helperText={t('summaryEffortHelp')}

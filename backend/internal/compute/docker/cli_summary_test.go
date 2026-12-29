@@ -15,6 +15,8 @@ import (
 	"github.com/dunkeltech/botbox/backend/internal/engine"
 	agentv1 "github.com/dunkeltech/botbox/backend/internal/gen/proto/agent/v1"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func TestSummaryRunReachesTheAgentInSummaryMode(t *testing.T) {
@@ -83,5 +85,38 @@ func TestSummaryRunStopsAnAgentWithoutSummaryMode(t *testing.T) {
 	// A normal turn needs no acknowledgement.
 	if err := drv.RunCLI(t.Context(), "cid", "claude", "messages", "", "", func(engine.Event) error { return nil }); err != nil {
 		t.Fatalf("normal run: %v", err)
+	}
+}
+
+// refusingAgent records the effort and refuses the run.
+type refusingAgent struct {
+	agentv1.UnimplementedAgentServiceServer
+	message string
+	effort  string
+}
+
+func (s *refusingAgent) RunCLI(req *agentv1.RunCLIRequest, _ grpc.ServerStreamingServer[agentv1.RunCLIResponse]) error {
+	s.effort = req.Effort
+	return status.Error(codes.InvalidArgument, s.message)
+}
+
+// An agent older than ADR-0072 refuses an effort for normal turns. People must
+// learn that the image is outdated instead of reading a provider failure.
+func TestTurnEffortNamesAnOutdatedAgent(t *testing.T) {
+	svc := &refusingAgent{message: "system prompt and effort require summary mode"}
+	drv := cliTestDriver(t, svc)
+	ctx := compute.WithCLIRunOptions(t.Context(), compute.CLIRunOptions{Effort: "high"})
+	run := func() error {
+		return drv.RunCLI(ctx, "cid", "claude", "hi", "", "claude-opus-5-5", func(engine.Event) error { return nil })
+	}
+	if err := run(); !errors.Is(err, docker.ErrEffortUnsupported) || engine.TurnFailureCode(err) != engine.FailureSandboxOutdated {
+		t.Fatalf("err=%v code=%q", err, engine.TurnFailureCode(err))
+	}
+	if svc.effort != "high" {
+		t.Fatalf("effort sent=%q", svc.effort)
+	}
+	svc.message = "invalid CLI turn"
+	if err := run(); err == nil || errors.Is(err, docker.ErrEffortUnsupported) {
+		t.Fatalf("other refusal err=%v", err)
 	}
 }

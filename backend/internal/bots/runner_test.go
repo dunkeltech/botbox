@@ -100,6 +100,22 @@ func TestSummaryProviderRules(t *testing.T) {
 		if got := SummaryEffortSupported(tt.provider); got != tt.effort {
 			t.Errorf("SummaryEffortSupported(%q)=%t", tt.provider, got)
 		}
+		if got := EffortSupported(tt.provider); got != tt.effort {
+			t.Errorf("EffortSupported(%q)=%t", tt.provider, got)
+		}
+	}
+}
+
+func TestValidTurnEffort(t *testing.T) {
+	for _, effort := range []string{"low", "medium", "high", "xhigh", "max"} {
+		if !ValidTurnEffort(effort) {
+			t.Errorf("effort %q refused", effort)
+		}
+	}
+	for _, effort := range []string{"", "default", "HIGH", " low", "minimal", "low\" -c x=\"y"} {
+		if ValidTurnEffort(effort) {
+			t.Errorf("effort %q accepted", effort)
+		}
 	}
 }
 

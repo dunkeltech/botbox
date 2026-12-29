@@ -5558,6 +5558,8 @@ components:
           type: string
         llmModel:
           type: string
+        llmEffort:
+          $ref: '#/components/schemas/LlmEffort'
         googleCloudProject:
           description: Google Cloud project ID used when llmProvider is google-cloud.
           type: string
@@ -5603,6 +5605,11 @@ components:
         updatedAt:
           type: string
           format: date-time
+
+    LlmEffort:
+      description: Reasoning effort for the bot's turns. default sets no effort, so the CLI's default applies. Not every model supports every level. google-acp and openai-compatible accept only default. Changing llmProvider without llmEffort resets it to default.
+      type: string
+      enum: [default, low, medium, high, xhigh, max]
 
     SummaryEffort:
       description: Reasoning effort for summary runs. default sets no effort, so the CLI's default applies. google-acp and openai-compatible accept only default.
@@ -5813,6 +5820,8 @@ components:
           type: string
         llmModel:
           type: string
+        llmEffort:
+          $ref: '#/components/schemas/LlmEffort'
         googleCloudProject:
           description: Google Cloud project ID used when llmProvider is google-cloud.
           type: string
@@ -5877,6 +5886,8 @@ components:
           type: string
         llmModel:
           type: string
+        llmEffort:
+          $ref: '#/components/schemas/LlmEffort'
         googleCloudProject:
           description: Google Cloud project ID used when llmProvider is google-cloud.
           type: string

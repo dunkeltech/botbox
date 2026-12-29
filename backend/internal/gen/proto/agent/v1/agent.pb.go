@@ -1556,8 +1556,9 @@ type RunCLIRequest struct {
 	// system_prompt replaces the CLI's system prompt in summary mode. CLIs
 	// without such an option receive it in front of the prompt.
 	SystemPrompt string `protobuf:"bytes,12,opt,name=system_prompt,json=systemPrompt,proto3" json:"system_prompt,omitempty"`
-	// effort is low, medium or high in summary mode, or empty for the CLI's
-	// default.
+	// effort is low, medium, high, xhigh or max, or empty for the CLI's
+	// default. Summary mode accepts only low, medium and high. An agent older
+	// than ADR-0072 refuses an effort outside summary mode.
 	Effort string `protobuf:"bytes,13,opt,name=effort,proto3" json:"effort,omitempty"`
 	// pin_helper_models makes Claude Code use model for its background and
 	// subagent requests too. Behind an AI gateway its default helper models

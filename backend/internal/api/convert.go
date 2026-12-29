@@ -329,6 +329,10 @@ func toAPIBotWithEnv(b db.Bot, env *db.Environment) api.Bot {
 	if b.SummaryEffort.Valid {
 		summaryEffort = api.SummaryEffort(b.SummaryEffort.String)
 	}
+	llmEffort := api.LlmEffort("default")
+	if b.LlmEffort.Valid {
+		llmEffort = api.LlmEffort(b.LlmEffort.String)
+	}
 	return api.Bot{
 		Id:                 fromPGUUID(b.ID),
 		WorkspaceId:        fromPGUUID(b.WorkspaceID),
@@ -341,6 +345,7 @@ func toAPIBotWithEnv(b db.Bot, env *db.Environment) api.Bot {
 		LlmMode:            api.LlmMode(b.LlmMode),
 		LlmProvider:        b.LlmProvider,
 		LlmModel:           b.LlmModel,
+		LlmEffort:          &llmEffort,
 		GoogleCloudProject: googleCloudProject,
 		LlmEndpointId:      endpointID,
 		LlmContextWindow:   contextWindow,

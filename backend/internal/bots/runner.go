@@ -129,6 +129,31 @@ const (
 	SummaryEffortHigh   = "high"
 )
 
+// Effort levels that only a bot's own turns accept, in addition to the summary
+// levels (ADR-0072).
+const (
+	EffortXHigh = "xhigh"
+	EffortMax   = "max"
+)
+
+// ValidTurnEffort reports whether effort is a level a bot turn may request.
+func ValidTurnEffort(effort string) bool {
+	switch effort {
+	case SummaryEffortLow, SummaryEffortMedium, SummaryEffortHigh, EffortXHigh, EffortMax:
+		return true
+	default:
+		return false
+	}
+}
+
+// EffortSupported reports whether the CLI of provider takes an effort.
+// agy over ACP has no effort setting, and workspace endpoints do not
+// advertise reasoning support (ADR-0059).
+func EffortSupported(provider string) bool {
+	cli, _ := RunnerForProvider(provider)
+	return cli != "" && provider != AgyACPProvider && provider != OpenAICompatibleProvider
+}
+
 // SummarySupported reports whether a bot of provider can summarize older
 // group messages. The bot's own CLI runs the summary in its computer, so
 // every provider with a runner can (ADR-0062).
@@ -138,10 +163,8 @@ func SummarySupported(provider string) bool {
 }
 
 // SummaryEffortSupported reports whether a summary run may set an effort.
-// agy over ACP has no effort setting, and workspace endpoints do not
-// advertise reasoning support (ADR-0059).
 func SummaryEffortSupported(provider string) bool {
-	return SummarySupported(provider) && provider != AgyACPProvider && provider != OpenAICompatibleProvider
+	return SummarySupported(provider) && EffortSupported(provider)
 }
 
 // ValidSummaryModel checks a summary model ID with the same rules as the

@@ -88,6 +88,16 @@ func TestGatewayPreflightPinsModelsChecksExpiryAndKeepsSubscription(t *testing.T
 		t.Fatalf("api key run = %+v", computer)
 	}
 
+	if computer.options.Effort != "" {
+		t.Fatalf("default effort sent %q", computer.options.Effort)
+	}
+	exec("UPDATE bots SET llm_effort='xhigh' WHERE id=$1", bot)
+	run("")
+	if computer.calls != 2 || computer.options.Effort != "xhigh" || computer.options.Summary || !computer.options.PinHelperModels {
+		t.Fatalf("effort run = %+v", computer)
+	}
+	computer.calls = 1
+
 	// An expired token stops the turn before the CLI starts.
 	exec("UPDATE llm_endpoints SET token_expires_at=now() - interval '1 minute' WHERE id=$1", endpoint)
 	run(engine.FailureGatewayTokenExpired)
@@ -112,7 +122,7 @@ func TestGatewayPreflightPinsModelsChecksExpiryAndKeepsSubscription(t *testing.T
 	exec("UPDATE llm_endpoints SET anthropic_subscription_header='x-gateway-key' WHERE id=$1", endpoint)
 	exec("UPDATE bots SET llm_model='claude-opus-5-5' WHERE id=$1", bot)
 	run("")
-	if computer.calls != 3 || !computer.subscription || computer.options.PinHelperModels || computer.model != "claude-opus-5-5" {
+	if computer.calls != 3 || !computer.subscription || computer.options.Effort != "xhigh" || computer.options.PinHelperModels || computer.model != "claude-opus-5-5" {
 		t.Fatalf("subscription run = %+v", computer)
 	}
 
